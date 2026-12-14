@@ -1,42 +1,65 @@
-// Prüft die öffentliche GitHub-Pages-URL (data.json frisch, kein DEMO).
-// Nutzung: node scripts/verify-pages.mjs
-// Optional: PAGES_URL=https://user.github.io/repo MAX_AGE_H=30
+// Prüft data.json auf GitHub Pages: Datenalter oder exakter SHA-256 nach Deploy.
+// Optional: PAGES_URL=https://user.github.io/repo MAX_AGE_H=30 EXPECTED_DATA_SHA256=…
+import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { isExtendedWeek } from "./market-session.mjs";
+import { validate } from "./schema.mjs";
 
-const URL = (process.env.PAGES_URL || "https://timmmitdoppelm.github.io/Marketscreener").replace(/\/$/, "");
-const MAX_AGE_H = Number(process.env.MAX_AGE_H || "30");
+const base = (process.env.PAGES_URL || "https://timmmitdoppelm.github.io/Marketscreener").replace(/\/+$/, "");
+const expected = process.env.EXPECTED_DATA_SHA256;
+const tradingWeek = isExtendedWeek();
+const maxAge = Number(process.env.MAX_AGE_H || (tradingWeek ? 30 : 80));
 
-function effectiveMaxAgeH() {
-  if (process.env.MAX_AGE_H) return MAX_AGE_H;
-  return isExtendedWeek() ? 30 : 80;
+async function check(attempt) {
+  const endpoint = `${base}/data.json?t=${Date.now()}-${attempt}`;
+  const response = await fetch(endpoint, {
+    headers: { "Cache-Control": "no-cache" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status} für ${endpoint}`);
+
+  const body = Buffer.from(await response.arrayBuffer());
+  if (expected) {
+    const digest = createHash("sha256").update(body).digest("hex");
+    if (digest !== expected) throw new Error(`CDN liefert SHA-256 ${digest}, erwartet ${expected}`);
+  }
+  const data = JSON.parse(body.toString("utf8"));
+  const errors = validate(data);
+  if (errors.length) throw new Error(`data.json ungültig: ${errors.join("; ")}`);
+  const { meta, regime } = data;
+  const hours = (Date.now() - Date.parse(meta.generated)) / 36e5;
+  if (meta.demo) throw new Error("öffentliche data.json ist noch DEMO");
+  if (!Number.isFinite(hours)) throw new Error("kein gültiger Zeitstempel in data.json");
+  if (!expected && hours > maxAge) {
+    throw new Error(`Daten zu alt (${hours.toFixed(2)}h, max. ${maxAge}h)`);
+  }
+  console.log("URL:", endpoint);
+  console.log("source:", meta.source || "—", "| generated:", meta.generated, "| age_h:", hours.toFixed(2));
+  console.log("extended_week_23_5:", tradingWeek, "| regime:", regime.state, regime.score);
+  if (meta.partial) console.warn("WARN: meta.partial=true, failed=", meta.failed);
+  console.log(expected ? "OK: data.json stimmt mit dem Pages-Artefakt überein" : "OK: Pages-Daten frisch genug");
 }
 
-const maxAge = effectiveMaxAgeH();
-const endpoint = `${URL}/data.json?t=${Date.now()}`;
-
-const r = await fetch(endpoint, { headers: { "Cache-Control": "no-cache" } });
-if (!r.ok) {
-  console.error(`FAIL: HTTP ${r.status} für ${endpoint}`);
-  process.exit(1);
+if (expected !== undefined && !/^[a-f0-9]{64}$/.test(expected)) {
+  console.error("FAIL: EXPECTED_DATA_SHA256 muss ein SHA-256-Hexwert sein");
+  process.exitCode = 1;
+} else if (!expected && (!Number.isFinite(maxAge) || maxAge <= 0)) {
+  console.error("FAIL: MAX_AGE_H muss eine positive Zahl sein");
+  process.exitCode = 1;
+} else {
+  const attempts = expected ? 8 : 1;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      await check(attempt);
+      break;
+    } catch (error) {
+      if (attempt === attempts) {
+        console.error(`FAIL: ${error.message}`);
+        process.exitCode = 1;
+      } else {
+        console.warn(`Versuch ${attempt}/${attempts}: ${error.message}`);
+        await delay(8_000);
+      }
+    }
+  }
 }
-const j = await r.json();
-const meta = j.meta || {};
-const gen = meta.generated ? new Date(meta.generated) : null;
-const hrs = gen && Number.isFinite(+gen) ? (Date.now() - gen) / 36e5 : Infinity;
-
-console.log("URL:", endpoint);
-console.log("demo:", !!meta.demo, "| source:", meta.source || "—", "| generated:", meta.generated || "—");
-console.log("age_h:", Number.isFinite(hrs) ? hrs.toFixed(2) : "?", "| max_age_h:", maxAge);
-console.log("extended_week_23_5:", isExtendedWeek(), "| regime:", j.regime?.state, j.regime?.score);
-
-let fail = false;
-if (meta.demo) { console.error("FAIL: öffentliche data.json ist noch DEMO"); fail = true; }
-if (!j.regime) { console.error("FAIL: regime fehlt"); fail = true; }
-if (!Number.isFinite(hrs) || hrs > maxAge) {
-  console.error(`FAIL: Daten zu alt oder ohne Zeitstempel (age_h=${hrs})`);
-  fail = true;
-}
-if (meta.partial) console.warn("WARN: meta.partial=true, failed=", meta.failed);
-
-if (fail) process.exit(1);
-console.log("OK: Pages-Daten frisch genug");

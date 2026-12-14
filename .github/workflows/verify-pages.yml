@@ -4,22 +4,21 @@ on:
   schedule:
     # Mo–Fr alle 2 Stunden (UTC) – grobe Abdeckung der US-Session
     - cron: "15 12-23/2 * * 1-5"
-  workflow_run:
-    workflows: ["update-data"]
-    types: [completed]
 
+permissions: {}
 jobs:
   check:
-    # Nach update-data nur prüfen, wenn der Build grün war
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    # Independent age monitor; update-data verifies exact bytes after a deployment.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - name: Kurz warten (Pages/CDN)
-        if: ${{ github.event_name == 'workflow_run' }}
-        run: sleep 90
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
       - name: Live data.json prüfen
         run: node scripts/verify-pages.mjs
         env:

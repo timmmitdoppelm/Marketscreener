@@ -1,0 +1,81 @@
+# Marketscreener / Pulse Dashboard
+
+The static dashboard reads market snapshots from `data.json`. To preview the
+same set of files GitHub Pages serves, run this from the repository root with
+Node.js 22 and Python 3:
+
+```sh
+site="$(mktemp -d)/site"
+node scripts/stage-pages.mjs "$site"
+python3 -m http.server 8787 --bind 127.0.0.1 --directory "$site"
+```
+
+Open `http://127.0.0.1:8787`. Use `npm test` for a market-data mock build and
+smoke checks; the mock build does not overwrite the checked-in snapshot.
+
+## GitHub Pages pipeline
+
+- **A normal push to `main`** packages the current site and checked-in data
+  without calling the market APIs.
+- **A scheduled `update-data` run** refreshes during the existing extended
+  market week and skips outside it. A **manual** `update-data` run refreshes
+  by default; uncheck **Refresh market data before deploying** to simply
+  publish the current `main`. The optional `FINNHUB_KEY` and `TWELVE_DATA_KEY`
+  secrets are available only to the data generator step.
+- A successful refresh validates `data.json` before committing a change.
+  Packaging and deployment happen in the **same workflow**, since a push
+  made with `GITHUB_TOKEN` does not start a new `push` workflow or a
+  branch-source Pages build. An unchanged refresh still packages the current
+  snapshot so it can recover a previously missed deployment.
+- All publications share a queue. The workflow takes current `main` once
+  it starts, uses the exact resulting commit for the artifact, and checks
+  the tip again immediately before deploying. It skips a superseded
+  artifact, and a refresh that loses a push race fails rather than rebasing
+  generated data onto someone else's changes. Check the build log for the
+  packaged commit and data digest; the workflow's event SHA may be older.
+- The artifact contains only `index.html`, `app.js`, `data.json`,
+  `manifest.webmanifest`, `sw.js`, and the three PWA icons. A failed
+  generation or validation leaves the committed snapshot alone; a failed
+  or skipped build does not replace the live site. A successful data commit
+  can therefore be ahead of the live site after a later deployment failure.
+- After deployment, the workflow retries the public `data.json` request
+  until the bytes match the artifact or the retry limit is reached. The
+  independent `verify-pages` schedule still checks age (30 hours during
+  the extended market week, 80 hours otherwise) and reports partial data.
+  To run the age check locally: `npm run verify:pages`.
+
+## Rollout from `main` / `(root)` to GitHub Actions
+
+1. Land these changes on `main` while **Settings → Pages → Build and
+   deployment → Source** is still **Deploy from a branch**, with branch
+   `main` and folder `/(root)`. Wait for any old `update-data` runs and
+   branch-source Pages deployments to finish. The new workflow skips its
+   native deployment while the Pages API reports `legacy`.
+2. In **Settings → Pages → Build and deployment**, change **Source** to
+   **GitHub Actions**. Use the existing workflow in this repository; don't
+   add a starter workflow. If **Settings → Environments → `github-pages`**
+   already has deployment protections, make sure it permits `main`.
+   Required reviewers will hold scheduled deployments for approval.
+3. Go to **Actions → update-data → Run workflow**, select `main`, and
+   uncheck **Refresh market data before deploying** for the first publish
+   if the committed snapshot is current. Leave it checked to generate new
+   data first. Confirm the run's `build`, `deploy`, and `verify` jobs
+   succeed, then open the environment URL. The `verify` job confirms the
+   public endpoint serves the artifact's `data.json`; use **Actions →
+   verify-pages → Run workflow** to check freshness separately.
+
+If publication fails after a valid snapshot was committed, start a new
+`update-data` run on `main` with the refresh option unchecked. This
+republishes the latest snapshot without another market-data build.
+
+### Rollback
+
+Let any in-progress custom deployment finish, then set **Settings → Pages →
+Build and deployment → Source** back to **Deploy from a branch**, select
+`main` and `/(root)`, and click **Save**. Confirm that GitHub's branch-source
+deployment completes. If it doesn't start automatically, make a regular
+maintainer push to `main`. The static root and `.nojekyll` have been kept
+intact, so no revert or data reset is required to switch sources. Scheduled
+refreshes can still commit data in legacy mode, but their `GITHUB_TOKEN`
+pushes will not deploy it until a regular push or a return to Actions
+publishing.
