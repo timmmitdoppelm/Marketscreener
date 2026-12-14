@@ -154,7 +154,7 @@ if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemi
     if (links.length !== 1 || links[0].href !== "https://example.com/markt") fail("Nur https-Quellen dürfen verlinkt werden");
     await internetAnswer({ question: "Hat MRNA eine Kaufzone?", dataText: "einstiegsnah", key: "AIzaTestKey0123456789abcd", signal: undefined, cache });
     if (calls.length !== 1) fail("Dieselbe Internet-Antwort muss im Tab zwischengespeichert werden");
-    const dotted = "AQ.Ab8RN6KoAk4kmcQyx7KHHkDzqJtest";
+    const dotted = "AQ.ExampleGeminiKeyForTheTest0123456789";
     const quotaCalls = [];
     globalThis.fetch = async (url, init) => {
       const body = JSON.parse(init.body);
