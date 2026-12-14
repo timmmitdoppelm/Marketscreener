@@ -1,6 +1,6 @@
 // Chromium: npm install && npx playwright install chromium && npm run test:e2e
 import { readFileSync } from "node:fs";
-import { test, expect } from "@playwright/test";
+import { test, expect, devices } from "@playwright/test";
 
 test.use({ serviceWorkers: "block", hasTouch: true });
 
@@ -34,6 +34,65 @@ test("Die Sektionsleiste folgt dem Bereich im Blick", async ({ page }) => {
   await go("health");
   await expect.poll(current).toBe("#health");
   await expect(page.locator('#jumpNav a[href="#health"]')).toContainText("Index Health");
+});
+
+const { defaultBrowserType: _androidBrowser, ...pixel7 } = devices["Pixel 7"];
+
+test.describe("Android", () => {
+  test.use(pixel7);
+  test("Die Leiste bleibt beim Wischen im sichtbaren Bereich", async ({ page }) => {
+    await page.goto("/");
+    await page.evaluate(() => { document.documentElement.style.scrollBehavior = "auto"; });
+    const session = await page.context().newCDPSession(page);
+    let sawLater = false;
+    for (let i = 0; i < 6; i++) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 700 }] });
+      for (let y = 700; y >= 160; y -= 45) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y }] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForTimeout(180);
+      const info = await page.evaluate(() => {
+        const bar = document.querySelector("#jumpBar").getBoundingClientRect();
+        const vv = window.visualViewport;
+        const active = document.querySelector("#jumpNav a.active");
+        const box = active.querySelector("b").getBoundingClientRect();
+        return {
+          topGap: Math.abs(bar.top - vv.offsetTop),
+          inVisual: bar.bottom <= vv.offsetTop + vv.height + 2,
+          numVisible: box.left >= -1 && box.right <= vv.width + 1 && box.top >= bar.top - 1 && box.bottom <= bar.bottom + 2,
+          active: active.getAttribute("href"),
+          labelsHidden: getComputedStyle(active.querySelector("span")).position === "absolute",
+        };
+      });
+      expect(info.topGap).toBeLessThan(3);
+      expect(info.inVisual).toBe(true);
+      expect(info.numVisible).toBe(true);
+      expect(info.labelsHidden).toBe(true);
+      if (info.active !== "#overview") sawLater = true;
+    }
+    expect(sawLater).toBe(true);
+  });
+});
+
+test.describe("Android quer", () => {
+  test.use({ ...pixel7, viewport: { width: 915, height: 412 } });
+  test("Alle Zahlen bleiben in einer Reihe", async ({ page }) => {
+    await page.goto("/");
+    await page.evaluate(() => {
+      document.documentElement.style.scrollBehavior = "auto";
+      const el = document.getElementById("screener");
+      const nav = document.querySelector("#jumpBar").getBoundingClientRect().height;
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - nav - 8);
+    });
+    await expect.poll(() => page.locator("#jumpNav a[aria-current='true']").getAttribute("href")).toBe("#screener");
+    const fit = await page.evaluate(() => {
+      const w = window.visualViewport.width;
+      return [...document.querySelectorAll("#jumpNav b")].every((el) => {
+        const box = el.getBoundingClientRect();
+        return box.left >= -1 && box.right <= w + 1 && getComputedStyle(el.parentElement.querySelector("span")).position === "absolute";
+      });
+    });
+    expect(fit).toBe(true);
+  });
 });
 
 test("Seite lädt, Historie, Watchlist, Chart-iframe, keine CSP-Violations", async ({ page }) => {

@@ -944,8 +944,15 @@
     if (!nav || sections.length < 2) return;
     let current = "";
     let frame = 0;
+    const bar = $("#jumpBar") || nav;
+    const pin = () => {
+      const y = window.visualViewport ? window.visualViewport.offsetTop : 0;
+      const next = y ? "translateY(" + Math.round(y) + "px)" : "";
+      if (bar.style.transform !== next) bar.style.transform = next;
+    };
     const apply = () => {
       frame = 0;
+      pin();
       const line = nav.getBoundingClientRect().bottom + 16;
       let id = sections[0].id;
       for (const section of sections) if (section.getBoundingClientRect().top <= line) id = section.id;
