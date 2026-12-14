@@ -944,10 +944,9 @@
     if (!nav || sections.length < 2) return;
     let current = "";
     let frame = 0;
-    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const apply = () => {
       frame = 0;
-      const line = nav.getBoundingClientRect().bottom + 80;
+      const line = nav.getBoundingClientRect().bottom + 16;
       let id = sections[0].id;
       for (const section of sections) if (section.getBoundingClientRect().top <= line) id = section.id;
       if (id === current) return;
@@ -960,15 +959,29 @@
         else link.removeAttribute("aria-current");
       }
       if (!active) return;
+      const live = $("#jumpLive");
+      if (live) {
+        const num = active.querySelector("b");
+        const name = active.querySelector("span");
+        live.textContent = "Bereich " + (num ? num.textContent : "") + ", " + (name ? name.textContent : active.textContent);
+      }
       const navBox = nav.getBoundingClientRect();
       const box = active.getBoundingClientRect();
-      if (typeof nav.scrollTo === "function" && (box.left < navBox.left + 4 || box.right > navBox.right - 4)) {
-        nav.scrollTo({ left: Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2), behavior: reduce ? "auto" : "smooth" });
+      if (box.left < navBox.left + 2 || box.right > navBox.right - 2) {
+        nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
       }
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(apply); };
-    window.addEventListener("scroll", schedule, { passive: true });
+    document.addEventListener("scroll", schedule, { passive: true, capture: true });
     window.addEventListener("resize", schedule, { passive: true });
+    if (window.visualViewport) {
+      visualViewport.addEventListener("scroll", schedule, { passive: true });
+      visualViewport.addEventListener("resize", schedule, { passive: true });
+    }
+    if (typeof IntersectionObserver === "function") {
+      const watch = new IntersectionObserver(() => schedule(), { rootMargin: "-52px 0px -45% 0px", threshold: [0, 0.15, 0.4] });
+      sections.forEach((section) => watch.observe(section));
+    }
     apply();
   }
 

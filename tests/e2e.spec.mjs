@@ -10,26 +10,30 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("Die Sektionsleiste folgt dem Bereich im Blick", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const current = () => page.locator("#jumpNav a[aria-current='true']").getAttribute("href");
+  const go = (id) => page.evaluate((id) => {
+    document.documentElement.style.scrollBehavior = "auto";
+    const el = document.getElementById(id);
+    const nav = document.querySelector("#jumpBar").getBoundingClientRect().height;
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - nav - 8);
+  }, id);
   await expect.poll(current).toBe("#overview");
-  for (const id of ["health", "screener", "journal"]) {
-    await page.locator("#" + id).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  for (const [id, num] of [["health", "03"], ["screener", "06"], ["calculator", "07"], ["journal", "12"]]) {
+    await go(id);
     await expect.poll(current).toBe("#" + id);
-    await expect.poll(() => page.locator(`#jumpNav a[href="#${id}"]`).evaluate((link) => {
-      const nav = link.parentElement.getBoundingClientRect();
-      const box = link.getBoundingClientRect();
-      return box.left >= nav.left - 2 && box.right <= nav.right + 2;
+    await expect(page.locator("#jumpLive")).toContainText(num);
+    await expect.poll(() => page.locator(`#jumpNav a[href="#${id}"] b`).evaluate((el) => {
+      const bar = document.querySelector("#jumpBar").getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return bar.top <= 1 && box.top >= bar.top - 1 && box.bottom <= bar.bottom + 1 && box.left >= -1 && box.right <= 391 && document.documentElement.scrollWidth <= 390;
     })).toBe(true);
   }
-  await page.setViewportSize({ width: 390, height: 800 });
-  await page.locator("#calculator").evaluate((el) => el.scrollIntoView({ block: "start" }));
-  await expect.poll(current).toBe("#calculator");
-  await expect.poll(() => page.locator('#jumpNav a[href="#calculator"]').evaluate((link) => {
-    const nav = link.parentElement.getBoundingClientRect();
-    const box = link.getBoundingClientRect();
-    return box.left >= nav.left - 2 && box.right <= nav.right + 2 && document.documentElement.scrollWidth <= 390;
-  })).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await go("health");
+  await expect.poll(current).toBe("#health");
+  await expect(page.locator('#jumpNav a[href="#health"]')).toContainText("Index Health");
 });
 
 test("Seite lädt, Historie, Watchlist, Chart-iframe, keine CSP-Violations", async ({ page }) => {
