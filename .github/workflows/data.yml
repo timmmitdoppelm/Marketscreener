@@ -5,6 +5,8 @@ on:
     - cron: "*/15 8-14 * * 1-5"
     - cron: "*/30 15-21 * * 1-5"
     - cron: "30 22 * * 1-5"
+    # Sonntag 21:00 ET ≈ 02:00 UTC (Winter) – Start Overnight 23/5
+    - cron: "5 2 * * 1"
   workflow_dispatch:
 permissions: { contents: write }
 concurrency: update-data
@@ -28,12 +30,24 @@ jobs:
           HOL = {"2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-04-02","2027-05-31","2027-06-19","2027-07-05","2027-09-06","2027-11-25","2027-12-24"}
           now = datetime.now(ZoneInfo("America/New_York"))
           ymd = now.strftime("%Y-%m-%d")
-          wd = now.weekday()
-          trading = (wd < 5) and (ymd not in HOL)
+          wd = now.weekday()  # 0=Mon .. 6=Sun
+          mins = now.hour * 60 + now.minute
+          # 23/5: aktiv So 21:00 ET – Fr 20:00 ET (Python: Sun=6)
+          # weekday(): Mon=0 ... Sun=6
+          if ymd in HOL:
+              trading = False
+          elif wd == 5 and mins >= 20 * 60:  # Saturday
+              trading = False
+          elif wd == 4 and mins >= 20 * 60:  # Friday after 20:00
+              trading = False
+          elif wd == 6 and mins < 21 * 60:  # Sunday before 21:00
+              trading = False
+          else:
+              trading = True
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"trading={'true' if trading else 'false'}\n")
               f.write(f"ny_date={ymd}\n")
-          print(f"NY {ymd} weekday={wd} trading={trading}")
+          print(f"NY {ymd} weekday={wd} mins={mins} trading_23_5={trading}")
           PY
       - name: Hinweis Nicht-Handelstag
         if: ${{ steps.sess.outputs.trading == 'false' && github.event_name == 'schedule' }}

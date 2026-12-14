@@ -1,3 +1,9 @@
+## 2026-12-14 – US 23/5 Session
+
+- Session-UI und Banner kennen **Overnight** (21:00–04:00 ET), **Pause** (20:00–21:00), Core/Pre/After-Hours.
+- „Handelstag“ = erweiterte 23/5-Woche (So 21:00–Fr 20:00 ET), nicht nur Mo–Fr Kalender.
+- `update-data` / `verify-pages` nutzen dieselbe 23/5-Logik; Wochenend-Lücke Fr 20:00–So 21:00.
+
 ## 2026-12-14 – Deploy-Check & Session-Banner
 
 - `scripts/verify-pages.mjs` + Workflow `verify-pages`: prüft die öffentliche Pages-`data.json` (kein DEMO, Alter je nach US-Handelstag).

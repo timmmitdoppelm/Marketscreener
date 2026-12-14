@@ -204,36 +204,75 @@
     }
   }
 
+  // US 23/5 (ab 2026-12-06): So 21:00 ET → Fr 20:00 ET, Pause 20:00–21:00 ET (Mo–Do). Core 09:30–16:00 unverändert.
   const HOL = ["2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-04-02","2027-05-31","2027-06-19","2027-07-05","2027-09-06","2027-11-25","2027-12-24"];
   function nyParts(now = new Date()) {
     return Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map((p) => [p.type, p.value]));
   }
-  function isUsTradingDay(now = new Date()) {
+  function nyDowMins(now = new Date()) {
     const pt = nyParts(now);
     const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[pt.weekday];
+    const mins = +pt.hour * 60 + +pt.minute;
     const ymd = `${pt.year}-${pt.month}-${pt.day}`;
-    return day >= 1 && day <= 5 && !HOL.includes(ymd);
+    return { pt, day, mins, ymd };
   }
-  /** Ab wann LIVE-Daten als „veraltet“ gelten: an Handelstagen enger, am Wochenende/Feiertag toleranter. */
+  /** Kalender-Feiertag (volle US-Börsenschließung). */
+  function isUsHoliday(now = new Date()) {
+    return HOL.includes(nyDowMins(now).ymd);
+  }
+  /**
+   * 23/5-Fenster aktiv? (nicht Wochenend-Lücke Fr 20:00–So 21:00, nicht Feiertag)
+   * Sonntag ab 21:00 ET zählt als Handelsperiode (Overnight).
+   */
+  function isUsExtendedWeek(now = new Date()) {
+    if (isUsHoliday(now)) return false;
+    const { day, mins } = nyDowMins(now);
+    if (day === 6) return false; // Samstag
+    if (day === 5 && mins >= 20 * 60) return false; // Fr ab 20:00
+    if (day === 0 && mins < 21 * 60) return false; // So vor 21:00
+    return true;
+  }
+  /** Alias für Banner/Verify: erweiterte Handelswoche statt nur Mo–Fr Kalendertag. */
+  function isUsTradingDay(now = new Date()) {
+    return isUsExtendedWeek(now);
+  }
+  /** Session-Phase für UI (23/5). */
+  function usSessionPhase(now = new Date()) {
+    const { day, mins, ymd } = nyDowMins(now);
+    if (HOL.includes(ymd)) return { state: "Closed", detail: "US-Feiertag", tone: "muted" };
+    // Wochenend-Lücke
+    if (day === 6 || (day === 5 && mins >= 20 * 60) || (day === 0 && mins < 21 * 60)) {
+      return { state: "Closed", detail: "Wochenende (23/5: So 21:00–Fr 20:00 ET)", tone: "muted" };
+    }
+    // Tägliche Maintenance-Pause Mo–Do 20:00–21:00
+    if (day >= 1 && day <= 4 && mins >= 20 * 60 && mins < 21 * 60) {
+      return { state: "Pause", detail: "Wartung 20:00–21:00 ET", tone: "yellow" };
+    }
+    // Overnight 21:00–24:00 und 00:00–04:00
+    if (mins >= 21 * 60 || mins < 4 * 60) {
+      return { state: "Overnight", detail: "21:00–04:00 ET (23/5, Limit-Orders)", tone: "yellow" };
+    }
+    if (mins >= 4 * 60 && mins < 9 * 60 + 30) {
+      return { state: "Pre-Market", detail: "04:00–09:30 ET", tone: "yellow" };
+    }
+    if (mins >= 9 * 60 + 30 && mins < 16 * 60) {
+      return { state: "OPEN", detail: "Core 09:30–16:00 ET", tone: "accent" };
+    }
+    if (mins >= 16 * 60 && mins < 20 * 60) {
+      return { state: "After-Hours", detail: "16:00–20:00 ET", tone: "yellow" };
+    }
+    return { state: "Closed", detail: "Außerhalb der Session", tone: "muted" };
+  }
+  /** Veraltet-Schwelle: in der 23/5-Woche enger; nur in der Wochenend-Lücke toleranter. */
   function staleHoursLimit(now = new Date()) {
-    return isUsTradingDay(now) ? 26 : 80;
+    return isUsExtendedWeek(now) ? 26 : 80;
   }
   function updateSessionClock() {
-    const now = new Date();
-    const pt = nyParts(now);
-    const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[pt.weekday];
-    const mins = +pt.hour * 60 + +pt.minute, ymd = `${pt.year}-${pt.month}-${pt.day}`;
-    let state = "Closed", detail = HOL.includes(ymd) ? "US-Feiertag" : "Wochenende";
-    if (day >= 1 && day <= 5 && !HOL.includes(ymd)) {
-      if (mins >= 4 * 60 && mins < 9 * 60 + 30) { state = "Pre-Market"; detail = "04:00–09:30 ET"; }
-      else if (mins >= 9 * 60 + 30 && mins < 16 * 60) { state = "OPEN"; detail = "09:30–16:00 ET"; }
-      else if (mins >= 16 * 60 && mins < 20 * 60) { state = "After-Hours"; detail = "16:00–20:00 ET"; }
-      else { state = "Closed"; detail = "Außerhalb der Session"; }
-    }
+    const { state, detail, tone } = usSessionPhase();
     const el = $("#sessionState");
     if (el) {
       el.textContent = state;
-      el.style.color = state === "OPEN" ? "var(--accent)" : state === "Closed" ? "var(--text-muted)" : "var(--yellow)";
+      el.style.color = tone === "accent" ? "var(--accent)" : tone === "yellow" ? "var(--yellow)" : "var(--text-muted)";
     }
     const det = $("#sessionDetail");
     if (det) det.textContent = detail;
@@ -1302,7 +1341,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     else {
       const hrs = (Date.now() - new Date(META.generated)) / 36e5, when = new Date(META.generated).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
       const lim = staleHoursLimit();
-      const sessionNote = isUsTradingDay() ? "" : " · kein US-Handelstag (höhere Alters-Toleranz)";
+      const sessionNote = isUsExtendedWeek() ? "" : " · Wochenend-Lücke 23/5 (höhere Alters-Toleranz)";
       if (!Number.isFinite(hrs)) txt = "LIVE-Daten ohne gültigen Zeitstempel.";
       else if (hrs > lim) txt = `LIVE-Daten, aber veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
       else { cls = "ok"; txt = `LIVE · Stand ${when}${sessionNote}`; }
