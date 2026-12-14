@@ -1381,7 +1381,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     box.innerHTML = "<h3>Earnings-Radar (nächste 14 Tage)</h3>" + (rows.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Ticker</th><th>Datum</th><th>Zeitpunkt</th><th>in</th><th>Quelle</th></tr></thead><tbody>${rows.map((x) => `<tr><td><strong>${esc(x.t)}</strong></td><td>${dDE(x.e.date)}</td><td class="muted">${esc(x.e.hour)}</td><td class="${x.e.days <= 2 ? "neg" : ""}">${x.e.days === 0 ? "heute" : x.e.days + " T."}</td><td class="muted">${esc(x.s.join(", "))}</td></tr>`).join("")}</tbody></table></div>` : '<p class="hint">Keine Earnings für Watchlist, offene Trades oder Board-Titel in den nächsten 14 Tagen.</p>') +
       `<p class="hint" style="margin-top:8px">Quelle: Finnhub · Stand ${new Date(EARN.asOf).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })} · Termine können sich ändern; Stops schützen nicht vor Gaps über Earnings.</p>`;
   }
-  let DATASTATE = "missing";
+  let DATASTATE = "missing", SNAPSHOT_OFFLINE = false;
   function berlinStamp(value) {
     const date = new Date(value);
     return Number.isFinite(date.getTime()) ? date.toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }) + " · Berlin" : "unbekannt";
@@ -1395,6 +1395,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       const lim = staleHoursLimit();
       const sessionNote = isUsExtendedWeek() ? "" : " · Wochenend-Lücke 23/5 (höhere Alters-Toleranz)";
       if (!Number.isFinite(hrs)) txt = "LIVE-Daten ohne gültigen Zeitstempel.";
+      else if (SNAPSHOT_OFFLINE) txt = `OFFLINE · Letzter gespeicherter Stand ${when}`;
       else if (hrs > lim) txt = `LIVE-Daten, aber veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
       else { cls = "ok"; txt = `LIVE · Stand ${when}${sessionNote}`; }
       if (META.partial) { cls = "warn"; txt += ` · Teilweise Daten (${META.failed ?? "?"} Abrufe fehlgeschlagen)`; }
@@ -1414,6 +1415,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
         || !["changes", "narratives", "opportunities", "screener"].every((k) => Array.isArray(j[k]))
         || !["us", "global", "cmdty"].every((k) => Array.isArray(j.quotes?.[k])))) return false;
       if (DATASTATE === "live" && (demo || Date.parse(j.meta.generated) < Date.parse(META.generated))) return false;
+      SNAPSHOT_OFFLINE = r.headers?.get("X-Pulse-Cache") === "offline";
       META = j.meta; DEMO = demo; DATASTATE = DEMO ? "demo" : "live";
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
@@ -1432,7 +1434,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
         b = document.createElement("span"); b.style.margin = "0 0 0 8px";
         h.insertBefore(b, h.querySelector(".section-desc"));
       }
-      b.className = "badge snapshot-badge " + (DEMO || META.partial || (Date.now() - Date.parse(META.generated)) / 36e5 > staleHoursLimit() ? "offline" : "live");
+      b.className = "badge snapshot-badge " + (DEMO || SNAPSHOT_OFFLINE || META.partial || (Date.now() - Date.parse(META.generated)) / 36e5 > staleHoursLimit() ? "offline" : "live");
       b.textContent = DEMO ? "DEMO-DATEN" : "Stand " + berlinStamp(META.generated);
     });
     renderExecutive();
@@ -1455,7 +1457,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       const previous = META.generated;
       const ok = await loadStaticData();
       if (ok) { renderSnapshot(); calcPosition(); }
-      feedback.textContent = !ok && DATASTATE === "live" ? "Abruf fehlgeschlagen. Der letzte Datenstand bleibt sichtbar."
+      feedback.textContent = (!ok && DATASTATE === "live") || (ok && SNAPSHOT_OFFLINE) ? "Abruf fehlgeschlagen. Der letzte Datenstand bleibt sichtbar."
         : !ok || DEMO ? "Kein veröffentlichter Marktdatenstand verfügbar."
         : META.generated === previous ? "Kein neuerer Datenstand verfügbar."
         : "Neuer Datenstand: " + berlinStamp(META.generated);

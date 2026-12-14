@@ -17,7 +17,14 @@ self.addEventListener("fetch", (e) => {
       return res;
     } catch {
       const cache = await caches.open(V);
-      return await cache.match(r) || (r.mode === "navigate" ? await cache.match("./") : null) || Response.error();
+      const cached = await cache.match(r) || (r.mode === "navigate" ? await cache.match("./") : null);
+      if (!cached) return Response.error();
+      if (new URL(r.url).pathname.endsWith("/data.json")) {
+        const headers = new Headers(cached.headers);
+        headers.set("X-Pulse-Cache", "offline");
+        return new Response(cached.body, { status: cached.status, headers });
+      }
+      return cached;
     }
   })());
 });

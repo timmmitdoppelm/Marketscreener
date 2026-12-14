@@ -73,3 +73,22 @@ test("Aktualisierung übernimmt neue Kurse und behält sie bei einem Fehler", as
   await expect(page.locator("#regime .snapshot-badge")).toHaveCount(1);
   expect(fetches).toBe(3);
 });
+
+test("Offline bleibt der zuletzt gespeicherte Datenstand mit Hinweis sichtbar", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: "allow" });
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      sessionStorage.setItem("pulse_gate_ok", "1");
+      localStorage.setItem("pulse_watch", '["AAPL"]');
+    });
+    await page.goto("/");
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.locator("#statusBanner")).toContainText("OFFLINE · Letzter gespeicherter Stand");
+    const aapl = page.locator('#watchTable tr[data-sym="AAPL"]');
+    await expect(aapl.locator(".watch-source")).toHaveText("Datenstand");
+    await expect(aapl.locator("td").nth(1)).not.toHaveText("—");
+  } finally { await context.close(); }
+});
