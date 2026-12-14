@@ -6,7 +6,7 @@
 <title>Pulse Dashboard</title>
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://s3.tradingview.com https://s.tradingview.com; style-src 'self' 'sha256-Kg0ofr7DssZwHqncTtnXOBqvRpYbYy+jO4HCQzUsgoA='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://corsproxy.io https://api.allorigins.win; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://s3.tradingview.com https://s.tradingview.com; style-src 'self' 'sha256-aBcc7pL5lUvFWc/5KCWHZhJXIEyGOz1e3I6/xLDeOrE='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://corsproxy.io https://api.allorigins.win; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -180,9 +180,39 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 .theme-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;margin:4px 6px 4px 0;border-radius:999px;border:1px solid var(--border);font-size:12px;font-weight:600}
 .theme-chip b{color:var(--accent,#6ee7b7)}
 
+
+/* Auth gate */
+#authGate{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(6,6,8,.96);backdrop-filter:blur(10px)}
+#authGate.hidden{display:none}
+.auth-card{width:min(400px,92vw);background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:28px 24px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.auth-card h2{font-size:18px;margin:0 0 6px;letter-spacing:.02em}
+.auth-card p{font-size:13px;color:var(--text-muted);margin:0 0 18px;line-height:1.45}
+.auth-card label{display:block;font-size:12px;color:var(--text-muted);margin-bottom:6px}
+.auth-card input[type=password]{width:100%;padding:12px 14px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:15px;outline:none}
+.auth-card input[type=password]:focus{border-color:var(--accent)}
+.auth-card .auth-actions{display:flex;gap:10px;margin-top:16px;align-items:center}
+.auth-card button{flex:1;padding:11px 14px;border:none;border-radius:8px;background:var(--accent);color:#0a0a0b;font-weight:700;font-size:14px;cursor:pointer}
+.auth-card button:hover{filter:brightness(1.05)}
+.auth-error{color:var(--red);font-size:12px;min-height:16px;margin-top:10px}
+#appShell.auth-locked{visibility:hidden;pointer-events:none;max-height:100vh;overflow:hidden}
+
 </style>
 </head>
 <body>
+
+<div id="authGate" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <div class="auth-card">
+    <h2 id="authTitle">Pulse Dashboard</h2>
+    <p>Zugang nur mit Passwort. Nach dem Login bleiben die Marktdaten für alle Nutzer über die serverseitige Datenpipeline verfügbar.</p>
+    <label for="authPass">Passwort</label>
+    <input type="password" id="authPass" autocomplete="current-password" autofocus />
+    <div class="auth-actions">
+      <button type="button" id="authBtn">Entsperren</button>
+    </div>
+    <div class="auth-error" id="authErr" aria-live="polite"></div>
+  </div>
+</div>
+<div id="appShell" class="auth-locked">
 <nav class="jump-nav" id="jumpNav" aria-label="Sektionen">
   <a href="#overview" class="active">01 Überblick</a>
   <a href="#regime">02 Regime</a>
@@ -1075,5 +1105,6 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 </div>
 
 <script src="app.js"></script>
+</div><!-- /appShell -->
 </body>
 </html>

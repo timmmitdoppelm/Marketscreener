@@ -1312,6 +1312,53 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       h.insertBefore(b, h.querySelector(".section-desc"));
     });
   }
+
+  // ── Auth gate (client-side; SHA-256, session) ──────────────
+  const GATE_HASH = "c703d638a9f19357219e6a429db1b932d97c413c779b12aca008cece88f977fb";
+  const GATE_KEY = "pulse_gate_ok";
+
+  async function sha256hex(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function unlockUI() {
+    const gate = document.getElementById("authGate");
+    const shell = document.getElementById("appShell");
+    if (gate) gate.classList.add("hidden");
+    if (shell) shell.classList.remove("auth-locked");
+  }
+
+  async function tryUnlock(pw) {
+    const err = document.getElementById("authErr");
+    if (!pw) {
+      if (err) err.textContent = "Bitte Passwort eingeben.";
+      return false;
+    }
+    const hex = await sha256hex(pw);
+    if (hex !== GATE_HASH) {
+      if (err) err.textContent = "Falsches Passwort.";
+      return false;
+    }
+    try { sessionStorage.setItem(GATE_KEY, "1"); } catch (_) {}
+    if (err) err.textContent = "";
+    unlockUI();
+    return true;
+  }
+
+  function bindGate() {
+    const btn = document.getElementById("authBtn");
+    const input = document.getElementById("authPass");
+    if (btn) btn.addEventListener("click", async () => { if (await tryUnlock((input && input.value) || "")) init(); });
+    if (input) input.addEventListener("keydown", async (e) => {
+      if (e.key === "Enter") { e.preventDefault(); if (await tryUnlock(input.value || "")) init(); }
+    });
+  }
+
+  function isUnlocked() {
+    try { return sessionStorage.getItem(GATE_KEY) === "1"; } catch { return false; }
+  }
+
   async function init() {
     updateClock();
     setInterval(updateClock, 1000);
@@ -1345,6 +1392,16 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     { let t; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(drawChart, 150); }); }
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  function boot() {
+    bindGate();
+    if (isUnlocked()) {
+      unlockUI();
+      init();
+    } else {
+      const input = document.getElementById("authPass");
+      if (input) setTimeout(() => input.focus(), 50);
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();
