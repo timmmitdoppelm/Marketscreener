@@ -451,19 +451,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <div class="btn-group"><button class="btn active" data-ccy="USD">$ USD</button><button class="btn" data-ccy="EUR">€ EUR</button></div>
         </div>
         <div class="calc-row two-col">
-          <div><label>Entry</label><input type="number" id="calcEntry" value="150" step="0.01" /></div>
-          <div><label>Stop (primär)</label><input type="number" id="calcStop" value="142.5" step="0.01" /></div>
+          <div><label for="calcEntry">Entry</label><input type="number" id="calcEntry" value="150" step="0.01" /></div>
+          <div><label for="calcStop">Stop (primär)</label><input type="number" id="calcStop" value="142.5" step="0.01" /></div>
         </div>
         <div class="calc-row two-col" id="stop2Row" style="display:none">
-          <div><label>Stop 2 (weiter)</label><input type="number" id="calcStop2" value="138" step="0.01" /></div>
-          <div><label>% am Stop 1 raus</label><input type="number" id="calcStop1Pct" value="50" step="5" min="10" max="90" /></div>
+          <div><label for="calcStop2">Stop 2 (weiter)</label><input type="number" id="calcStop2" value="138" step="0.01" /></div>
+          <div><label for="calcStop1Pct">Zielanteil Stop 1 (%)</label><input type="number" id="calcStop1Pct" value="50" step="1" min="0" max="100" />
+            <p class="hint">Ganze Stücke abrunden, Rest an Stop 2.</p></div>
         </div>
         <div class="calc-row two-col">
-          <div><label>Max. Risiko</label><input type="number" id="calcRisk" value="500" step="10" /></div>
-          <div><label>Konto-Größe</label><input type="number" id="calcAccount" value="50000" step="1000" /></div>
+          <div><label for="calcRisk">Max. Risiko</label><input type="number" id="calcRisk" value="500" step="10" /></div>
+          <div><label for="calcAccount">Konto-Größe</label><input type="number" id="calcAccount" value="50000" step="1000" /></div>
         </div>
-        <div class="calc-row"><label>Ticker (optional, für Earnings-Check)</label><input type="text" id="calcTicker" maxlength="12" placeholder="NVDA" /></div>
-        <div class="calc-row"><label>Risiko in % vom Konto (setzt Max. Risiko)</label><input type="number" id="calcRiskPct" step="0.05" min="0" /></div>
+        <div class="calc-row"><label for="calcTicker">Ticker (optional, für Earnings-Check)</label><input type="text" id="calcTicker" maxlength="12" placeholder="NVDA" /></div>
+        <div class="calc-row"><label for="calcRiskPct">Risiko in % vom Konto (setzt Max. Risiko)</label><input type="number" id="calcRiskPct" step="0.05" min="0" /></div>
         <div class="calc-row"><label>Stop-System</label>
           <div class="btn-group">
             <button class="btn active" id="stopSingle">Single Stop</button>
@@ -475,19 +476,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <div class="result-big"><div class="result-label">Stückzahl</div><div class="result-value" id="calcShares">—</div></div>
         <div class="result-grid">
           <div><div class="result-label">Positionswert</div><div class="result-value sm" id="calcPositionValue">—</div></div>
-          <div><div class="result-label">Risiko / Stück</div><div class="result-value sm" id="calcRiskPerShare">—</div></div>
+          <div><div class="result-label">Effektives Risiko / Stück</div><div class="result-value sm" id="calcRiskPerShare">—</div></div>
           <div><div class="result-label">% vom Konto</div><div class="result-value sm" id="calcAccountPct">—</div></div>
-          <div><div class="result-label">Max. Verlust</div><div class="result-value sm" id="calcMaxLoss">—</div></div>
+          <div><div class="result-label">Geplanter Stop-Verlust</div><div class="result-value sm" id="calcMaxLoss">—</div></div>
         </div>
         <p class="hint neg" id="calcWarn" role="status"></p>
         <div id="stopPlanWrap" style="display:none">
           <h4>Gestaffelte Stops</h4>
           <table class="stop-table" id="stopPlanTable">
-            <thead><tr><th>Level</th><th>Kurs</th><th>Stück raus</th><th>% Pos.</th><th>G/V am Stop</th></tr></thead>
+            <thead><tr><th>Level</th><th>Kurs</th><th>Stück raus</th><th>Ist-Anteil</th><th>G/V am Stop</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-        <h4>R:R Ziele (bezogen auf primären Stop)</h4>
+        <h4>R:R Ziele (1R = effektives Risiko / Stück)</h4>
         <div class="rr-grid" id="rrGrid"></div>
       </div>
     </div>

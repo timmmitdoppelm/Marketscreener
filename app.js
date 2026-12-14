@@ -748,100 +748,138 @@
   // ═══════════════════════════════════════════════════════════
   let calcDir = "long", calcCcy = "USD", twoStop = false;
 
-  function calcPosition() {
-    const entry = parseFloat($("#calcEntry").value) || 0;
-    const stop1 = parseFloat($("#calcStop").value) || 0;
-    const stop2 = parseFloat($("#calcStop2").value) || 0;
-    const p1 = parseFloat($("#calcStop1Pct").value), stop1Pct = (Number.isFinite(p1) ? Math.min(100, Math.max(0, p1)) : 50) / 100;
-    const risk = parseFloat($("#calcRisk").value) || 0;
-    const account = parseFloat($("#calcAccount").value) || 0;
-    const dir = calcDir === "long" ? 1 : -1;
+  function calcDecimal(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number <= 0) return null;
+    const [digits, exponent = "0"] = value.toLowerCase().split("e");
+    const [whole, fraction = ""] = digits.split(".");
+    return { units: BigInt(whole + fraction), scale: fraction.length - Number(exponent) };
+  }
 
+  function calcFormat(units, scale, minDecimals = 0) {
+    const sign = units < 0n ? "-" : "";
+    const digits = (units < 0n ? -units : units).toString().padStart(scale + 1, "0");
+    const whole = scale ? digits.slice(0, -scale) : digits;
+    const fraction = (scale ? digits.slice(-scale).replace(/0+$/, "") : "").padEnd(minDecimals, "0");
+    return sign + BigInt(whole).toLocaleString("de-DE") + (fraction ? "," + fraction : "");
+  }
+
+  function calcRound(numerator, denominator) {
+    return (2n * numerator + denominator) / (2n * denominator);
+  }
+
+  function calcPosition() {
+    const inputs = {
+      entry: $("#calcEntry").value, stop1: $("#calcStop").value, stop2: $("#calcStop2").value,
+      risk: $("#calcRisk").value, account: $("#calcAccount").value
+    };
+    const [entryValue, stop1Value, stop2Value, riskValue, accountValue] = [
+      calcDecimal(inputs.entry), calcDecimal(inputs.stop1), twoStop ? calcDecimal(inputs.stop2) : null,
+      calcDecimal(inputs.risk), calcDecimal(inputs.account)
+    ];
+    const allocation = $("#calcStop1Pct").value;
+    const stop1Pct = Number(allocation);
+    const validAllocation = allocation !== "" && Number.isInteger(stop1Pct) && stop1Pct >= 0 && stop1Pct <= 100;
+    const dir = calcDir === "long" ? 1n : -1n;
+    const planWrap = $("#stopPlanWrap"), plan = $("#stopPlanTable tbody"), targets = $("#rrGrid");
+
+    // Work in a common integer unit, so decimal prices and the budget compare exactly.
+    const scale = Math.max(0, ...[entryValue, stop1Value, stop2Value, riskValue, accountValue].map((v) => v?.scale ?? 0));
+    const asUnits = (v) => v ? v.units * 10n ** BigInt(scale - v.scale) : 0n;
+    const [entry, stop1, stop2, risk, account] = [entryValue, stop1Value, stop2Value, riskValue, accountValue].map(asUnits);
+    const risk1 = dir * (entry - stop1), risk2 = twoStop ? dir * (entry - stop2) : risk1;
     const warn = $("#calcWarn"), msgs = [];
     { const e = earnInfo(($("#calcTicker")?.value || "").trim().toUpperCase()); if (e && e.days <= 7) msgs.push(`Earnings ${dDE(e.date)} ${e.hour} (${e.days === 0 ? "heute" : "in " + e.days + " Tagen"}) – Gap-Risiko über den Stop hinaus.`); }
-    const risk1 = Math.abs(entry - stop1);
-    const wrongSide = (dir === 1 && stop1 >= entry) || (dir === -1 && stop1 <= entry);
-    if (wrongSide) msgs.push("Stop liegt auf der falschen Seite des Entry.");
-    const missing2 = twoStop && !(stop2 > 0), wrong2 = twoStop && !missing2 && ((dir === 1 && stop2 >= entry) || (dir === -1 && stop2 <= entry));
-    if (missing2) msgs.push("Stop 2 fehlt.");
-    else if (wrong2) msgs.push("Stop 2 liegt auf der falschen Seite des Entry.");
-    else if (twoStop && ((dir === 1 && stop2 > stop1) || (dir === -1 && stop2 < stop1))) msgs.push("Stop 2 sollte weiter vom Entry entfernt sein als Stop 1.");
-    if (risk1 <= 0 || risk <= 0 || wrongSide || missing2 || wrong2) {
+    if (!entryValue) msgs.push("Entry muss größer als 0 sein.");
+    if (!stop1Value) msgs.push(inputs.stop1 === "" ? "Stop 1 fehlt." : "Stop 1 muss größer als 0 sein.");
+    else if (entryValue && risk1 <= 0n) msgs.push("Stop liegt auf der falschen Seite des Entry.");
+    if (twoStop) {
+      if (!stop2Value) msgs.push(inputs.stop2 === "" ? "Stop 2 fehlt." : "Stop 2 muss größer als 0 sein.");
+      else if (entryValue && risk2 <= 0n) msgs.push("Stop 2 liegt auf der falschen Seite des Entry.");
+      else if (entryValue && stop1Value && risk1 > 0n && risk2 <= risk1) msgs.push("Stop 2 muss weiter vom Entry entfernt sein als Stop 1.");
+      if (!validAllocation) msgs.push("Der Zielanteil am Stop 1 muss eine ganze Zahl von 0 bis 100 % sein.");
+    }
+    if (!riskValue) msgs.push("Max. Risiko muss größer als 0 sein.");
+    if (!entryValue || !stop1Value || risk1 <= 0n || !riskValue ||
+        (twoStop && (!stop2Value || risk2 <= risk1 || !validAllocation))) {
       ["calcShares","calcPositionValue","calcRiskPerShare","calcAccountPct","calcMaxLoss"].forEach((i) => ($("#" + i).textContent = "—"));
-      $("#rrGrid").innerHTML = ""; $("#stopPlanWrap").style.display = "none"; if (warn) warn.textContent = msgs.join(" ");
+      targets.innerHTML = "";
+      plan.innerHTML = "";
+      planWrap.style.display = "none";
+      warn.textContent = msgs.join(" ");
       return;
     }
 
-    let shares;
-    if (!twoStop) {
-      shares = Math.floor(risk / risk1);
-    } else {
-      // Weighted risk: stop1Pct of position at stop1, rest at stop2
-      const risk2 = Math.abs(entry - stop2);
-      if (risk2 <= 0) { shares = Math.floor(risk / risk1); }
-      else {
-        const avgRisk = stop1Pct * risk1 + (1 - stop1Pct) * risk2;
-        shares = Math.floor(risk / avgRisk);
-      }
+    const nearPct = twoStop ? BigInt(stop1Pct) : 100n;
+    const atStop1 = (n) => n * nearPct / 100n;
+    const loss = (n) => n * risk2 - atStop1(n) * (risk2 - risk1);
+    // Rounding the near allocation down can only increase loss versus the
+    // unrounded weighted estimate. Each extra share costs either risk1 or risk2.
+    let hi = risk * 100n / (nearPct * risk1 + (100n - nearPct) * risk2);
+    let lo = loss(hi) <= risk ? hi : 0n;
+    while (lo < hi) {
+      const mid = (lo + hi + 1n) / 2n;
+      if (loss(mid) <= risk) lo = mid;
+      else hi = mid - 1n;
     }
+    const shares = lo, maxLoss = loss(shares);
 
     const posValue = shares * entry;
-    const accountPct = account > 0 ? (posValue / account) * 100 : null;
-    if (account > 0 && posValue > account) msgs.push("Positionswert übersteigt das Konto (Hebel nötig).");
-    else if (accountPct > 25) msgs.push("Positionsgewicht > 25 % – Konzentrationsrisiko.");
-    if (warn) warn.textContent = msgs.join(" ");
-    const maxLoss = twoStop
-      ? Math.floor(shares * stop1Pct) * risk1 + (shares - Math.floor(shares * stop1Pct)) * Math.abs(entry - stop2)
-      : shares * risk1;
+    if (account > 0n && posValue > account) msgs.push("Positionswert übersteigt das Konto (Hebel nötig).");
+    else if (account > 0n && posValue * 4n > account) msgs.push("Positionsgewicht > 25 % – Konzentrationsrisiko.");
+    if (shares === 0n) msgs.push("Das Risikobudget reicht nicht für ein Stück.");
+    warn.textContent = msgs.join(" ");
 
-    $("#calcShares").textContent = fmtNum(shares);
-    $("#calcPositionValue").textContent = sym() + fmtNum(Math.round(posValue));
-    $("#calcRiskPerShare").textContent = sym() + risk1.toFixed(2);
-    $("#calcAccountPct").textContent = accountPct != null ? accountPct.toFixed(1) + "%" : "—";
-    $("#calcMaxLoss").textContent = sym() + fmtNum(Math.round(maxLoss));
+    const money = (n) => n < 0n ? "-" + sym() + calcFormat(-n, scale) : sym() + calcFormat(n, scale);
+    const ratioScale = Math.max(4, scale);
+    const ratioFactor = 10n ** BigInt(ratioScale - scale);
+    const perShare = (n) => calcRound(n * ratioFactor, shares);
+    $("#calcShares").textContent = calcFormat(shares, 0);
+    $("#calcPositionValue").textContent = money(posValue);
+    $("#calcRiskPerShare").textContent = shares > 0n ? sym() + calcFormat(perShare(maxLoss), ratioScale, 2)
+      : twoStop ? "—" : sym() + calcFormat(risk1, scale, 2);
+    $("#calcAccountPct").textContent = account > 0n ? calcFormat(calcRound(posValue * 1000n, account), 1, 1) + "%" : "—";
+    $("#calcMaxLoss").textContent = money(maxLoss);
 
     // Stop plan table
-    const planWrap = $("#stopPlanWrap");
-    if (twoStop && shares > 0) {
+    if (twoStop && shares > 0n) {
       planWrap.style.display = "block";
-      const s1Shares = Math.floor(shares * stop1Pct);
+      const s1Shares = atStop1(shares);
       const s2Shares = shares - s1Shares;
-      const pnl1 = -s1Shares * risk1;
-      const pnl2 = -s2Shares * Math.abs(entry - stop2);
-      $("#stopPlanTable tbody").innerHTML = `
+      const nearShare = calcRound(s1Shares * 1000n, shares);
+      const actualPct = (count, tenths) => count === 0n ? "0%" : count === shares ? "100%" :
+        tenths === 0n ? "&lt;0,1%" : tenths === 1000n ? "&gt;99,9%" : calcFormat(tenths, 1) + "%";
+      const stopRow = (label, price, count, tenths, pnl) => `<tr>
+        <td>${label}</td><td>${calcFormat(price, scale, 2)}</td><td>${calcFormat(count, 0)}</td>
+        <td>${actualPct(count, tenths)}</td><td class="${pnl < 0n ? "neg" : ""}">${money(pnl)}</td>
+      </tr>`;
+      plan.innerHTML = `
+        ${stopRow("Stop 1", stop1, s1Shares, nearShare, -s1Shares * risk1)}
+        ${stopRow("Stop 2", stop2, s2Shares, 1000n - nearShare, -s2Shares * risk2)}
         <tr>
-          <td>Stop 1</td><td>${fmtPrice(stop1)}</td><td>${fmtNum(s1Shares)}</td>
-          <td>${(stop1Pct*100).toFixed(0)}%</td><td class="neg">${sym()}${fmtNum(Math.round(pnl1))}</td>
-        </tr>
-        <tr>
-          <td>Stop 2</td><td>${fmtPrice(stop2)}</td><td>${fmtNum(s2Shares)}</td>
-          <td>${((1-stop1Pct)*100).toFixed(0)}%</td><td class="neg">${sym()}${fmtNum(Math.round(pnl2))}</td>
-        </tr>
-        <tr>
-          <td><strong>Gesamt</strong></td><td></td><td><strong>${fmtNum(shares)}</strong></td>
-          <td>100%</td><td class="neg"><strong>${sym()}${fmtNum(Math.round(pnl1+pnl2))}</strong></td>
+          <td><strong>Gesamt</strong></td><td></td><td><strong>${calcFormat(shares, 0)}</strong></td>
+          <td>100%</td><td class="neg"><strong>${money(-maxLoss)}</strong></td>
         </tr>`;
     } else {
+      plan.innerHTML = "";
       planWrap.style.display = "none";
     }
 
-    // R:R targets based on primary stop
-    const oneR = shares > 0 ? maxLoss / shares : risk1; // 1R = tatsächlicher Verlust pro Stück
-    const multiples = [1, 2, 3, 5, 10];
-    $("#rrGrid").innerHTML = multiples.map((m) => {
-      const target = entry + dir * oneR * m;
-      const pnl = shares * oneR * m;
+    // 1R uses the same actual stop loss and whole-share split as the plan.
+    targets.innerHTML = shares === 0n ? "" : [1n, 2n, 3n, 5n, 10n].map((m) => {
+      const pnl = maxLoss * m;
+      const target = entry * shares + dir * pnl;
       return `<div class="rr-item">
         <div class="rr-label">${m}R</div>
-        <div class="rr-price">${fmtPrice(target)}</div>
-        <div class="rr-pnl pos">+${sym()}${fmtNum(Math.round(pnl))}</div>
+        <div class="rr-price">${target < 0n ? "—" : calcFormat(perShare(target), ratioScale, 2)}</div>
+        <div class="rr-pnl${target < 0n ? "" : " pos"}">${target < 0n ? "—" : "+" + money(pnl)}</div>
       </div>`;
     }).join("");
 
     // Persist
     try {
       localStorage.setItem("pulse_calc", JSON.stringify({
-        entry, stop1, stop2, stop1Pct: stop1Pct*100, risk, account, calcDir, calcCcy, twoStop
+        ...inputs, stop1Pct: validAllocation ? stop1Pct : 50, calcDir, calcCcy, twoStop
       }));
     } catch (_) {}
   }
@@ -852,10 +890,10 @@
       if (!s) return;
       if (s.entry) $("#calcEntry").value = s.entry;
       if (s.stop1) $("#calcStop").value = s.stop1;
-      if (s.stop2) $("#calcStop2").value = s.stop2;
-      if (s.stop1Pct) $("#calcStop1Pct").value = s.stop1Pct;
+      if (s.stop2 != null) $("#calcStop2").value = s.stop2;
+      if (s.stop1Pct != null) $("#calcStop1Pct").value = s.stop1Pct;
       if (s.risk) $("#calcRisk").value = s.risk;
-      if (s.account) $("#calcAccount").value = s.account;
+      if (s.account != null) $("#calcAccount").value = s.account;
       if (s.calcDir) {
         calcDir = s.calcDir;
         $("#dirLong").classList.toggle("active", calcDir === "long");

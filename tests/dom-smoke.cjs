@@ -5,10 +5,11 @@ const tmp = path.join(os.tmpdir(), "pulse-dom.json"); fs.rmSync(tmp, { force: tr
 execFileSync("node", ["scripts/build-data.mjs"], { cwd: root, env: { ...process.env, MOCK: "1", OUT: tmp }, stdio: "ignore" });
 const live = () => { const d = JSON.parse(fs.readFileSync(tmp, "utf8")); d.meta.demo = false; return d; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)); let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-async function boot(data) {
+async function boot(data, savedCalculator) {
   const errs = []; const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "http://localhost/", beforeParse(w) {
     w.fetch = async (u) => { if (String(u).includes("data.json")) return data == null ? { ok: false } : { ok: true, json: async () => data }; throw new Error("net"); };
     try { w.sessionStorage.setItem("pulse_gate_ok", "1"); } catch (_) {}
+    if (savedCalculator) w.localStorage.setItem("pulse_calc", savedCalculator);
     w.IntersectionObserver = class { observe() {} disconnect() {} }; w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true });
     w.Element.prototype.scrollIntoView = () => {}; w.URL.createObjectURL = () => "b"; w.AbortSignal.timeout = () => undefined; w.confirm = () => true;
     try { Object.defineProperty(w.Location.prototype, "reload", { configurable: true, value() {} }); } catch (_) {}
@@ -18,17 +19,86 @@ async function boot(data) {
 }
 (async () => {
   // ---- Rechner
-  let p = await boot(live()); p.set("calcAccount", 10000); p.set("calcRisk", 100); p.set("calcEntry", 100); p.set("calcStop", 95);
-  ok(p.t("calcShares") === "20" && p.t("calcMaxLoss") === "$100", "Long single");
-  p.set("calcStop", 105); ok(p.t("calcShares") === "—" && /falschen Seite/.test(p.t("calcWarn")), "Long: Stop falsche Seite");
-  p.click("#dirShort"); p.set("calcStop", 105); ok(p.t("calcShares") === "20" && p.t("calcWarn") === "", "Short single");
-  p.set("calcStop", 95); ok(p.t("calcShares") === "—" && /falschen Seite/.test(p.t("calcWarn")), "Short: Stop unter Entry abgelehnt");
-  p.click("#stopTwo"); p.set("calcStop", 105); p.set("calcStop2", 110);
-  ok(p.t("calcShares") === "13" && p.t("calcMaxLoss") === "$100", "Short 2-Stop: 13 Stück, 100 $ Verlust (" + p.t("calcShares") + "/" + p.t("calcMaxLoss") + ")");
-  p.set("calcStop2", 102); ok(/weiter vom Entry/.test(p.t("calcWarn")), "Stop2 näher als Stop1");
-  p.set("calcStop2", 95); ok(p.t("calcShares") === "—" && /Stop 2 liegt auf der falschen Seite/.test(p.t("calcWarn")), "Stop2 falsche Seite");
-  p.set("calcStop2", ""); ok(/Stop 2 fehlt/.test(p.t("calcWarn")), "Stop2 fehlt");
-  p.click("#dirLong"); p.set("calcStop", 95); p.set("calcStop2", 90); ok(p.t("calcShares") === "13" && p.t("calcMaxLoss") === "$100", "Long 2-Stop");
+  let p = await boot(live());
+  p.set("calcAccount", 10000);
+  const field = (id) => p.$(`#${id}`);
+  const plan = () => [...p.d.querySelectorAll("#stopPlanTable tbody tr")].map((tr) =>
+    [...tr.cells].slice(2).map((cell) => cell.textContent));
+  const expectPlan = (rows, message) => { assert.deepStrictEqual(plan(), rows, message); n++; };
+  const expectSize = (shares, loss, message) => {
+    ok(p.t("calcShares") === shares && p.t("calcMaxLoss") === loss,
+      `${message}: ${p.t("calcShares")} Stück, ${p.t("calcMaxLoss")}`);
+  };
+  const expectInvalid = (warning, message) => {
+    const outputs = ["calcShares", "calcPositionValue", "calcRiskPerShare", "calcAccountPct", "calcMaxLoss"];
+    ok(outputs.every((id) => p.t(id) === "—") && !p.$("#rrGrid").children.length &&
+      p.$("#stopPlanWrap").style.display === "none" && !plan().length && warning.test(p.t("calcWarn")), message);
+  };
+  ok(["calcEntry", "calcStop", "calcStop2", "calcStop1Pct", "calcRisk", "calcAccount", "calcTicker", "calcRiskPct"]
+    .every((id) => html.includes(`<label for="${id}">`)), "Rechner: Eingaben haben statische Labels");
+  ok(field("calcStop1Pct").min === "0" && field("calcStop1Pct").max === "100" && field("calcStop1Pct").step === "1",
+    "Rechner: ganzzahliger Stop-1-Zielanteil von 0 bis 100 %");
+  for (const [direction, sign] of [["Long", 1], ["Short", -1]]) {
+    p.click(`#dir${direction}`); p.click("#stopSingle");
+    p.set("calcRisk", 100); p.set("calcEntry", 100); p.set("calcStop", 100 - sign * 5);
+    expectSize("20", "$100", `${direction}: Single Stop`);
+    ok(p.t("calcWarn") === "", `${direction}: gültiger Single Stop`);
+    for (const value of ["", 0, -1]) {
+      p.set("calcEntry", value); expectInvalid(/Entry muss größer/, `${direction}: ungültiger Entry (${value})`);
+      p.set("calcEntry", 100);
+      p.set("calcStop", value); expectInvalid(/Stop 1 (fehlt|muss größer)/, `${direction}: ungültiger Stop 1 (${value})`);
+      p.set("calcStop", 100 - sign * 5);
+    }
+    for (const bad of [100, 100 + sign * 5]) {
+      p.set("calcStop", bad); expectInvalid(/falschen Seite/, `${direction}: Stop 1 am/auf der falschen Seite des Entry`);
+    }
+    p.set("calcStop", 100 - sign * 5);
+    p.click("#stopTwo"); p.set("calcStop2", 100 - sign * 10); p.set("calcStop1Pct", 50);
+    expectSize("13", "$100", `${direction}: 2-Stop genau am Budget`);
+    expectPlan([["6", "46,2%", "-$30"], ["7", "53,8%", "-$70"], ["13", "100%", "-$100"]],
+      `${direction}: tatsächlicher Anteil und Verlust je Stop`);
+    ok(p.t("calcRiskPerShare") === "$7,6923" &&
+      p.$("#rrGrid .rr-price").textContent === (sign === 1 ? "107,6923" : "92,3077") &&
+      p.$("#rrGrid .rr-pnl").textContent === "+$100", `${direction}: 1R entspricht dem tatsächlichen Verlust`);
+    p.set("calcRisk", 99); expectSize("12", "$90", `${direction}: 13 Stück überschreiten nach der Aufteilung das Budget`);
+    for (const bad of [100 - sign * 2, 100 - sign * 5]) {
+      p.set("calcStop2", bad); expectInvalid(/weiter vom Entry/, `${direction}: Stop 2 ist näher oder gleich nah`);
+    }
+    p.set("calcStop2", 100 + sign * 5); expectInvalid(/Stop 2 liegt auf der falschen Seite/, `${direction}: Stop 2 falsche Seite`);
+    for (const bad of ["", 0, -1]) {
+      p.set("calcStop2", bad); expectInvalid(/Stop 2 (fehlt|muss größer)/, `${direction}: ungültiger Stop 2 (${bad})`);
+    }
+    p.set("calcStop2", 100 - sign * 10);
+    p.set("calcStop1Pct", 0); expectSize("9", "$90", `${direction}: 0 % an Stop 1`);
+    expectPlan([["0", "0%", "$0"], ["9", "100%", "-$90"], ["9", "100%", "-$90"]], `${direction}: nur Stop 2`);
+    p.set("calcStop1Pct", 100); expectSize("19", "$95", `${direction}: 100 % an Stop 1`);
+    expectPlan([["19", "100%", "-$95"], ["0", "0%", "$0"], ["19", "100%", "-$95"]], `${direction}: nur Stop 1`);
+    p.set("calcStop2", ""); expectInvalid(/Stop 2 fehlt/, `${direction}: Stop 2 bleibt auch bei 100 % an Stop 1 Pflicht`);
+    p.set("calcStop2", 100 - sign * 2); p.set("calcStop", 100 - sign); p.set("calcStop1Pct", 58); p.set("calcRisk", 71);
+    expectSize("50", "$71", `${direction}: 58 % von 50 sind genau 29, nicht 28`);
+    ok(plan()[0][0] === "29", `${direction}: ganzzahliger Zielanteil ohne Gleitkommafehler`);
+    p.set("calcStop1Pct", 58.5); expectInvalid(/ganze Zahl/, `${direction}: Nachkommastelle im Zielanteil wird abgelehnt`);
+
+    p.set("calcEntry", 2000); p.set("calcStop", 2000 - sign); p.set("calcStop2", 2000 - sign * 1000);
+    p.set("calcStop1Pct", 99); p.set("calcRisk", 1000);
+    expectSize("1", "$1.000", `${direction}: der Rundungseffekt kann viel mehr als ein Stück kosten`);
+    p.set("calcRisk", 999);
+    expectSize("0", "$0", `${direction}: die erste Aktie fällt vollständig an den weiteren Stop`);
+
+    p.click("#stopSingle"); p.set("calcEntry", 10); p.set("calcStop", sign === 1 ? "9.9" : "10.1"); p.set("calcRisk", "3e-1");
+    expectSize("3", "$0,3", `${direction}: Dezimalgrenze mit Exponent`);
+    p.set("calcRisk", "0.29999999999999999");
+    expectSize("2", "$0,2", `${direction}: Budget knapp unter Dezimalgrenze`);
+    p.set("calcRisk", "0.09"); expectSize("0", "$0", `${direction}: Budget reicht für kein Stück`);
+    ok(!p.$("#rrGrid").children.length && /nicht für ein Stück/.test(p.t("calcWarn")), `${direction}: keine Gewinnziele für null Stück`);
+  }
+  p.click("#dirLong"); p.click("#stopTwo"); p.set("calcEntry", 100); p.set("calcStop", 95);
+  p.set("calcStop2", 90); p.set("calcRisk", 100); p.set("calcStop1Pct", 0);
+  const restored = await boot(live(), p.w.localStorage.getItem("pulse_calc"));
+  ok(restored.$("#calcStop1Pct").value === "0" && restored.t("calcShares") === "10" && restored.errs.length === 0,
+    "Rechner: 0 % Stop-1-Zielanteil bleibt nach Neuladen erhalten");
+  restored.w.close();
+  p.set("calcStop1Pct", 50);
   p.set("calcAccount", 1000); ok(/Hebel/.test(p.t("calcWarn")), "Position > Konto");
   p.set("calcAccount", 4000); ok(/25 %/.test(p.t("calcWarn")), "Gewicht > 25 %");
   ok(p.errs.length === 0, "keine JS-Fehler Rechner: " + p.errs);
