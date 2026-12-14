@@ -285,6 +285,14 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
         </div>
       </div>
     </div>
+    <div class="card" style="margin-top:14px">
+      <h3>ETF-Breadth & relative Stärke vs. SPY</h3>
+      <p class="hint" id="etfBreadthHint">Themen- und Sektor-ETFs aus der Regime-Config.</p>
+      <div class="component-bars" id="etfBreadthBars" style="margin-bottom:12px"></div>
+      <div class="table-wrap"><table class="data-table" id="etfRsTable"><thead><tr><th>ETF</th><th>Thema</th><th>RS 1M vs SPY</th><th>1M %</th><th>&gt;EMA20</th><th>&gt;SMA50</th></tr></thead><tbody></tbody></table></div>
+      <div class="table-wrap" style="margin-top:12px"><table class="data-table" id="scoreHistoryTable"><thead><tr><th>Datum</th><th>Regime</th><th>State</th><th>Health</th><th>Stock-Breadth</th><th>ETF-Breadth</th><th>Top-Thema</th></tr></thead><tbody></tbody></table></div>
+      <p class="hint">Mini-Historie der Scores (max. 90 Handelstage, aus data.json).</p>
+    </div>
   </section>
 
   <!-- 03 HEALTH -->

@@ -391,15 +391,53 @@
     $("#regimeScore").textContent = r.score;
     $("#regimeState").textContent = r.state;
     $("#regimeDelta").textContent = r.delta >= 0 ? `▲ +${r.delta} vs. Vortag` : `▼ ${r.delta} vs. Vortag`;
-    $("#regimeComponents").innerHTML = r.components.map((c) => `
+    $("#regimeComponents").innerHTML = (r.components || []).map((c) => `
       <div class="comp-row">
         <span>${esc(c.name)}</span>
-        <div class="comp-bar"><div class="comp-bar-fill" style="width:${c.value}%"></div></div>
+        <div class="comp-bar"><div class="comp-bar-fill" style="width:${Math.max(0, Math.min(100, c.value))}%"></div></div>
         <span class="muted">${c.value}</span>
       </div>`).join("");
     let level = "risk-off";
-    for (const m of r.tacticalMap) { if (r.score >= m.min) { level = m.level; break; } }
+    for (const m of r.tacticalMap || []) { if (r.score >= m.min) { level = m.level; break; } }
     $$(".tactical-item").forEach((el) => el.classList.toggle("active", el.dataset.level === level));
+    // ETF breadth bars
+    const eb = r.etfBreadth || [];
+    const ebb = $("#etfBreadthBars");
+    if (ebb) {
+      ebb.innerHTML = eb.length ? eb.map((c) => `
+        <div class="comp-row">
+          <span>${esc(c.label)} (ETF)</span>
+          <div class="comp-bar"><div class="comp-bar-fill" style="width:${Math.max(0, Math.min(100, c.pct))}%"></div></div>
+          <span class="muted">${c.pct}%</span>
+        </div>`).join("") : '<p class="hint">Keine ETF-Breadth-Daten in data.json.</p>';
+    }
+    const eh = $("#etfBreadthHint");
+    if (eh) eh.textContent = r.etfCount != null ? `${r.etfCount} ETFs in der Regime-Config · Breadth gemischt Stock/ETF` : "ETF-Regime-Config";
+    const etb = $("#etfRsTable tbody");
+    if (etb) {
+      const rows = r.etfVsSpy || [];
+      etb.innerHTML = rows.length ? rows.map((x) => `<tr>
+        <td><strong>${esc(x.symbol)}</strong></td>
+        <td>${esc(x.theme || "—")}</td>
+        <td class="${pctClass(x.rs1m)}">${fmtPct(x.rs1m)}</td>
+        <td class="${pctClass(x.r1m)}">${fmtPct(x.r1m)}</td>
+        <td>${x.aboveEma20 ? "✓" : "—"}</td>
+        <td>${x.aboveSma50 ? "✓" : "—"}</td>
+      </tr>`).join("") : '<tr><td colspan="6" class="muted">Keine ETF-RS-Daten</td></tr>';
+    }
+    const sht = $("#scoreHistoryTable tbody");
+    if (sht) {
+      const hs = [...(DATA.history || [])].slice(-30).reverse();
+      sht.innerHTML = hs.length ? hs.map((h) => `<tr>
+        <td>${esc(h.date)}</td>
+        <td>${h.regime ?? "—"}</td>
+        <td>${esc(h.state || "—")}</td>
+        <td>${h.health ?? "—"}</td>
+        <td>${h.breadth ?? "—"}</td>
+        <td>${h.etfBreadth ?? "—"}</td>
+        <td>${esc(h.topTheme || "—")}${h.topThemeStr != null ? " (" + h.topThemeStr + ")" : ""}</td>
+      </tr>`).join("") : '<tr><td colspan="7" class="muted">Noch keine Historie</td></tr>';
+    }
     drawHist();
   }
 

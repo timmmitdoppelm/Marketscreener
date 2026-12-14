@@ -1,3 +1,11 @@
+## 2026-12-14 – ETF-Breadth + Score-Historie
+
+- `config.example.json`: `etfThemes`, `regimeEtfs`
+- Build: ETF-Breadth, RS vs SPY, Breadth-Mischung Stock/ETF, Komponente ETF-Breadth
+- History: regime, health, state, breadth, etfBreadth, topTheme (90 Tage); MOCK füllt 14 Tage
+- UI: ETF-Tabelle + Score-Historie in Sektion 02
+
+
 ## 2026-12-14 – US 23/5 Session
 
 - Session-UI und Banner kennen **Overnight** (21:00–04:00 ET), **Pause** (20:00–21:00), Core/Pre/After-Hours.

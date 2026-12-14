@@ -11,6 +11,8 @@ export function validate(d) {
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");
   if (is(d.narratives, "array") && !d.narratives.length) e.push("narratives leer");
   if (is(d.opportunities, "array") && !d.opportunities.length) e.push("opportunities leer");
+  // history optional, aber wenn vorhanden: Array
+  if (d.history != null && !Array.isArray(d.history)) e.push("history: erwartet array");
   if (is(d.martin, "object")) for (const k of ["leader", "potent", "premarket", "mega", "etfs"]) if (!Array.isArray(d.martin[k])) e.push(`martin.${k}: erwartet array`);
   return e;
 }

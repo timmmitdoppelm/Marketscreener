@@ -1,5 +1,45 @@
 {
-  "themes": { "Halbleiter": ["NVDA", "AVGO", "AMD"], "Software / SaaS": ["MSFT", "NOW", "CRM"] },
-  "mega": ["AAPL", "NVDA", "MSFT", "GOOGL", "AMZN", "SPCX", "TSLA", "META", "AVGO", "LLY"],
-  "thresholds": { "avgVol": 500000, "dvLeader": 300000000, "dvOther": 50000000, "vol1w": 3.5, "extAtr": 6, "leaderRs": 70, "screenRs": 60 }
+  "themes": {
+    "Halbleiter": ["NVDA", "AVGO", "AMD", "MU", "AMAT", "LRCX", "KLAC", "TSM", "QCOM"],
+    "KI-Infrastruktur": ["ANET", "SMCI", "VRT", "DELL", "PLTR"],
+    "Cybersecurity": ["CRWD", "PANW", "ZS", "FTNT", "NET"],
+    "Software / SaaS": ["MSFT", "ADBE", "NOW", "SNOW", "DDOG", "CRM", "INTU"],
+    "Internet / Konsum": ["AMZN", "META", "NFLX", "MELI", "BKNG", "UBER", "SHOP"],
+    "Biotech": ["VRTX", "REGN", "GILD", "AMGN", "MRNA"],
+    "Energie / Solar": ["ENPH", "FSLR", "CEG", "VST"],
+    "Krypto / Fintech": ["COIN", "HOOD", "MSTR", "AFRM", "SOFI", "PYPL"],
+    "Raumfahrt / Quanten": ["RKLB", "IONQ", "ASTS", "RGTI", "LUNR"],
+    "Nuklear / Versorger": ["OKLO", "SMR", "NNE", "GEV"],
+    "Industrie / Defense": ["AXON", "GE", "RTX", "LMT", "HWM", "TDG"],
+    "Medtech": ["ISRG", "DXCM", "PODD", "TMDX"]
+  },
+  "mega": ["AAPL", "NVDA", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "AVGO", "LLY", "JPM"],
+  "etfThemes": {
+    "Halbleiter": "SOXX",
+    "Software": "IGV",
+    "Cloud / Internet": "FDN",
+    "Cybersecurity": "HACK",
+    "KI / Robotics": "BOTZ",
+    "Biotech": "IBB",
+    "Fintech": "FINX",
+    "Clean Energy": "ICLN",
+    "Nuclear": "NLR",
+    "Defense": "ITA",
+    "Retail": "XRT",
+    "Regional Banks": "KRE",
+    "Gold Miners": "GDX",
+    "China Tech": "CQQQ",
+    "Semiconductor Eq": "SMH",
+    "Broad Tech": "XLK"
+  },
+  "regimeEtfs": ["SPY", "QQQ", "IWM", "DIA", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLB", "XLU", "XLRE", "SMH", "SOXX"],
+  "thresholds": {
+    "avgVol": 500000,
+    "dvLeader": 300000000,
+    "dvOther": 50000000,
+    "vol1w": 3.5,
+    "extAtr": 6,
+    "leaderRs": 70,
+    "screenRs": 60
+  }
 }

@@ -20,7 +20,18 @@ const DEFAULT_THEMES = {
   "Industrie / Defense": ["AXON","GE","RTX","LMT","HWM","TDG"],
   "Medtech": ["ISRG","DXCM","PODD","TMDX"]
 };
+
 const THEMES = CFG.themes || DEFAULT_THEMES;
+// Themen-ETFs für Breadth/Regime (konfigurierbar)
+const DEFAULT_ETF_THEMES = {
+  "Halbleiter": "SOXX", "Software": "IGV", "Cloud / Internet": "FDN", "Cybersecurity": "HACK",
+  "KI / Robotics": "BOTZ", "Biotech": "IBB", "Fintech": "FINX", "Clean Energy": "ICLN",
+  "Nuclear": "NLR", "Defense": "ITA", "Retail": "XRT", "Regional Banks": "KRE",
+  "Gold Miners": "GDX", "Broad Tech": "XLK", "Semiconductor Eq": "SMH", "China Tech": "CQQQ"
+};
+const ETF_THEMES = CFG.etfThemes || DEFAULT_ETF_THEMES;
+const REGIME_ETFS = CFG.regimeEtfs || ["SPY", "QQQ", "IWM", "DIA", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "SMH", "SOXX"];
+
 // Die 10 größten US-Titel nach Marktkapitalisierung (FTSE Russell, Rank-Day 30.10.2026) – bei Bedarf anpassen
 const MEGA = CFG.mega || ["AAPL","NVDA","MSFT","GOOGL","AMZN","SPCX","TSLA","META","AVGO","LLY"];
 const QUOTES = {
@@ -143,11 +154,34 @@ const hScore = Math.round(avg(flags.map(Number)) * 100);
 const modifiers = [Q.close < Q.ema20 && "UNTER EMA20", Q.atrExt >= 6 && "EXTENDED", Q.r5 > 0 && hScore < 55 && "ERHOLUNG"].filter(Boolean);
 const hState = hScore >= 70 ? "STARK" : hScore >= 45 ? "NEUTRAL" : "SCHWACH";
 
+// ETF-Breadth / Theme-ETF relative Stärke (zusätzlich zu Einzeltitel-Universum)
+const etfSyms = [...new Set(["SPY", ...REGIME_ETFS, ...Object.values(ETF_THEMES)])];
+const etfRaw = await pool(etfSyms, candles, MOCK ? 8 : 4);
+const etfRows = etfSyms.map((t, i) => etfRaw[i] && etfRaw[i].rows.length > 40 ? { t, name: etfRaw[i].name, ...stats(etfRaw[i].rows) } : null).filter(Boolean);
+const spyE = etfRows.find((e) => e.t === "SPY");
+const etfBreadth = [["> EMA20", (e) => e.close > e.ema20], ["> SMA50", (e) => e.sma50 && e.close > e.sma50], ["> SMA200", (e) => e.sma200 && e.close > e.sma200]].map(([label, f]) => ({ label, pct: etfRows.length ? pct(etfRows, f) : 0 }));
+const etfVsSpy = etfRows.filter((e) => e.t !== "SPY" && spyE).map((e) => ({
+  symbol: e.t,
+  theme: Object.entries(ETF_THEMES).find(([, s]) => s === e.t)?.[0] || (REGIME_ETFS.includes(e.t) ? "Sektor/Markt" : "—"),
+  rs1m: r2(e.r21 - (spyE.r21 || 0)),
+  r1m: r2(e.r21),
+  aboveEma20: e.close > e.ema20,
+  aboveSma50: !!(e.sma50 && e.close > e.sma50)
+})).sort((a, b) => (b.rs1m ?? -999) - (a.rs1m ?? -999));
+const etfBreadthScore = etfRows.length ? Math.round((etfBreadth[0].pct + etfBreadth[1].pct) / 2) : null;
+
 const narratives = Object.entries(THEMES).map(([name]) => {
   const m = U.filter((u) => u.theme === name); const strength = Math.round(avg(m.map((u) => u.rs))), thrust = r2(avg(m.map((u) => u.r21)));
   return { name, strength, thrust, members: m.length, leaders: [...m].sort((a, b) => b.rs - a.rs).slice(0, 3).map((u) => u.t), status: strength >= 60 ? "Active" : strength >= 45 && thrust > 0 ? "Emerging" : "Fading" };
 });
-const comps = [{ name: "Breadth", value: Math.round((breadth[1].pct + breadth[2].pct) / 2) }, { name: "Momentum", value: pct(U, (u) => u.r21 > 0) }, { name: "Narratives", value: Math.round(pct(narratives, (n) => n.status !== "Fading")) }];
+const stockBreadthScore = Math.round((breadth[1].pct + breadth[2].pct) / 2);
+const blendedBreadth = etfBreadthScore == null ? stockBreadthScore : Math.round(stockBreadthScore * 0.55 + etfBreadthScore * 0.45);
+const comps = [
+  { name: "Breadth", value: blendedBreadth },
+  { name: "Momentum", value: pct(U, (u) => u.r21 > 0) },
+  { name: "Narratives", value: Math.round(pct(narratives, (n) => n.status !== "Fading")) },
+  ...(etfBreadthScore != null ? [{ name: "ETF-Breadth", value: etfBreadthScore }] : [])
+];
 const score = Math.round(avg(comps.map((c) => c.value)));
 const lv = [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]], state = lv.find(([m]) => score >= m)[1];
 const quality = (u) => u.rs >= T.leaderRs && u.close > u.sma50 ? "Leader" : u.rs < 40 ? "Laggard" : "Neutral";
@@ -195,7 +229,40 @@ else if (fkey) {
 }
 const today = new Date().toISOString().slice(0, 10);
 const dayRef = prev.regime?.dayRef?.date === today ? prev.regime.dayRef : { date: today, score: prev.regime?.score ?? score };
-const history = [...(prev.history || []).filter((h) => h.date !== today), { date: today, regime: score, health: hScore }].slice(-90);
+const topNar = [...narratives].sort((a, b) => b.strength - a.strength)[0];
+const histPoint = {
+  date: today,
+  regime: score,
+  health: hScore,
+  state,
+  breadth: stockBreadthScore,
+  etfBreadth: etfBreadthScore,
+  topTheme: topNar ? topNar.name : null,
+  topThemeStr: topNar ? topNar.strength : null
+};
+let history = [...(prev.history || []).filter((h) => h.date !== today), histPoint].slice(-90);
+// MOCK: Mini-Historie auffüllen, damit Chart/UI testbar sind
+if (MOCK && history.length < 14) {
+  const base = history[history.length - 1] || histPoint;
+  const filled = [];
+  for (let i = 13; i >= 1; i--) {
+    const d = new Date(today + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - i);
+    const ds = d.toISOString().slice(0, 10);
+    if (history.some((h) => h.date === ds)) continue;
+    const wobble = Math.round((rnd() - 0.5) * 12);
+    filled.push({
+      date: ds,
+      regime: Math.max(5, Math.min(95, (base.regime || 50) + wobble)),
+      health: Math.max(5, Math.min(95, (base.health || 50) + Math.round((rnd() - 0.5) * 10))),
+      state: base.state,
+      breadth: base.breadth,
+      etfBreadth: base.etfBreadth,
+      topTheme: base.topTheme,
+      topThemeStr: base.topThemeStr
+    });
+  }
+  history = [...filled, ...history].slice(-90);
+}
 const changes = [];
 if (prev.regime && prev.regime.state !== state) changes.push({ tag: "REGIME", text: `Markt-Regime: ${prev.regime.state} → ${state}` });
 if (prev.health && prev.health.state !== hState) changes.push({ tag: "QQQ", text: `QQQ-Health: ${prev.health.state} → ${hState}` });
@@ -206,7 +273,14 @@ if (pf.length) changes.push({ tag: "SCREENER", text: `Neu im Screener: ${pf.slic
 const out = ({
   meta: { generated: new Date().toISOString(), demo: MOCK, source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
-  regime: { score, state, delta: score - dayRef.score, dayRef, components: comps, tacticalMap: [{ min: 80, level: "strong-offensive" }, { min: 65, level: "offensive" }, { min: 45, level: "selective" }, { min: 30, level: "defensive" }, { min: 0, level: "risk-off" }] },
+  regime: {
+    score, state, delta: score - dayRef.score, dayRef, components: comps,
+    tacticalMap: [{ min: 80, level: "strong-offensive" }, { min: 65, level: "offensive" }, { min: 45, level: "selective" }, { min: 30, level: "defensive" }, { min: 0, level: "risk-off" }],
+    stockBreadth: breadth,
+    etfBreadth,
+    etfVsSpy: etfVsSpy.slice(0, 20),
+    etfCount: etfRows.length
+  },
   health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)) },
   narratives, opportunities, screener, martin
 });
