@@ -1,0 +1,338 @@
+// Chat erst beim Öffnen laden. Antworten kommen aus data.json, sonst aus einem
+// kurzen Wikipedia-Abruf. Kein Modell, kein Kursabruf.
+
+const STOP = new Set("und der die das ist hat wie was ein eine fuer für mit von auf ich wir den dem des im am zu ob ja nein noch auch nur mal sehr hier dort dann wenn weil oder aber nicht kein keine keinen nach bei zum zur vom ins ans über uber unter aus vor seit bis ohne durch gegen mehr viel alle diese dieser dieses thema themen screener regime health index kaufzone einstieg bitcoin aktie gibt stehen steht sind seid kann können welche zeig liste".split(/\s+/));
+const STATUS = { Emerging: "aufkommend", Active: "aktiv", Fading: "nachlassend" };
+const COMP = { Breadth: "Breite", Momentum: "Momentum", Narratives: "Narrative", "ETF-Breadth": "ETF-Breite" };
+
+function text(value) {
+  return { type: "text", text: value };
+}
+
+function stamp(iso) {
+  const time = Date.parse(iso || "");
+  if (!Number.isFinite(time)) return "ohne Zeitstempel";
+  return new Date(time).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " Uhr Berlin";
+}
+
+function num(value, digits) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return n.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function generatedOf(pack) {
+  return pack.generated || pack.meta?.generated || "";
+}
+
+function build(pack) {
+  const by = new Map();
+  const take = (row, from) => {
+    const ticker = String(row?.ticker || row?.symbol || "").toUpperCase();
+    if (!ticker) return;
+    const rec = by.get(ticker) || { ticker, name: "", close: null, rs: null, atrExt: null, dist: null, theme: "", quality: "", structure: [] };
+    if (row.name && !rec.name) rec.name = String(row.name);
+    if (row.close != null) rec.close = row.close;
+    else if (row.price != null && rec.close == null) rec.close = row.price;
+    if (row.rs1m != null) rec.rs = row.rs1m;
+    else if (row.rs != null && rec.rs == null) rec.rs = row.rs;
+    if (row.atrExt != null) rec.atrExt = row.atrExt;
+    const dist = row.distEma20 ?? row.distEma21;
+    if (dist != null) rec.dist = dist;
+    if (row.narrative && !rec.theme) rec.theme = String(row.narrative);
+    if (row.quality) rec.quality = String(row.quality);
+    if (Array.isArray(row.structure) && row.structure.length) rec.structure = row.structure.map(String);
+    rec.from = rec.from ? rec.from + ", " + from : from;
+    by.set(ticker, rec);
+  };
+  (pack.screener || []).forEach((row) => take(row, "Screener"));
+  (pack.opportunities || []).forEach((row) => take(row, "Opportunities"));
+  (pack.universe || []).forEach((row) => take(row, "Universum"));
+  return { list: [...by.values()], pack };
+}
+
+function findRecords(index, question) {
+  const low = question.toLowerCase();
+  const words = new Set((low.match(/[a-z0-9]{2,}/g) || []).filter((word) => !STOP.has(word)));
+  const exact = [];
+  const named = [];
+  const seen = new Set();
+  const heads = [];
+  for (const rec of index.list) {
+    const ticker = rec.ticker.toLowerCase();
+    const head = (rec.name || "").toLowerCase().split(",")[0].trim();
+    if (words.has(ticker) && !STOP.has(ticker)) {
+      exact.push(rec);
+      seen.add(rec.ticker);
+    }
+    if (head.length >= 5) heads.push({ rec, head, first: head.split(/\s+/)[0] || "" });
+  }
+  for (const item of heads) {
+    if (seen.has(item.rec.ticker)) continue;
+    if (low.includes(item.head)) {
+      named.push(item.rec);
+      seen.add(item.rec.ticker);
+    }
+  }
+  const firstCount = new Map();
+  for (const item of heads) firstCount.set(item.first, (firstCount.get(item.first) || 0) + 1);
+  for (const item of heads) {
+    if (seen.has(item.rec.ticker) || item.first.length < 5 || !words.has(item.first) || firstCount.get(item.first) !== 1) continue;
+    named.push(item.rec);
+    seen.add(item.rec.ticker);
+  }
+  return { exact: exact.slice(0, 3), named: named.slice(0, 3) };
+}
+
+function zoneSentence(rec) {
+  const nearAtr = rec.atrExt <= 5;
+  const nearEma = Math.abs(rec.dist) <= 3;
+  if (nearAtr && nearEma) return "Ja. Nach den Regeln dieser Seite ist das einstiegsnah: die ATR-Extension liegt bei höchstens 5 und der Abstand zur EMA20 innerhalb von 3 %.";
+  if (rec.atrExt > 8) return "Nein. Nach den Regeln dieser Seite ist das gedehnt, weil die ATR-Extension über 8 liegt. Das ist kein frischer Einstieg.";
+  if (nearAtr) return "Nur teils. Die ATR-Extension liegt bei höchstens 5, der Abstand zur EMA20 aber außerhalb von 3 %. Nach den Regeln dieser Seite ist das nicht zugleich einstiegsnah.";
+  if (nearEma) return "Nur teils. Der Abstand zur EMA20 liegt innerhalb von 3 %, die ATR-Extension aber über 5. Nach den Regeln dieser Seite ist das nicht zugleich einstiegsnah.";
+  return "Nein. Nach den Regeln dieser Seite ist das nicht einstiegsnah: die ATR-Extension liegt über 5 und der Abstand zur EMA20 außerhalb von 3 %.";
+}
+
+function regimeLine(pack) {
+  const regime = pack.regime || {};
+  const parts = (regime.components || []).map((part) => (COMP[part.name] || part.name) + " " + num(part.value, 0)).join(", ");
+  return "Das Regime steht auf " + num(regime.score, 0) + " (" + (regime.state || "—") + ")" + (parts ? ": " + parts : "") + ". Es steuert die Positionsgröße, nicht den einzelnen Einstieg.";
+}
+
+function sourceLine(pack) {
+  return "Quelle: Datenstand dieser Seite, " + stamp(generatedOf(pack)) + ". Keine Anlageberatung.";
+}
+
+function tickerParts(records, pack) {
+  const parts = [];
+  for (const rec of records) {
+    const who = rec.name ? rec.ticker + " (" + rec.name + ")" : rec.ticker;
+    parts.push(text(who + "."));
+    if (rec.atrExt == null || rec.dist == null) {
+      parts.push(text(rec.ticker + " hat im Screener keine ATR-Extension und keinen EMA-Abstand. Eine Einstiegszone nach den Regeln dieser Seite nenne ich deshalb nicht."));
+    } else {
+      const theme = rec.theme ? ", Thema " + rec.theme : "";
+      parts.push(text("Screener: Schluss " + num(rec.close, 2) + ", RS " + num(rec.rs, 0) + ", ATR-Extension " + num(rec.atrExt, 1) + ", Abstand zur EMA20 " + num(rec.dist, 1) + " %" + theme + "."));
+      parts.push(text(zoneSentence(rec)));
+    }
+    if (rec.quality || rec.structure.length) {
+      const bits = [];
+      if (rec.quality) bits.push("Qualität " + rec.quality);
+      if (rec.structure.length) bits.push("Struktur " + rec.structure.join(", "));
+      parts.push(text("In Opportunities: " + bits.join(", ") + "."));
+    }
+  }
+  parts.push(text(regimeLine(pack)));
+  parts.push(text(sourceLine(pack)));
+  return parts;
+}
+
+function ruleParts(pack) {
+  return [
+    text("Eine Kaufzone ist hier keine Empfehlung. Einstiegsnah heißt auf dieser Seite: ATR-Extension höchstens 5 und Abstand zur EMA20 innerhalb von 3 %. Über 8 bei der ATR-Extension gilt als gedehnt."),
+    text(regimeLine(pack)),
+    text(sourceLine(pack)),
+  ];
+}
+
+function nearParts(index) {
+  const rows = index.list.filter((rec) => rec.atrExt != null && rec.dist != null && rec.atrExt <= 5 && Math.abs(rec.dist) <= 3);
+  const line = rows.length
+    ? "Einstiegsnah nach den Regeln dieser Seite: " + rows.map((rec) => rec.ticker).join(", ") + "."
+    : "Im aktuellen Screener ist kein Titel zugleich einstiegsnah (ATR-Extension höchstens 5 und Abstand zur EMA20 innerhalb von 3 %).";
+  return [text(line), text(regimeLine(index.pack)), text(sourceLine(index.pack))];
+}
+
+function themeParts(index, question) {
+  const narratives = index.pack.narratives || [];
+  const low = question.toLowerCase();
+  const matched = narratives.filter((item) => item.name && low.includes(String(item.name).toLowerCase()));
+  const list = matched.length ? matched : narratives;
+  if (!list.length) return [text("Im Datenstand stehen keine Narrative."), text(sourceLine(index.pack))];
+  const lines = list.slice(0, 8).map((item) => {
+    const leaders = (item.leaders || []).slice(0, 3).join(", ");
+    return item.name + ": " + (STATUS[item.status] || item.status || "—") + ", Stärke " + num(item.strength, 0) + ", " + num(item.members, 0) + " Namen" + (leaders ? ", vorne " + leaders : "") + ".";
+  });
+  return [text(lines.join(" ")), text(sourceLine(index.pack))];
+}
+
+function healthParts(pack) {
+  const health = pack.health || {};
+  const mods = (health.modifiers || []).join(", ");
+  return [
+    text("Index Health steht auf " + num(health.score, 0) + " (" + (health.state || "—") + ")" + (mods ? ", Hinweis " + mods : "") + "."),
+    text(sourceLine(pack)),
+  ];
+}
+
+function wordsOf(question) {
+  return " " + String(question).toLowerCase().replace(/[^a-z0-9äöüß]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+}
+
+function has(words, ...phrases) {
+  return phrases.some((phrase) => words.includes(" " + phrase + " "));
+}
+
+function localParts(index, question) {
+  const low = question.toLowerCase();
+  const words = wordsOf(question);
+  const found = findRecords(index, question);
+  const definition = has(words, "was ist", "was bedeutet", "wer ist", "wer war");
+  const records = (definition ? found.exact : found.exact.concat(found.named)).slice(0, 3);
+  if (records.length) return tickerParts(records, index.pack);
+  const entry = has(words, "kaufzone", "einstieg", "einstiegsnah", "gedehnt", "atr extension");
+  const list = has(words, "welche", "liste", "zeig", "screener");
+  if (entry && has(words, "was ist", "was bedeutet", "regel")) return ruleParts(index.pack);
+  if (has(words, "index health", "indexhealth", "marktgesundheit")) return healthParts(index.pack);
+  if (has(words, "regime", "marktlage", "risk on", "risk off")) return [text(regimeLine(index.pack)), text(sourceLine(index.pack))];
+  if (has(words, "narrativ", "narrative", "themen", "thema") || (index.pack.narratives || []).some((item) => item.name && low.includes(String(item.name).toLowerCase()))) return themeParts(index, question);
+  if (entry && list) return nearParts(index);
+  if (entry) {
+    return [text("Dazu habe ich im Datenstand keinen passenden Titel. Eine Einstiegszone gibt es hier nur für Namen aus dem Screener, und nur nach den Regeln dieser Seite."), text(sourceLine(index.pack))];
+  }
+  return null;
+}
+
+export function localAnswer(pack, question) {
+  const parts = localParts(build(pack || {}), String(question || ""));
+  if (!parts) return null;
+  return parts.map((part) => part.text).join("\n");
+}
+
+function clip(value) {
+  const clean = String(value).replace(/\s+/g, " ").trim();
+  if (clean.length <= 700) return clean;
+  const cut = clean.slice(0, 700);
+  const dot = cut.lastIndexOf(". ");
+  return (dot > 400 ? cut.slice(0, dot + 1) : cut) + " …";
+}
+
+function wikiHref(url, lang, title) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" && (parsed.hostname === "de.wikipedia.org" || parsed.hostname === "en.wikipedia.org") && parsed.pathname.startsWith("/wiki/")) return parsed.href;
+  } catch { /* Der Summary-Link ist dann unbrauchbar. */ }
+  const host = lang === "en" ? "en.wikipedia.org" : "de.wikipedia.org";
+  return "https://" + host + "/wiki/" + encodeURIComponent(String(title).replace(/ /g, "_"));
+}
+
+async function getJson(url, signal) {
+  const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  return response.json();
+}
+
+async function searchWiki(lang, question, signal, budget) {
+  const endpoint = "https://" + lang + ".wikipedia.org/w/api.php?action=opensearch&format=json&limit=3&namespace=0&origin=*&search=" + encodeURIComponent(question.slice(0, 120));
+  let payload;
+  try {
+    payload = await getJson(endpoint, signal);
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    return null;
+  }
+  const titles = Array.isArray(payload) && Array.isArray(payload[1]) ? payload[1].filter((title) => typeof title === "string" && title && !/[<>]/.test(title)).slice(0, 2) : [];
+  for (const title of titles) {
+    if (budget.left <= 0) return null;
+    budget.left -= 1;
+    try {
+      const summary = await getJson("https://" + lang + ".wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title), signal);
+      if (!summary || summary.type === "disambiguation" || typeof summary.extract !== "string" || !summary.extract.trim()) continue;
+      const page = summary.content_urls && summary.content_urls.desktop && summary.content_urls.desktop.page;
+      return [
+        text(clip(summary.extract)),
+        text("Quelle: Wikipedia, Artikel „" + (summary.title || title) + "“. Das ist Allgemeinwissen und nicht der Datenstand dieser Seite. Keine Anlageberatung."),
+        { type: "link", href: wikiHref(page, lang, summary.title || title), label: "Artikel öffnen" },
+      ];
+    } catch (error) {
+      if (error?.name === "AbortError") throw error;
+    }
+  }
+  return null;
+}
+
+export async function wikiAnswer(question, signal, cache) {
+  const key = String(question || "").trim().toLowerCase();
+  if (cache.has(key)) return cache.get(key);
+  const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(6000) : null;
+  const limited = timeout && signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : (signal || timeout);
+  const budget = { left: 2 };
+  const found = await searchWiki("de", key, limited, budget) || await searchWiki("en", key, limited, budget);
+  if (found) cache.set(key, found);
+  return found;
+}
+
+function render(article, parts) {
+  article.replaceChildren();
+  for (const part of parts) {
+    if (part.href) {
+      const link = document.createElement("a");
+      link.href = part.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = part.label;
+      article.appendChild(link);
+    } else {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = part.text;
+      article.appendChild(paragraph);
+    }
+  }
+}
+
+export function mountChat(panel, packOrGet) {
+  const packOf = typeof packOrGet === "function" ? packOrGet : () => packOrGet;
+  const cache = new Map();
+  const log = panel.querySelector("#chatLog");
+  const form = panel.querySelector("#chatForm");
+  const input = panel.querySelector("#chatInput");
+  const open = document.getElementById("chatOpen");
+  let ctrl = null;
+  let gen = 0;
+  const push = (role, parts) => {
+    const article = document.createElement("article");
+    article.className = "chat-msg " + role;
+    render(article, parts);
+    log.appendChild(article);
+    log.scrollTop = log.scrollHeight;
+    return article;
+  };
+  push("bot", [text("Ich antworte aus dem Datenstand dieser Seite. Liegt die Antwort dort nicht, schaue ich in der Wikipedia nach und nenne die Quelle. Keine Anlageberatung.")]);
+  const close = () => {
+    panel.hidden = true;
+    if (open) {
+      open.setAttribute("aria-expanded", "false");
+      open.focus();
+    }
+  };
+  panel.querySelector("#chatClose")?.addEventListener("click", close);
+  panel.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const question = input.value.trim().slice(0, 240);
+    if (!question) return;
+    input.value = "";
+    const mine = ++gen;
+    ctrl?.abort();
+    ctrl = new AbortController();
+    push("user", [text(question)]);
+    const local = localParts(build(packOf() || {}), question);
+    if (local) {
+      push("bot", local);
+      return;
+    }
+    const pending = push("bot", [text("Ich suche in Wikipedia …")]);
+    try {
+      const found = await wikiAnswer(question, ctrl.signal, cache);
+      if (mine !== gen) return;
+      render(pending, found || [text("Dazu habe ich im Datenstand nichts, und Wikipedia hat keinen passenden Artikel. Keine Anlageberatung.")]);
+    } catch (error) {
+      if (mine !== gen || error?.name === "AbortError") {
+        pending.remove();
+        return;
+      }
+      render(pending, [text("Dazu habe ich im Datenstand nichts, und Wikipedia ist gerade nicht erreichbar. Keine Anlageberatung.")]);
+    }
+  });
+}

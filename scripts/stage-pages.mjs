@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { validate } from "./schema.mjs";
 
 const publicFiles = [
-  "index.html", "app.js", "data.json", "manifest.webmanifest", "sw.js",
+  "index.html", "app.js", "chat.js", "data.json", "manifest.webmanifest", "sw.js",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png",
 ];
 

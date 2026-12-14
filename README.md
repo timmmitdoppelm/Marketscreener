@@ -13,6 +13,10 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory "$site"
 Open `http://127.0.0.1:8787`. Use `npm test` for a market-data mock build and
 smoke checks; the mock build does not overwrite the checked-in snapshot.
 
+The Fragen button answers from the loaded snapshot. A question the snapshot
+cannot answer is sent to Wikipedia and cited. `chat.js` loads on the first
+open and is not part of the service-worker precache.
+
 ## GitHub Pages pipeline
 
 - **A normal push to `main`** packages the current site and checked-in data

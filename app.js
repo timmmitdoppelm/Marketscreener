@@ -954,6 +954,17 @@
       if (bar.style.transform !== next) bar.style.transform = next;
       const width = Math.round(vv.width) + "px";
       if (bar.style.width !== width) bar.style.width = width;
+      const chatPanel = $("#chatPanel");
+      if (chatPanel) {
+        if (chatPanel.style.transform !== next) chatPanel.style.transform = next;
+        const pw = Math.min(400, Math.max(160, Math.round(vv.width) - 16));
+        const width = pw + "px";
+        const left = Math.max(8, Math.round(vv.width) - pw - 8) + "px";
+        const maxH = Math.max(180, Math.round(vv.height) - 76) + "px";
+        if (chatPanel.style.width !== width) chatPanel.style.width = width;
+        if (chatPanel.style.left !== left) chatPanel.style.left = left;
+        if (chatPanel.style.maxHeight !== maxH) chatPanel.style.maxHeight = maxH;
+      }
     };
     const apply = () => {
       frame = 0;
@@ -1613,6 +1624,39 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     try { return sessionStorage.getItem(GATE_KEY) === "1"; } catch { return false; }
   }
 
+  function bindChat() {
+    const open = document.getElementById("chatOpen");
+    const panel = document.getElementById("chatPanel");
+    if (!open || !panel || open.dataset.bound) return;
+    open.dataset.bound = "1";
+    open.disabled = false;
+    open.addEventListener("click", async () => {
+      if (panel.dataset.ready === "1") {
+        const show = panel.hidden;
+        panel.hidden = !show;
+        open.setAttribute("aria-expanded", show ? "true" : "false");
+        if (show) { window.dispatchEvent(new Event("resize")); document.getElementById("chatInput")?.focus(); }
+        else open.focus();
+        return;
+      }
+      open.disabled = true;
+      try {
+        const src = document.querySelector("script[src$='app.js']")?.src;
+        const mod = await import(new URL("chat.js", src || location.href).href);
+        mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }));
+        panel.dataset.ready = "1";
+        panel.hidden = false;
+        open.setAttribute("aria-expanded", "true");
+        window.dispatchEvent(new Event("resize"));
+        document.getElementById("chatInput")?.focus();
+      } catch {
+        toast("Der Chat konnte nicht geladen werden.");
+      } finally {
+        open.disabled = false;
+      }
+    });
+  }
+
   let booted = false;
   async function init() {
     if (booted) return;
@@ -1622,6 +1666,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     setInterval(updateSessionClock, 30000);
     initScrollspy();
     await loadStaticData();
+    bindChat();
     renderSnapshot(); setInterval(updateBanner, 300000);
     loadCalcPrefs();
     bindUI();

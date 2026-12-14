@@ -6,7 +6,7 @@
 <title>Pulse Dashboard</title>
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-8nNvoInbRCKtBoWagcOaceIcvf3cR/xYXlFY0vlFssE='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-tlI161JVPuHJGR62rNFqt6C6SKSI0ZQZJJlBCfanEJ0='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://de.wikipedia.org https://en.wikipedia.org; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -218,6 +218,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .auth-card button:hover{filter:brightness(1.05)}
 .auth-error{color:var(--red);font-size:12px;min-height:16px;margin-top:10px}
 #appShell.auth-locked{visibility:hidden;pointer-events:none;max-height:100vh;overflow:hidden}
+.chat-open{flex:0 0 auto;align-self:center;min-height:44px;margin-right:8px;padding:0 12px;border:0;border-radius:999px;background:var(--accent);color:#06281c;font-family:var(--font);font-size:13px;font-weight:700;cursor:pointer}
+.chat-open:disabled{opacity:.55;cursor:wait}
+.chat-panel{position:fixed;top:var(--nav-h);left:0;z-index:90;display:flex;flex-direction:column;width:min(400px, calc(100vw - 16px));max-height:min(70dvh, 560px);background:var(--bg-card);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35);overflow:hidden}
+.chat-panel[hidden]{display:none}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border)}
+.chat-head h2{font-size:14px;margin:0}
+.chat-log{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;touch-action:pan-y}
+.chat-msg{font-size:13px;line-height:1.45}
+.chat-msg p{margin:0 0 6px}
+.chat-msg p:last-child{margin-bottom:0}
+.chat-msg.user{align-self:flex-end;max-width:90%;background:var(--bg);border-radius:8px;padding:8px 10px}
+.chat-msg a{color:var(--accent)}
+.chat-form{display:flex;gap:8px;padding:8px 12px 0}
+.chat-form input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:16px;padding:9px 12px}
+.chat-panel .hint{margin:8px 12px 12px}
 
 </style>
 </head>
@@ -252,6 +267,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <a href="#gcr"><b>11</b><span>GCR</span></a>
     <a href="#journal"><b>12</b><span>Journal</span></a>
   </nav>
+  <button type="button" id="chatOpen" class="chat-open" disabled aria-expanded="false" aria-controls="chatPanel">Fragen</button>
 </div>
 <div id="statusBanner" class="status-banner warn" role="status">Lade Daten …</div>
 
@@ -1137,12 +1153,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <p>Angaben gemäß § 5 DDG: <mark>[Vor- und Nachname]</mark>, <mark>[Straße Nr.]</mark>, <mark>[PLZ Ort]</mark>, E-Mail: <mark>[E-Mail-Adresse]</mark>. Haftungshinweis: Inhalte dienen ausschließlich der Information und sind keine Anlageberatung oder -empfehlung. Kursdaten ohne Gewähr.</p></details>
     <details class="legal"><summary>Datenschutz (Vorlage – bitte prüfen lassen)</summary>
       <p><strong>Hosting:</strong> GitHub Pages (GitHub Inc.). Beim Aufruf verarbeitet der Hoster technisch notwendig deine IP-Adresse (Server-Logfiles).</p>
-      <p><strong>Drittanbieter-Abrufe durch deinen Browser:</strong> TradingView (Chart als iframe auf s.tradingview.com, ohne Skript im Elterndokument), CoinGecko (Krypto-Kurse), alternative.me (Fear &amp; Greed). Optional und nur bei Nutzung: Finnhub (eigener API-Key). Watchlist-Kurse aus dem Universum kommen aus data.json und lösen keinen Browser-Abruf aus. Ein Ticker außerhalb des Universums wird direkt bei Yahoo Finance abgefragt, ohne Proxy. Dabei wird jeweils deine IP-Adresse übermittelt.</p>
+      <p><strong>Drittanbieter-Abrufe durch deinen Browser:</strong> TradingView (Chart als iframe auf s.tradingview.com, ohne Skript im Elterndokument), CoinGecko (Krypto-Kurse), alternative.me (Fear &amp; Greed). Optional und nur bei Nutzung: Finnhub (eigener API-Key). Watchlist-Kurse aus dem Universum kommen aus data.json und lösen keinen Browser-Abruf aus. Ein Ticker außerhalb des Universums wird direkt bei Yahoo Finance abgefragt, ohne Proxy. Eine allgemeine Chat-Frage, die der Datenstand nicht beantwortet, geht an die Wikipedia (de.wikipedia.org, sonst en.wikipedia.org) und übermittelt den Fragetext. Dabei wird jeweils deine IP-Adresse übermittelt.</p>
       <p><strong>Lokale Speicherung:</strong> Watchlist, Rechner-Einstellungen, Checklisten, Journal und optional der Finnhub-Key liegen ausschließlich im localStorage deines Browsers und werden nicht an den Betreiber übertragen. Das Passwort-Häkchen liegt nur in sessionStorage dieses Tabs und wird beim Schließen des Tabs verworfen. Ein Service Worker speichert die Seitendateien lokal, damit die Ansicht offline weitergeht; dabei werden keine zusätzlichen personenbezogenen Daten an den Betreiber geschickt. Das Dashboard setzt selbst keine Cookies; das TradingView-iframe kann eigene setzen.</p>
       <p><strong>Rechte:</strong> Auskunft, Berichtigung, Löschung, Beschwerde bei einer Aufsichtsbehörde – Kontakt siehe Impressum.</p></details>
   </footer>
 </div>
 
+<section id="chatPanel" class="chat-panel" hidden aria-labelledby="chatTitle">
+    <header class="chat-head">
+      <h2 id="chatTitle">Fragen</h2>
+      <button type="button" id="chatClose" class="btn" aria-label="Chat schließen">Schließen</button>
+    </header>
+    <div id="chatLog" class="chat-log" role="log" aria-live="polite"></div>
+    <form id="chatForm" class="chat-form">
+      <label class="sr-only" for="chatInput">Frage</label>
+      <input id="chatInput" maxlength="240" placeholder="z. B. Hat MRNA eine Kaufzone?" autocomplete="off" enterkeyhint="send" />
+      <button class="btn active" type="submit">Senden</button>
+    </form>
+    <p class="hint">Antworten aus dem Datenstand oder aus Wikipedia. Keine Anlageberatung.</p>
+  </section>
 <script src="app.js"></script>
 </div><!-- /appShell -->
 </body>

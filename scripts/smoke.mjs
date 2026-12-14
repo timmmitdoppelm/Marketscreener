@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process"; import fs from "node:fs"; import crypto from "node:crypto"; import os from "node:os"; import path from "node:path";
 import assert from "node:assert/strict";
 import { validate } from "./schema.mjs";
+import { localAnswer, wikiAnswer } from "../chat.js";
 import { HOL, isExtendedWeek, nyYmd } from "./market-session.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-smoke-")), tmp = path.join(tempDir, "data.json");
@@ -104,7 +105,47 @@ const csp = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
 if (/script-src[^;]*unsafe-inline/.test(csp) || /style-src 'self'[^;]*unsafe-inline/.test(csp)) fail("unsafe-inline in script-src/style-src");
 if (!csp.includes("script-src 'self';") || /script-src 'self' https/.test(csp)) fail("script-src muss nur self sein");
 if (/corsproxy|allorigins|tv\.js|s3\.tradingview/.test(app + "\n" + html)) fail("Proxy oder tv.js noch referenziert");
-for (const f of ["manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js"]) if (!fs.existsSync(f)) fail("Datei fehlt: " + f);
+for (const f of ["manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js", "chat.js"]) if (!fs.existsSync(f)) fail("Datei fehlt: " + f);
+const chat = fs.readFileSync("chat.js", "utf8");
+if (/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(chat)) fail("chat.js darf kein HTML einsetzen");
+if (!csp.includes("https://de.wikipedia.org") || !csp.includes("https://en.wikipedia.org")) fail("CSP erlaubt Wikipedia nicht");
+const sw = fs.readFileSync("sw.js", "utf8");
+const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
+if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
+if (!sw.includes("pulse-v12")) fail("Service-Worker-Version ist nicht pulse-v12");
+{
+  const live = JSON.parse(fs.readFileSync("data.json", "utf8"));
+  const row = (live.screener || []).find((item) => item.ticker === "MRNA");
+  if (!row) fail("MRNA fehlt im Screener");
+  const mrna = localAnswer(live, "Hat MRNA eine Kaufzone?");
+  if (!mrna || !mrna.includes("MRNA") || !mrna.includes("Quelle: Datenstand") || !mrna.includes("Keine Anlageberatung") || /[<>]/.test(mrna)) fail("MRNA-Antwort fehlt oder enthält HTML");
+  if (row.atrExt <= 5 && Math.abs(row.distEma20) <= 3 && !mrna.includes("einstiegsnah")) fail("MRNA sollte nach den Seitenregeln einstiegsnah sein");
+  const regime = localAnswer(live, "Wie ist das Regime?");
+  if (!regime || !regime.includes(String(live.regime.state)) || !regime.includes(String(live.regime.score))) fail("Regime-Antwort fehlt");
+  const rule = localAnswer(live, "Was ist eine Kaufzone?");
+  if (!rule || !rule.includes("ATR-Extension")) fail("Kaufzonen-Regel fehlt");
+  if (localAnswer(live, "Hat Bitcoin eine Kaufzone?")?.includes("keinen passenden Titel") !== true) fail("Unbekannter Titel darf keine Zone erfinden");
+  if (localAnswer(live, "Was ist eine Aktie?") !== null) fail("Allgemeine Frage muss an Wikipedia gehen");
+  const machines = localAnswer(live, "Hat Intuitive Machines eine Kaufzone?");
+  if (!machines || !machines.includes("LUNR") || machines.includes("ISRG")) fail("Intuitive Machines darf nicht Intuitive Surgical treffen");
+  if (localAnswer(live, "Was ist Apple?") !== null) fail("Was ist Apple bleibt Wikipedia");
+  const calls = [];
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const href = String(url);
+    calls.push(href);
+    if (href.includes("/page/summary/Erste")) return new Response("no", { status: 404 });
+    if (href.includes("de.wikipedia.org/w/api.php")) return Response.json(["q", ["Erste", "Zweite"], [], []]);
+    if (href.includes("/page/summary/Zweite")) return Response.json({ type: "standard", title: "Zweite", extract: "Der zweite Artikel.", content_urls: { desktop: { page: "https://de.wikipedia.org/wiki/Zweite" } } });
+    return new Response("no", { status: 500 });
+  };
+  try {
+    const wiki = await wikiAnswer("frage", new AbortController().signal, new Map());
+    if (!wiki || !wiki.some((part) => part.text === "Der zweite Artikel.")) fail("Wikipedia muss nach einem 404 den nächsten Treffer nehmen");
+    if (calls.some((href) => href.includes("en.wikipedia.org"))) fail("Englisch darf nicht starten, solange Deutsch einen Treffer hat");
+    if (calls.filter((href) => href.includes("/page/summary/")).length > 2) fail("Höchstens zwei Wikipedia-Zusammenfassungen");
+  } finally { globalThis.fetch = previous; }
+}
 // Fehlerpfad: zu kleines Universum → Exit ≠ 0, vorhandene data.json bleibt unverändert
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-fail-")), out = path.join(dir, "data.json"), keep = '{"meta":{"keep":true}}';

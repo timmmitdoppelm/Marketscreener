@@ -61,6 +61,10 @@ test.describe("Android", () => {
           topGap: Math.abs(bar.top - vv.offsetTop),
           inVisual: bar.bottom <= vv.offsetTop + vv.height + 2,
           nameVisible: name.width > 8 && link.left >= -1 && link.right <= vv.width + 1 && name.top >= bar.top - 1 && name.bottom <= bar.bottom + 2,
+          buttonInside: (() => {
+            const btn = document.querySelector("#chatOpen").getBoundingClientRect();
+            return btn.height >= 44 && btn.left >= vv.offsetLeft - 1 && btn.right <= vv.offsetLeft + vv.width + 1 && btn.top >= vv.offsetTop - 1 && btn.bottom <= vv.offsetTop + vv.height + 1;
+          })(),
           active: active.getAttribute("href"),
           label: active.innerText.replace(/\s+/g, " ").trim(),
         };
@@ -68,10 +72,25 @@ test.describe("Android", () => {
       expect(info.topGap).toBeLessThan(3);
       expect(info.inVisual).toBe(true);
       expect(info.nameVisible).toBe(true);
+      expect(info.buttonInside).toBe(true);
       expect(info.label).toMatch(/^\d{2} \S/);
       if (info.active !== "#overview") sawLater = true;
     }
     expect(sawLater).toBe(true);
+    const inBar = await page.evaluate(() => {
+      const button = document.querySelector("#chatOpen").getBoundingClientRect();
+      const bar = document.querySelector("#jumpBar").getBoundingClientRect();
+      return button.top >= bar.top - 1 && button.bottom <= bar.bottom + 1 && button.right <= bar.right + 1 && button.height >= 44;
+    });
+    expect(inBar).toBe(true);
+    await page.evaluate(() => document.querySelector("#chatOpen").click());
+    await expect(page.locator("#chatPanel")).toBeVisible();
+    const panelFit = await page.evaluate(() => {
+      const panel = document.querySelector("#chatPanel").getBoundingClientRect();
+      const vv = window.visualViewport;
+      return panel.height > 120 && panel.left >= vv.offsetLeft - 1 && panel.right <= vv.offsetLeft + vv.width + 1 && panel.top >= vv.offsetTop - 1 && panel.bottom <= vv.offsetTop + vv.height + 1;
+    });
+    expect(panelFit).toBe(true);
   });
 });
 
@@ -197,4 +216,77 @@ test("Zwei Stops: Stückrundung hält das Budget ein und fehlende Stops blockier
   await page.locator("#calcStop").fill("");
   await expect(page.locator("#calcShares")).toHaveText("—");
   await expect(page.locator("#calcWarn")).toContainText("Stop 1 fehlt");
+});
+
+test("Der Chat antwortet aus dem Datenstand und sonst aus Wikipedia", async ({ page }) => {
+  let chatFiles = 0;
+  let summaries = 0;
+  page.on("request", (request) => { if (request.url().includes("chat.js")) chatFiles += 1; });
+  page.on("pageerror", (error) => { throw error; });
+  await page.route(/https:\/\/de\.wikipedia\.org\/w\/api\.php.*/, (route) => {
+    const search = new URL(route.request().url()).searchParams.get("search") || "";
+    const titles = search.includes("quantumwidget") || search.includes("keinthema") ? [] : ["Aktie"];
+    return route.fulfill({ json: [search, titles, [], titles.map(() => "https://de.wikipedia.org/wiki/Aktie")] });
+  });
+  await page.route(/https:\/\/en\.wikipedia\.org\/w\/api\.php.*/, (route) => {
+    const search = new URL(route.request().url()).searchParams.get("search") || "";
+    const titles = search.includes("keinthema") ? [] : ["Quantum widget"];
+    return route.fulfill({ json: [search, titles, [], titles.map(() => "https://en.wikipedia.org/wiki/Quantum_widget")] });
+  });
+  await page.route(/https:\/\/de\.wikipedia\.org\/api\/rest_v1\/page\/summary\/.*/, (route) => {
+    summaries += 1;
+    return route.fulfill({ json: { type: "standard", title: "Aktie", extract: "Eine Aktie ist ein Anteil. <img src=x onerror=alert(1)>", content_urls: { desktop: { page: "https://de.wikipedia.org/wiki/Aktie" } } } });
+  });
+  await page.route(/https:\/\/en\.wikipedia\.org\/api\/rest_v1\/page\/summary\/.*/, (route) => route.fulfill({
+    json: { type: "standard", title: "Quantum widget", extract: "A quantum widget is a test article.", content_urls: { desktop: { page: "https://en.wikipedia.org/wiki/Quantum_widget" } } },
+  }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const open = page.locator("#chatOpen");
+  await expect(open).toBeEnabled();
+  expect(chatFiles).toBe(0);
+  await open.click();
+  await expect.poll(() => chatFiles).toBe(1);
+  await expect(page.locator("#chatLog .chat-msg.bot").first()).toContainText("Keine Anlageberatung");
+  const ask = async (question, expected) => {
+    const before = await page.locator("#chatLog .chat-msg.bot").count();
+    await page.locator("#chatInput").fill(question);
+    await page.locator("#chatForm button[type=submit]").click();
+    const answer = page.locator("#chatLog .chat-msg.bot").nth(before);
+    await expect(answer).toContainText(expected);
+    return answer;
+  };
+  await ask("Hat MRNA eine Kaufzone?", "einstiegsnah");
+  expect(summaries).toBe(0);
+  const regime = await page.evaluate(async () => (await (await fetch("data.json")).json()).regime.state);
+  await ask("Wie ist das Regime?", regime);
+  const wiki = await ask("Was ist eine Aktie?", "Eine Aktie ist ein Anteil.");
+  await expect(wiki).toContainText("<img src=x onerror=alert(1)>");
+  await expect(page.locator("#chatLog img")).toHaveCount(0);
+  await expect(wiki.locator("a")).toHaveAttribute("href", "https://de.wikipedia.org/wiki/Aktie");
+  expect(summaries).toBe(1);
+  await ask("Was ist eine Aktie?", "Eine Aktie ist ein Anteil.");
+  expect(summaries).toBe(1);
+  await ask("Was ist QuantumWidget?", "A quantum widget is a test article.");
+  await ask("Was ist KeinThema?", "keinen passenden Artikel");
+  await ask("Was ist Apple?", "Eine Aktie ist ein Anteil.");
+  expect(summaries).toBe(2);
+  const fit = await page.evaluate(() => {
+    const panel = document.querySelector("#chatPanel").getBoundingClientRect();
+    const button = document.querySelector("#chatOpen").getBoundingClientRect();
+    const vv = window.visualViewport;
+    const panelInside = panel.left >= vv.offsetLeft - 1 && panel.right <= vv.offsetLeft + vv.width + 1 && panel.top >= vv.offsetTop - 1 && panel.bottom <= vv.offsetTop + vv.height + 1;
+    return panelInside && button.height >= 44 && document.documentElement.scrollWidth <= 390;
+  });
+  expect(fit).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const current = page.locator("#jumpNav a[aria-current='true']");
+  await expect(current.locator("b")).toHaveText(/\d{2}/);
+  await expect(current.locator("span")).not.toHaveText("");
+  const wide = await page.evaluate(() => {
+    const panel = document.querySelector("#chatPanel").getBoundingClientRect();
+    return panel.width <= 400 && panel.right <= window.innerWidth + 1 && document.documentElement.scrollWidth <= 1280;
+  });
+  expect(wide).toBe(true);
+  expect(chatFiles).toBe(1);
 });
