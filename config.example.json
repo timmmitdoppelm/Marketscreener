@@ -1,0 +1,5 @@
+{
+  "themes": { "Halbleiter": ["NVDA", "AVGO", "AMD"], "Software / SaaS": ["MSFT", "NOW", "CRM"] },
+  "mega": ["AAPL", "NVDA", "MSFT", "GOOGL", "AMZN", "SPCX", "TSLA", "META", "AVGO", "LLY"],
+  "thresholds": { "avgVol": 500000, "dvLeader": 300000000, "dvOther": 50000000, "vol1w": 3.5, "extAtr": 6, "leaderRs": 70, "screenRs": 60 }
+}

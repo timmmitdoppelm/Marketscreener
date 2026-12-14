@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pulse Dashboard</title>
+<meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
+<meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://s3.tradingview.com https://s.tradingview.com; style-src 'self' 'sha256-svCcExpQgBO+karhhS9t9rwe7nAGFAA00AUZgXInu54='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://corsproxy.io https://api.allorigins.win; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
+<style>
+:root {
+  --bg: #0a0a0b; --bg-card: #121214; --bg-hover: #1a1a1e;
+  --border: #222228; --border-light: #2a2a32;
+  --text: #e8e8ed; --text-muted: #8b8b9a; --text-dim: #8a8a99;
+  --accent: #6ee7b7; --red: #f87171; --yellow: #fbbf24; --blue: #60a5fa;
+  --radius: 10px; --nav-h: 48px;
+  --font: 'Inter', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: calc(var(--nav-h) + 16px); }
+body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.5; min-height: 100vh; -webkit-font-smoothing: antialiased; }
+
+.jump-nav { position: sticky; top: 0; z-index: 100; display: flex; gap: 4px; padding: 0 24px; height: var(--nav-h); background: rgba(10,10,11,.92); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); overflow-x: auto; align-items: center; }
+.jump-nav a { color: var(--text-muted); text-decoration: none; font-size: 12px; font-weight: 500; padding: 6px 12px; border-radius: 6px; white-space: nowrap; transition: .15s; }
+.jump-nav a:hover { color: var(--text); background: var(--bg-hover); }
+.jump-nav a.active { color: var(--accent); background: rgba(110,231,183,.08); }
+
+.container { max-width: 1280px; margin: 0 auto; padding: 32px 24px 80px; }
+.header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; gap: 24px; flex-wrap: wrap; }
+.header h1 { font-size: 28px; font-weight: 800; letter-spacing: -.03em; }
+.subtitle { color: var(--text-muted); font-size: 14px; margin-top: 4px; }
+.header-right { text-align: right; }
+.clock { font-family: var(--mono); font-size: 22px; font-weight: 600; }
+.date { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+.badge { display: inline-block; margin-top: 8px; font-size: 10px; font-weight: 700; letter-spacing: .08em; padding: 3px 8px; border-radius: 4px; }
+.badge.live { background: rgba(110,231,183,.12); color: var(--accent); }
+.badge.offline { background: rgba(251,191,36,.12); color: var(--yellow); }
+.status-bar { font-size: 11px; color: var(--text-dim); margin-top: 6px; }
+
+.section { margin-bottom: 56px; }
+.section-header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.section-num { font-family: var(--mono); font-size: 13px; color: var(--text-dim); }
+.section-header h2 { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+.section-desc { font-size: 13px; color: var(--text-muted); margin-left: auto; }
+
+.card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+.card h3 { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 14px; text-transform: uppercase; letter-spacing: .04em; }
+.card h4 { font-size: 11px; font-weight: 600; color: var(--text-muted); margin: 18px 0 10px; text-transform: uppercase; letter-spacing: .04em; }
+
+.exec-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.tile-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 6px; }
+.tile-value { font-family: var(--mono); font-size: 26px; font-weight: 700; line-height: 1.1; }
+.tile-state { font-size: 12px; color: var(--text-muted); margin-top: 5px; }
+
+.changes-card { margin-bottom: 16px; }
+.change-list { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.change-list li { font-size: 13px; display: flex; gap: 10px; align-items: baseline; }
+.change-list .tag { font-family: var(--mono); font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 3px; background: var(--bg-hover); color: var(--text-muted); min-width: 70px; text-align: center; }
+
+.tables-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+.table-wrap { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.data-table th { text-align: left; font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.data-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tbody tr:hover { background: var(--bg-hover); }
+.pos { color: var(--accent); } .neg { color: var(--red); } .muted { color: var(--text-muted); }
+
+.regime-grid { display: grid; grid-template-columns: 180px 1fr 1fr; gap: 14px; }
+.regime-score-card { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 170px; }
+.regime-score { font-family: var(--mono); font-size: 44px; font-weight: 700; line-height: 1; }
+.regime-state { font-size: 14px; font-weight: 600; margin-top: 8px; color: var(--accent); }
+.regime-delta { font-size: 12px; color: var(--text-muted); margin-top: 5px; }
+.component-bars { display: flex; flex-direction: column; gap: 12px; }
+.comp-row { display: grid; grid-template-columns: 90px 1fr 40px; align-items: center; gap: 10px; font-size: 13px; }
+.comp-bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+.comp-bar-fill { height: 100%; border-radius: 3px; background: var(--accent); transition: width .4s ease; }
+.tactical-list { display: flex; flex-direction: column; gap: 6px; }
+.tactical-item { padding: 9px 12px; border-radius: 6px; border: 1px solid transparent; font-size: 13px; opacity: .4; transition: .2s; }
+.tactical-item strong { display: block; margin-bottom: 2px; }
+.tactical-item span { color: var(--text-muted); font-size: 12px; }
+.tactical-item.active { opacity: 1; border-color: var(--accent); background: rgba(110,231,183,.06); }
+
+.health-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.health-grid .chart-card { grid-column: 1 / -1; }
+.health-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+.health-score { font-family: var(--mono); font-size: 34px; font-weight: 700; }
+.health-state { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+.health-modifiers { display: flex; gap: 6px; flex-wrap: wrap; }
+.mod { font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 3px 7px; border-radius: 4px; background: var(--bg-hover); color: var(--yellow); }
+.ma-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.ma-item { text-align: center; padding: 10px; background: var(--bg); border-radius: 6px; }
+.ma-item .label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .04em; }
+.ma-item .value { font-family: var(--mono); font-size: 13px; font-weight: 600; margin-top: 3px; }
+.breadth-bars { display: flex; flex-direction: column; gap: 11px; }
+.hint { font-size: 12px; color: var(--text-dim); margin-top: 8px; }
+
+.controls { display: flex; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; }
+.btn-group { display: flex; gap: 3px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+.btn { font-family: var(--font); font-size: 12px; font-weight: 600; color: var(--text-muted); background: transparent; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; transition: .15s; }
+.btn:hover { color: var(--text); background: var(--bg-hover); }
+.btn.active { color: var(--bg); background: var(--accent); }
+.filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { font-size: 11px; font-weight: 600; color: var(--text-muted); background: var(--bg-card); border: 1px solid var(--border); padding: 5px 10px; border-radius: 20px; cursor: pointer; transition: .15s; }
+.pill:hover { border-color: var(--border-light); color: var(--text); }
+.pill.active { background: rgba(110,231,183,.12); border-color: var(--accent); color: var(--accent); }
+
+.calc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.calc-row { margin-bottom: 14px; }
+.calc-row label { display: block; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 5px; }
+.calc-row.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.calc-row input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: var(--mono); font-size: 14px; padding: 9px 12px; outline: none; transition: border-color .15s; }
+.calc-row input:focus { border-color: var(--accent); }
+.result-big { text-align: center; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.result-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.result-value { font-family: var(--mono); font-size: 34px; font-weight: 700; margin-top: 3px; }
+.result-value.sm { font-size: 17px; }
+.result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; }
+.rr-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.rr-item { background: var(--bg); border-radius: 6px; padding: 10px 8px; text-align: center; }
+.rr-item .rr-label { font-size: 10px; color: var(--text-dim); font-weight: 600; }
+.rr-item .rr-price { font-family: var(--mono); font-size: 13px; font-weight: 600; margin-top: 3px; }
+.rr-item .rr-pnl { font-size: 11px; margin-top: 2px; }
+
+.stop-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+.stop-table th, .stop-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+.stop-table th { font-size: 11px; color: var(--text-dim); text-transform: uppercase; }
+
+.badge-quality { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 3px; letter-spacing: .03em; }
+.badge-quality.leader { background: rgba(110,231,183,.15); color: var(--accent); }
+.badge-quality.neutral { background: rgba(251,191,36,.12); color: var(--yellow); }
+.badge-quality.laggard { background: rgba(248,113,113,.12); color: var(--red); }
+.structure-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.structure-tag { font-size: 11px; font-weight: 600; padding: 2px 5px; border-radius: 3px; background: var(--bg-hover); color: var(--text-muted); }
+
+.loading { opacity: .5; pointer-events: none; }
+.spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; vertical-align: middle; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border); text-align: center; font-size: 12px; color: var(--text-muted); }
+.footer .muted { color: var(--text-dim); margin-top: 4px; }
+
+@media (max-width: 900px) {
+  .exec-tiles { grid-template-columns: repeat(2, 1fr); }
+  .tables-grid, .regime-grid, .health-grid, .calc-grid { grid-template-columns: 1fr; }
+  .ma-grid { grid-template-columns: repeat(2, 1fr); }
+  .rr-grid { grid-template-columns: repeat(3, 1fr); }
+  .section-desc { display: none; }
+}
+@media (max-width: 560px) {
+  .container { padding: 20px 14px 60px; }
+  .exec-tiles { grid-template-columns: 1fr; }
+  .header h1 { font-size: 22px; }
+  .jump-nav { padding: 0 12px; }
+}
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--bg-hover); border: 1px solid var(--border-light); padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 200; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+.calc-row select { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: var(--mono); font-size: 14px; padding: 9px 12px; }
+.legal { text-align: left; max-width: 760px; margin: 16px auto 0; font-size: 12px; color: var(--text-muted); }
+.legal summary { cursor: pointer; padding: 6px 0; } .legal p { margin: 6px 0 10px; line-height: 1.6; }
+.btn-link { background: var(--bg-card); border: 1px solid var(--border); }
+[hidden] { display: none !important; }
+.status-banner { padding: 8px 16px; font-size: 13px; text-align: center; border-bottom: 1px solid var(--border); }
+.status-banner.warn { background: #3a2f12; color: #e5c07b; }
+.status-banner.ok { background: #10281f; color: #6ee7b7; }
+
+/* Screener tabs & correction steps */
+.scr-panel[hidden]{display:none!important}
+.scr-steps{display:flex;gap:8px;flex-wrap:wrap}
+.scr-step{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);opacity:.55;cursor:pointer;transition:opacity .15s,border-color .15s}
+.scr-step.active{opacity:1;border-color:var(--accent, #6ee7b7)}
+.scr-step-num{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:rgba(110,231,183,.15);color:var(--accent,#6ee7b7)}
+.scr-step-label{font-size:12px;font-weight:600}
+.scr-step-body p{margin:0 0 8px;font-size:13px;line-height:1.45;color:var(--text-muted)}
+.theme-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;margin:4px 6px 4px 0;border-radius:999px;border:1px solid var(--border);font-size:12px;font-weight:600}
+.theme-chip b{color:var(--accent,#6ee7b7)}
+
+</style>
+</head>
+<body>
+<nav class="jump-nav" id="jumpNav" aria-label="Sektionen">
+  <a href="#overview" class="active">01 Überblick</a>
+  <a href="#regime">02 Regime</a>
+  <a href="#health">03 Index Health</a>
+  <a href="#narratives">04 Narratives</a>
+  <a href="#opportunities">05 Opportunities</a>
+  <a href="#screener">06 Screener</a>
+  <a href="#calculator">07 Traderechner</a>
+  <a href="#tools">08 Tools</a>
+  <a href="#martin">09 Martin Luk</a>
+  <a href="#qulla">10 Qullamaggie</a>
+  <a href="#gcr">11 GCR</a>
+  <a href="#journal">12 Journal</a>
+</nav>
+<div id="statusBanner" class="status-banner warn" role="status">Lade Daten …</div>
+
+<div class="container">
+  <header class="header">
+    <div>
+      <h1>Pulse Dashboard</h1>
+      <p class="subtitle">Momentum · Regime · Opportunities</p>
+    </div>
+    <div class="header-right">
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="date" id="dateStr">—</div>
+      <div class="badge live" id="dataBadge">LIVE</div>
+      <div class="status-bar" id="statusBar">Lade Marktdaten…</div>
+    </div>
+  </header>
+
+  <!-- 01 OVERVIEW -->
+  <section id="overview" class="section">
+    <div class="section-header">
+      <span class="section-num">01</span>
+      <h2>Überblick</h2>
+      <span class="section-desc">Marktdaten · Was hat sich verändert?</span>
+    </div>
+    <div class="exec-tiles" id="execTiles">
+      <div class="tile"><div class="tile-label">Market Regime</div><div class="tile-value" id="execRegimeValue">—</div><div class="tile-state" id="execRegimeState">—</div></div>
+      <div class="tile"><div class="tile-label">QQQ Health</div><div class="tile-value" id="execHealthValue">—</div><div class="tile-state" id="execHealthState">—</div></div>
+      <div class="tile"><div class="tile-label">Narratives</div><div class="tile-value" id="execNarrValue">—</div><div class="tile-state" id="execNarrState">Emerging · Active · Fading</div></div>
+      <div class="tile"><div class="tile-label">Opportunities</div><div class="tile-value" id="execOppValue">—</div><div class="tile-state" id="execOppState">Fresh · Leaders · Resets</div></div>
+    </div>
+    <div class="card changes-card"><h3>Was hat sich verändert?</h3><ul class="change-list" id="changeList"><li class="muted">—</li></ul></div>
+    <div class="tables-grid">
+      <div class="card"><h3>US Indizes & Futures</h3><div class="table-wrap"><table class="data-table" id="tableUS"><thead><tr><th>Symbol</th><th>Kurs</th><th>1T%</th><th>1W%</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="card"><h3>Europa & Global</h3><div class="table-wrap"><table class="data-table" id="tableGlobal"><thead><tr><th>Symbol</th><th>Kurs</th><th>1T%</th><th>1W%</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="card"><h3>Krypto</h3><div class="table-wrap"><table class="data-table" id="tableCrypto"><thead><tr><th>Asset</th><th>Kurs</th><th>1T%</th><th>1W%</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="card"><h3>Rohstoffe & FX</h3><div class="table-wrap"><table class="data-table" id="tableCmdty"><thead><tr><th>Asset</th><th>Kurs</th><th>1T%</th><th>1W%</th></tr></thead><tbody></tbody></table></div></div>
+    </div>
+  </section>
+
+  <!-- 02 REGIME -->
+  <section id="regime" class="section">
+    <div class="section-header"><span class="section-num">02</span><h2>Market Regime</h2><span class="section-desc">Breadth · Momentum · Narratives</span></div>
+    <div class="regime-grid">
+      <div class="card regime-score-card">
+        <div class="regime-score" id="regimeScore">—</div>
+        <div class="regime-state" id="regimeState">—</div>
+        <div class="regime-delta" id="regimeDelta"></div>
+      </div>
+      <div class="card"><h3>Komponenten</h3><div class="component-bars" id="regimeComponents"></div><canvas id="regimeHist" height="70" style="width:100%;margin-top:10px" role="img" aria-label="Verlauf Regime-Score und Index Health"></canvas><p class="hint" id="regimeHistHint"></p></div>
+      <div class="card"><h3>Taktisches Vorgehen</h3>
+        <div class="tactical-list" id="tacticalList">
+          <div class="tactical-item" data-level="strong-offensive"><strong>Strong Offensive</strong><span>Erhöhtes Risiko, Addons, mehrere neue Positionen</span></div>
+          <div class="tactical-item" data-level="offensive"><strong>Offensive</strong><span>Neues Risiko je nach Traction</span></div>
+          <div class="tactical-item" data-level="selective"><strong>Selective</strong><span>Langsam erhöhen, reduziertes Risiko</span></div>
+          <div class="tactical-item" data-level="defensive"><strong>Defensiv</strong><span>Nur ausgewählte Trades</span></div>
+          <div class="tactical-item" data-level="risk-off"><strong>Risk Off</strong><span>Cash bevorzugt, nur Scouts</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 HEALTH -->
+  <section id="health" class="section">
+    <div class="section-header"><span class="section-num">03</span><h2>Index Health</h2><span class="section-desc">QQQ / NDX Trend & Breadth</span></div>
+    <div class="health-grid">
+      <div class="card">
+        <div class="health-header">
+          <div><div class="health-score" id="healthScore">—</div><div class="health-state" id="healthState">—</div></div>
+          <div class="health-modifiers" id="healthModifiers"></div>
+        </div>
+        <div class="ma-grid" id="maGrid"></div>
+      </div>
+      <div class="card"><h3>% der Titel über wichtigen Durchschnitten</h3><div class="breadth-bars" id="breadthBars"></div></div>
+      <div class="card chart-card"><h3>QQQ Schlusskurse (letzte 120 Handelstage)</h3><canvas id="mcclellanChart" height="160" role="img" aria-label="Kursverlauf QQQ"></canvas></div>
+    </div>
+  </section>
+
+  <!-- 04 NARRATIVES -->
+  <section id="narratives" class="section">
+    <div class="section-header"><span class="section-num">04</span><h2>Narratives</h2><span class="section-desc">Leadership-Konzentration</span></div>
+    <div class="controls">
+      <div class="btn-group" id="narrRanking">
+        <button class="btn active" data-mode="strength">STRENGTH</button>
+        <button class="btn" data-mode="thrust">THRUST</button>
+      </div>
+    </div>
+    <div class="card"><div class="table-wrap"><table class="data-table" id="narrativesTable"><thead><tr><th>#</th><th>Narrative</th><th>Strength</th><th>Thrust</th><th>Status</th><th>Mitglieder</th><th>Top-Titel</th></tr></thead><tbody></tbody></table></div></div>
+  </section>
+
+  <!-- 05 OPPORTUNITIES -->
+  <section id="opportunities" class="section">
+    <div class="section-header"><span class="section-num">05</span><h2>Opportunities</h2><span class="section-desc">Leader · Reset · Extended</span></div>
+    <div class="controls">
+      <div class="filter-pills" id="oppFilters">
+        <button class="pill active" data-filter="all">All</button>
+        <button class="pill" data-filter="fresh">Fresh</button>
+        <button class="pill" data-filter="leaders">Leaders</button>
+        <button class="pill" data-filter="resets">Resets</button>
+        <button class="pill" data-filter="extended">Extended</button>
+        <button class="pill" data-filter="laggards">Laggards</button>
+      </div>
+    </div>
+    <div class="card"><div class="table-wrap"><table class="data-table" id="opportunitiesTable"><thead><tr><th>Ticker</th><th>Name</th><th>RS</th><th>Thrust</th><th>Quality</th><th>Structure</th><th>Narrative</th></tr></thead><tbody></tbody></table></div></div>
+  </section>
+
+  <!-- 06 SCREENER -->
+  <section id="screener" class="section">
+    <div class="section-header"><span class="section-num">06</span><h2>Screener</h2><span class="section-desc">Strength · Momentum · Nach Korrektur</span></div>
+
+    <div class="controls" style="justify-content:space-between">
+      <div class="btn-group" id="scrTabs" role="group">
+        <button class="btn active" data-scr-tab="strength">Strength</button>
+        <button class="btn" data-scr-tab="momentum">Momentum</button>
+        <button class="btn" data-scr-tab="correction">Nach Korrektur</button>
+      </div>
+      <div class="btn-group" id="scrCopyBtns">
+        <button class="btn" id="copyStrengthBtn">Tickers kopieren</button>
+        <button class="btn" id="copyTightBtn">ATR Ext. ≤ 5</button>
+      </div>
+    </div>
+
+    <!-- TAB: Strength (bestehend) -->
+    <div class="scr-panel" id="scrPanelStrength">
+      <div class="card" style="margin-bottom:12px">
+        <p class="hint" style="margin:0">Strength-Kandidaten aus dem täglichen Datenlauf (RS, ATR-Extension, Distanz zur EMA20). Geeignet als Watchlist-Rohstoff für Setup-Checks in den Playbooks.</p>
+      </div>
+      <div class="card"><div class="table-wrap"><table class="data-table" id="screenerTable"><thead><tr><th>Ticker</th><th>Close</th><th>RS 1M</th><th>ATR Ext.</th><th>Dist EMA20</th><th>Narrative</th></tr></thead><tbody></tbody></table></div></div>
+    </div>
+
+    <!-- TAB: Momentum (Video 1) -->
+    <div class="scr-panel" id="scrPanelMomentum" hidden>
+      <div class="card" style="margin-bottom:12px">
+        <h3 style="margin:0 0 8px">Momentum-Screener <span class="badge live">4 Parameter</span></h3>
+        <p class="hint" style="margin:0 0 10px">Klassischer Multi-Wochen/Monate-Momentum-Ansatz: Werte, die im letzten Monat bereits stark gelaufen sind, haben statistisch höhere Chance auf Fortsetzung (Momentum-Effekt, u. a. Jegadeesh &amp; Titman). Leitidee: <b>hoch kaufen, höher verkaufen</b> – keine „günstig und gut“-Value-Logik.</p>
+        <div class="tables-grid" style="margin:0">
+          <div>
+            <div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-muted);margin-bottom:6px">FILTER (Preset aus dem Video)</div>
+            <div class="controls" style="margin:0">
+              <label class="hint" style="display:flex;align-items:center;gap:6px">Perf 1M ≥ <input type="number" id="momPerf" value="10" min="0" step="1" style="width:64px" /> %</label>
+              <label class="hint" style="display:flex;align-items:center;gap:6px">Volatilität (ATR Ext.) ≥ <input type="number" id="momVol" value="1.2" min="0" step="0.1" style="width:64px" /></label>
+              <label class="hint" style="display:flex;align-items:center;gap:6px">RS 1M ≥ <input type="number" id="momRs" value="70" min="0" max="100" step="1" style="width:64px" /></label>
+              <button class="btn" id="momApplyBtn">Anwenden</button>
+              <button class="btn" id="momPresetBtn">Video-Preset</button>
+            </div>
+            <p class="hint" style="margin-top:8px;margin-bottom:0">Im Video typisch: Marktkapitalisierung &gt; 300M USD · Volumen &gt; 10M · Perf 1M &gt; 10% · Volatilität &gt; 5%. Marktkap./Dollarvolumen kommen aus dem Martin-Universum, sobald der Datenlauf sie liefert; hier filtern wir über verfügbare Proxy-Felder (Perf/RS/ATR).</p>
+          </div>
+        </div>
+      </div>
+      <div class="card"><div class="table-wrap"><table class="data-table" id="momTable"><thead><tr><th>Ticker</th><th>Close</th><th>Perf/RS 1M</th><th>ATR Ext.</th><th>Dist EMA</th><th>Thema</th><th>Quelle</th></tr></thead><tbody></tbody></table></div>
+        <p class="hint" id="momCount" style="margin-top:8px;margin-bottom:0"></p>
+      </div>
+    </div>
+
+    <!-- TAB: Nach Korrektur (Video 2) -->
+    <div class="scr-panel" id="scrPanelCorrection" hidden>
+      <div class="card" style="margin-bottom:12px">
+        <h3 style="margin:0 0 8px">Gewinner seit dem Tief <span class="badge live">4 Schritte</span></h3>
+        <p class="hint" style="margin:0 0 12px">Fokus: Aktien, die nach einem markanten Index-Tief den Markt klar outperformen. Danach Themen erkennen und Charts auf Setups prüfen.</p>
+        <div class="scr-steps" id="corrSteps">
+          <div class="scr-step active" data-step="1"><span class="scr-step-num">1</span><span class="scr-step-label">Tief finden</span></div>
+          <div class="scr-step" data-step="2"><span class="scr-step-num">2</span><span class="scr-step-label">Screenen</span></div>
+          <div class="scr-step" data-step="3"><span class="scr-step-num">3</span><span class="scr-step-label">Thema erkennen</span></div>
+          <div class="scr-step" data-step="4"><span class="scr-step-num">4</span><span class="scr-step-label">Chart prüfen</span></div>
+        </div>
+        <div id="corrStepBody" style="margin-top:14px"></div>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-muted);margin-bottom:6px">SCREENER-FILTER (Video-Logik)</div>
+        <div class="controls" style="margin:0">
+          <label class="hint" style="display:flex;align-items:center;gap:6px">Kursplus (Proxy RS/Perf) ≥ <input type="number" id="corrPerf" value="10" min="0" step="1" style="width:64px" /> %</label>
+          <label class="hint" style="display:flex;align-items:center;gap:6px">ADR / ATR Ext. ≥ <input type="number" id="corrAdr" value="1.5" min="0" step="0.1" style="width:64px" /></label>
+          <label class="hint" style="display:flex;align-items:center;gap:6px">Min. Qualität (RS) ≥ <input type="number" id="corrRs" value="60" min="0" max="100" step="1" style="width:64px" /></label>
+          <button class="btn" id="corrApplyBtn">Anwenden</button>
+          <button class="btn" id="corrPresetBtn">Video-Preset</button>
+        </div>
+        <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset sinngemäß: Performance seit Tief &gt; 10–15% (hier: RS/Perf-Proxy) · ADR &gt; 4% (Proxy: ATR-Extension) · Börsenwert &gt; 50 Mrd. $ (nur in Live-Daten mit MCap). Zeitraum im Video-Beispiel: ~15 Handelstage ab Index-Tief.</p>
+      </div>
+      <div class="tables-grid">
+        <div class="card">
+          <h3 style="margin-top:0">Gewinner-Liste</h3>
+          <div class="table-wrap"><table class="data-table" id="corrTable"><thead><tr><th>Ticker</th><th>Close</th><th>RS/Perf</th><th>ATR Ext.</th><th>Thema</th></tr></thead><tbody></tbody></table></div>
+          <p class="hint" id="corrCount" style="margin-top:8px;margin-bottom:0"></p>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0">Themen-Cluster</h3>
+          <div id="corrThemes"></div>
+          <p class="hint" style="margin-top:8px;margin-bottom:0">Mehrfach-Treffer im selben Narrativ = mögliches Leit-Thema (im Video z. B. Cybersecurity).</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 07 CALCULATOR -->
+  <section id="calculator" class="section">
+    <div class="section-header"><span class="section-num">07</span><h2>Traderechner</h2><span class="section-desc">Risikobasiert · 1- & 2-Stop-System</span></div>
+    <div class="calc-grid">
+      <div class="card calc-inputs">
+        <div class="calc-row"><label>Richtung</label>
+          <div class="btn-group"><button class="btn active" id="dirLong">▲ LONG</button><button class="btn" id="dirShort">▼ SHORT</button></div>
+        </div>
+        <div class="calc-row"><label>Währung (nur Anzeige, keine Umrechnung)</label>
+          <div class="btn-group"><button class="btn active" data-ccy="USD">$ USD</button><button class="btn" data-ccy="EUR">€ EUR</button></div>
+        </div>
+        <div class="calc-row two-col">
+          <div><label>Entry</label><input type="number" id="calcEntry" value="150" step="0.01" /></div>
+          <div><label>Stop (primär)</label><input type="number" id="calcStop" value="142.5" step="0.01" /></div>
+        </div>
+        <div class="calc-row two-col" id="stop2Row" style="display:none">
+          <div><label>Stop 2 (weiter)</label><input type="number" id="calcStop2" value="138" step="0.01" /></div>
+          <div><label>% am Stop 1 raus</label><input type="number" id="calcStop1Pct" value="50" step="5" min="10" max="90" /></div>
+        </div>
+        <div class="calc-row two-col">
+          <div><label>Max. Risiko</label><input type="number" id="calcRisk" value="500" step="10" /></div>
+          <div><label>Konto-Größe</label><input type="number" id="calcAccount" value="50000" step="1000" /></div>
+        </div>
+        <div class="calc-row"><label>Ticker (optional, für Earnings-Check)</label><input type="text" id="calcTicker" maxlength="12" placeholder="NVDA" /></div>
+        <div class="calc-row"><label>Risiko in % vom Konto (setzt Max. Risiko)</label><input type="number" id="calcRiskPct" step="0.05" min="0" /></div>
+        <div class="calc-row"><label>Stop-System</label>
+          <div class="btn-group">
+            <button class="btn active" id="stopSingle">Single Stop</button>
+            <button class="btn" id="stopTwo">2-Stop System</button>
+          </div>
+        </div>
+      </div>
+      <div class="card calc-results">
+        <div class="result-big"><div class="result-label">Stückzahl</div><div class="result-value" id="calcShares">—</div></div>
+        <div class="result-grid">
+          <div><div class="result-label">Positionswert</div><div class="result-value sm" id="calcPositionValue">—</div></div>
+          <div><div class="result-label">Risiko / Stück</div><div class="result-value sm" id="calcRiskPerShare">—</div></div>
+          <div><div class="result-label">% vom Konto</div><div class="result-value sm" id="calcAccountPct">—</div></div>
+          <div><div class="result-label">Max. Verlust</div><div class="result-value sm" id="calcMaxLoss">—</div></div>
+        </div>
+        <p class="hint neg" id="calcWarn" role="status"></p>
+        <div id="stopPlanWrap" style="display:none">
+          <h4>Gestaffelte Stops</h4>
+          <table class="stop-table" id="stopPlanTable">
+            <thead><tr><th>Level</th><th>Kurs</th><th>Stück raus</th><th>% Pos.</th><th>G/V am Stop</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <h4>R:R Ziele (bezogen auf primären Stop)</h4>
+        <div class="rr-grid" id="rrGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 08 TOOLS -->
+  <section id="tools" class="section">
+    <div class="section-header">
+      <span class="section-num">08</span>
+      <h2>Trade Tools</h2>
+      <span class="section-desc">Sentiment · Volatilität · Watchlist · Expectancy</span>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Crypto Fear &amp; Greed</h3>
+        <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+          <div>
+            <div class="tile-value" id="fngValue" style="font-size:42px">—</div>
+            <div class="tile-state" id="fngLabel">—</div>
+          </div>
+          <div style="flex:1;min-width:160px">
+            <div class="comp-bar" style="height:10px;margin-bottom:8px"><div class="comp-bar-fill" id="fngBar" style="width:0%;background:var(--red)"></div></div>
+            <p class="hint" id="fngHint">Quelle: alternative.me · kostenlos, kein Key</p>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>VIX · Markt-Session</h3>
+        <div style="display:flex;gap:24px;flex-wrap:wrap">
+          <div>
+            <div class="tile-label">VIX</div>
+            <div class="tile-value" id="vixValue" style="font-size:32px">—</div>
+            <div class="tile-state" id="vixChange">—</div>
+          </div>
+          <div>
+            <div class="tile-label">US Session</div>
+            <div class="tile-value" id="sessionState" style="font-size:22px">—</div>
+            <div class="tile-state" id="sessionDetail">New York</div>
+          </div>
+        </div>
+        <p class="hint" style="margin-top:12px">VIX via Yahoo · Session nach US Eastern</p>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Watchlist <span class="muted" style="font-weight:400;text-transform:none">(localStorage)</span></h3>
+        <div class="controls" style="margin-bottom:12px">
+          <input type="text" id="watchInput" placeholder="Ticker z.B. AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:140px;outline:none" />
+          <button class="btn active" id="watchAddBtn">Hinzufügen</button>
+          <button class="btn" id="watchRefreshBtn">Kurse aktualisieren</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="watchTable">
+            <thead><tr><th>Ticker</th><th>Kurs</th><th>1T%</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Expectancy-Rechner</h3>
+        <p class="hint" style="margin-bottom:12px">Erwartungswert pro Trade = (Win% × Avg Win) − (Loss% × Avg Loss)</p>
+        <div class="calc-row two-col">
+          <div><label>Winrate %</label><input type="number" id="expWinrate" value="45" step="1" min="0" max="100" /></div>
+          <div><label>Avg R Win</label><input type="number" id="expAvgWin" value="2" step="0.1" /></div>
+        </div>
+        <div class="calc-row two-col">
+          <div><label>Avg R Loss</label><input type="number" id="expAvgLoss" value="1" step="0.1" /></div>
+          <div><label>Trades / Monat</label><input type="number" id="expTrades" value="20" step="1" /></div>
+        </div>
+        <div class="result-grid" style="margin-top:8px">
+          <div><div class="result-label">Expectancy (R)</div><div class="result-value sm" id="expResult">—</div></div>
+          <div><div class="result-label">Erwartete R / Monat</div><div class="result-value sm" id="expMonth">—</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>API-Einstellungen <span class="muted" style="font-weight:400;text-transform:none">(optional)</span></h3>
+      <p class="hint" style="margin-bottom:12px">
+        Standard: Yahoo Finance (kein Key) + CoinGecko + alternative.me.<br>
+        Optional: <a href="https://finnhub.io" target="_blank" rel="noopener" style="color:var(--accent)">Finnhub</a> Free-Key (60 Calls/Min) für stabilere US-Quotes – wird nur lokal im Browser gespeichert.
+      </p>
+      <div class="controls">
+        <input type="password" id="finnhubKey" placeholder="Finnhub API Key (optional)" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:280px;max-width:100%;outline:none" autocomplete="off" />
+        <button class="btn active" id="saveKeyBtn">Key speichern</button>
+        <button class="btn" id="clearKeyBtn">Key löschen</button>
+        <button class="btn" id="refreshAllBtn">Alle Daten neu laden</button>
+        <button class="btn" id="expBtn">Einstellungen exportieren</button>
+        <button class="btn" id="impBtn">Importieren</button>
+        <input type="file" id="impFile" accept="application/json" hidden />
+        <label class="muted" style="font-size:12px"><input type="checkbox" id="expKey" /> Finnhub-Key mitexportieren</label>
+      </div>
+      <p class="hint" id="apiStatus">Kein Finnhub-Key – Yahoo + CoinGecko aktiv</p>
+    </div>
+    <div class="card" style="margin-top:14px" id="earnRadar"></div>
+  </section>
+
+  <!-- 09 MARTIN LUK PLAYBOOK -->
+  <section id="martin" class="section">
+    <div class="section-header">
+      <span class="section-num">09</span>
+      <h2>Martin Luk Playbook</h2>
+      <span class="section-desc">Aus Stream-Zusammenfassungen Jan–Sep 2026 (90 Quellen, Stand 17.09.) · keine Finanzberatung</span>
+    </div>
+
+    <div class="card" style="margin-bottom:16px"><h3>Screener-Board · Kandidaten nach seinen 3 Screenern</h3>
+      <p class="hint" style="margin-bottom:10px">Mechanischer Filter über das Universum aus <code>data.json</code> (nur ~75 liquide US-Titel, kein Gesamtmarkt). Marktkapitalisierung wird über den Tagesumsatz angenähert, „Vol. 1W“ als Ø Tagesspanne der letzten 5 Tage. Tab „ETFs / Sektoren“ zeigt Indizes und Sektoren-ETFs mit Relativstärke gegen SPY. Tab „Top 10“ zeigt die zehn größten US-Titel (Stand FTSE Russell, 30.10.2026) unabhängig von den Filtern. Ticker anklicken = Chart laden, „+“ = Watchlist. Kein Signal, keine Empfehlung.</p>
+      <div class="btn-group" id="mlBoardTabs" role="group"><button class="btn active" data-tab="leader">1 Leader</button><button class="btn" data-tab="potent">2 Potent</button><button class="btn" data-tab="premarket">3 Pre-Market</button><button class="btn" data-tab="mega">Top 10 (Marktkap.)</button><button class="btn" data-tab="etfs">ETFs / Sektoren</button></div>
+      <div id="mlBoard" style="margin-top:12px"></div><p class="hint" id="mlBoardMeta" style="margin-top:8px"></p></div>
+    <div class="card" style="margin-bottom:16px">
+      <h3>Kernprinzip</h3>
+      <p style="font-size:14px;line-height:1.6;color:var(--text-muted)">
+        Momentum / Pullback mit <strong style="color:var(--text)">asymmetrischem Risiko</strong>:
+        eng begrenzbarer Verlust vor möglicher Range-Expansion. Markt- und Sektor-Kontext vor dem Einzelchart.
+        Trade-Feedback steuert Aggressivität. Feste Grundsätze, flexible Ausführung. Eigener Stil vor kopierten Regeln.
+      </p>
+    </div>
+
+    <div class="exec-tiles" style="margin-bottom:16px">
+      <div class="tile">
+        <div class="tile-label">Risiko / Trade</div>
+        <div class="tile-value" style="font-size:22px">0,3–0,4%</div>
+        <div class="tile-state">früher ~0,5% · enge Stops</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Position-Gewicht</div>
+        <div class="tile-value" style="font-size:22px">~20–23%</div>
+        <div class="tile-state">Kapazität für nächste Ideen</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Liquidität (Orientierung)</div>
+        <div class="tile-value" style="font-size:22px">≥ $200M</div>
+        <div class="tile-state">Tagesumsatz Tier-2 (Mai 2026)</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Stop-Philosophie</div>
+        <div class="tile-value" style="font-size:18px">Idee-Invalidierung</div>
+        <div class="tile-state">selten automat. Breakeven</div>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Screening &amp; Marktüberblick</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Leading vs. Lagging Watchlists – Breite der Bewegung, nicht nur Index</span></li>
+          <li><span class="tag">2</span><span>Relative Stärke vs. Sektor-ETF prüfen</span></li>
+          <li><span class="tag">3</span><span>Vorbereitung nach US-Close / vor dem Open rationaler</span></li>
+          <li><span class="tag">4</span><span>Listen pflegen statt jeden Tag bei null starten</span></li>
+          <li><span class="tag">5</span><span>Einzelcharts ergänzen Indizes – Leader verlieren MAs?</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Trade-Idee &amp; Kontext</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Kein Short isolierter Laggard in starkem Sektor</span></li>
+          <li><span class="tag">2</span><span>Eng begrenzbares Risiko vor möglicher Range-Expansion</span></li>
+          <li><span class="tag">3</span><span>Pullback: schnelle Reaktion an Support bevorzugt</span></li>
+          <li><span class="tag">4</span><span>Entscheidung vor dem Trigger (Plan, Größe, Invalidierung)</span></li>
+          <li><span class="tag">5</span><span>Negatives Trade-Feedback → weniger aggressiv</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Stops &amp; Disziplin</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Stop = Invalidierung der ursprünglichen Idee (LOD, Kerze, Zone)</span></li>
+          <li><span class="tag">2</span><span>Einstand ist nicht automatisch die beste Stopmarke</span></li>
+          <li><span class="tag">3</span><span>Stop entfernen = slippery slope – vermeiden</span></li>
+          <li><span class="tag">4</span><span>Enge Stops + große Gewinner als Einheit denken</span></li>
+          <li><span class="tag">5</span><span>Kleines Einzelrisiko verhindert keinen großen Portfolio-DD</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Psychologie &amp; Stil</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>„Finding your own style“ vor fremden Regelwerken</span></li>
+          <li><span class="tag">2</span><span>Keine Garantie nach Pullback-Kauf – Unsicherheit akzeptieren</span></li>
+          <li><span class="tag">3</span><span>Nach Verlusten nicht größer werden</span></li>
+          <li><span class="tag">4</span><span>Routine an Energie/Zeitzone anpassen (nicht bis Close wach bleiben müssen)</span></li>
+          <li><span class="tag">5</span><span>Feste Grundsätze, flexible Ausführung (discretionary mit Rahmen)</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px"><div class="card"><h3>Einstieg &amp; Trigger</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Früher Einstieg beim Bruch von Hoch/Tief der Referenzkerze (nicht auf den Schlusskurs warten) erlaubt engeren Stop – kostet mehr Fehlversuche</span></li><li><span class="tag">2</span><span>Mehr Bestätigung = vorsichtiger, aber schlechterer Preis oder verpasster Trade. Ein „perfekter“ Trigger existiert nicht</span></li><li><span class="tag">3</span><span>Vor dem Ausbruch entscheiden, ob gehandelt wird (Bezugspunkt, Größe vorab berechnen) – sonst FOMO und Hinterherlaufen</span></li><li><span class="tag">4</span><span>Pullback-Entry: Support soll zeitnah reagieren; bleibt der Bounce aus, wird die Begründung schwächer</span></li><li><span class="tag">5</span><span>Nach einem Gap-down keine neuen Shorts hinterherjagen – Warten ist eine legitime Entscheidung</span></li></ul><p class="hint" style="margin-top:10px">Enger Stop rechtfertigt keinen unbestätigten Versuch automatisch; Serien von Stopouts zeigen die Grenze.</p></div><div class="card"><h3>Gewinne &amp; Positionsmanagement</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Große Gewinner belasten mental: Teilverkauf, bis der Rest normale Rückläufe aushält, danach Rest trailen (Mai 2026)</span></li><li><span class="tag">2</span><span>Trendstop (EMA-orientiert) heißt bewusst Gewinnrückgabe als Preis der Trendteilnahme</span></li><li><span class="tag">3</span><span>Shorts bei schnellen Abwärtsbewegungen eher in Schwäche eindecken (Wochen-Support, Downside-Extension)</span></li><li><span class="tag">4</span><span>Beim Sizing neuer Trades offene Gewinne nur teilweise anrechnen (Juni 2026) – keine feste Formel</span></li><li><span class="tag">5</span><span>Progressive Exposure (langsamer Aufbau) wird im Jahresverlauf weniger betont</span></li></ul><p class="hint" style="margin-top:10px">Zu viel Reduktion kostet Trend-Teilnahme; ein Teilverkauf kann das Ergebnis auch verschlechtern.</p></div><div class="card"><h3>Risiko, Größe &amp; Drawdown</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Selbst berichtet: ca. 20–25 % Rückgang vom Equity-Hoch im August trotz kleinem Einzelrisiko (0,3–0,4 %)</span></li><li><span class="tag">2</span><span>Typische Gewichte ~20–23 % lassen Kapazität für die nächste Idee; Slippage ist ein weiterer Grund für kleinere Größen</span></li><li><span class="tag">3</span><span>Mehrere Positionen im selben Sektor/Thema sind keine unabhängigen Risiken</span></li><li><span class="tag">4</span><span>Tier-2-Orientierung zuletzt ≈ 200 Mio. $ Tagesumsatz; bei wachsendem Konto zählt die Ausführungsqualität</span></li><li><span class="tag">5</span><span>Enge vs. weite Stops: laut Martin nie sauber verglichen – seine Präferenz ist Erfahrung, kein Beleg</span></li></ul><p class="hint" style="margin-top:10px">Typische Größen sind keine harten Limits und änderten sich im Lauf des Jahres.</p></div><div class="card"><h3>Prozess, Psychologie &amp; Journal</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Plan und Ausführung getrennt bewerten: Ein Verlust kann aus gutem Plan und schlechter Ausführung entstehen (oder umgekehrt)</span></li><li><span class="tag">2</span><span>Alte Verluste sollen den neuen Chart nicht entscheiden – aktuelle Struktur zählt, Wiederholungen bewusst streuen</span></li><li><span class="tag">3</span><span>Wunsch, den Wendepunkt nicht zu verpassen, führt zu frühen Versuchen und verbraucht Kaufkraft/Vertrauen</span></li><li><span class="tag">4</span><span>Vorher festgelegter Tag ohne neue Trades (8. September) als Vorentscheidung gegen Überhandeln</span></li><li><span class="tag">5</span><span>Statt Text-Tagebuch: konkrete Entry-/Exit-Aufzeichnungen; Alerts als Aufmerksamkeitshilfe; neue Lösungen zunächst als Experiment</span></li><li><span class="tag">6</span><span>Die eigene Stimmung ist kein Marktsignal</span></li></ul></div><div class="card"><h3>Overnight- &amp; Extended-Hours-Entries</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Einstieg und verlässliche Stop-Ausführung sind getrennte Fragen</span></li><li><span class="tag">2</span><span>Stops galten zunächst nur in der regulären Sitzung; im September begrenzte Experimente mit Stop-Limits</span></li><li><span class="tag">3</span><span>Stop-Limits können bei Gaps gar nicht ausgeführt werden – kleine Stichprobe, keine Regel</span></li><li><span class="tag">4</span><span>Routine passt zur Zeitzone (er bleibt nicht täglich bis US-Close wach)</span></li></ul></div></div>
+    <div class="card" style="margin-bottom:16px"><h3>Entwicklung im Jahresverlauf</h3><ul class="change-list" style="margin:0"><li><span class="tag">Jan</span><span>Risiko 0,3–0,4 % statt 0,5 %, Watchlists, schrittweiser Aufbau; Breakeven-Beispiele</span></li><li><span class="tag">Feb</span><span>Schwächerer Markt: bessere Rückläufe für Shorts; Breakeven noch üblich</span></li><li><span class="tag">Mär</span><span>Watchlist-Regeln; kein tägliches Textjournal mehr; engerer Stopstil passt zu ihm</span></li><li><span class="tag">Apr</span><span>Gewinnrückgabe und Drawdowns wichtiger; MSTR-Fall weicht von geplanter Verlustbegrenzung ab</span></li><li><span class="tag">Mai</span><span>Große Gewinner belasten; Teilverkäufe; Liquidität/Ausführung rücken nach vorn</span></li><li><span class="tag">Jun</span><span>Wochen-Entries getestet; offene Gewinne nur teils fürs Sizing; Plan vs. Ausführung getrennt</span></li><li><span class="tag">Jul</span><span>Schwache Leader + negatives Trade-Feedback → Shortversuche; frühe Versuche kosten Zuversicht</span></li><li><span class="tag">Aug</span><span>Großes Long-Engagement, ca. 20–25 % Drawdown; Alerts, gestaffelte Orders</span></li><li><span class="tag">Sep</span><span>Tag ohne neue Trades; Stops außerhalb der Regelzeit diskutiert</span></li></ul><p class="hint" style="margin-top:10px">Lesart laut Zusammenfassung: eher Anpassungen als ein unveränderliches Regelwerk.</p></div>
+    <div class="card" style="margin-bottom:16px"><h3>Risikoangaben richtig lesen</h3>
+<p class="hint" style="margin-bottom:10px">Stopabstand, Positionsgröße und Kontorisiko sind verschiedene Dinge: Der geplante Verlust gilt nur, wenn der Stop wirklich dort ausführt. Ein Gap verändert das Bild (Beispiel aus der Zusammenfassung: 25 % Gewicht, 1 % Stop = 0,25 % Konto; 20 % Gap = 5 % Konto).</p>
+<div class="calc-row two-col"><div><label>Position (% vom Konto)</label><input type="number" id="rkPos" value="25" step="1" min="0" /></div><div><label>Stopabstand (%)</label><input type="number" id="rkStop" value="1" step="0.1" min="0" /></div></div>
+<div class="calc-row"><label>Gap gegen die Position (%)</label><input type="number" id="rkGap" value="20" step="1" min="0" /></div>
+<p style="font-family:var(--mono);font-size:14px;margin-top:8px" id="rkOut"></p></div>
+
+
+    <div class="card" style="margin-bottom:16px">
+      <h3>Seine 3 Screener (TradingView-Stock-Screener nachbauen)</h3>
+      <p class="hint" style="margin-bottom:12px">Zusammengefasst aus einem Kurzvideo über seine Screener-Einstellungen, Stand laut Video: 28.10.2026 – können sich ändern. Markt: US. Reihenfolge im Workflow: Leader → Potent → Pre-Market.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px"><div style="border:1px solid var(--border);border-radius:10px;padding:14px"><div class="muted" style="font-size:12px">1 · Wo ist die Stärke?</div><h4 style="margin:2px 0 8px">Leader-Screener</h4><ul style="list-style:none;padding:0;margin:0;font-size:13px"><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Marktkapitalisierung</span><strong style="font-family:var(--mono);white-space:nowrap">&gt; 500 Mio. $</strong></li><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Ø-Volumen (10 Tage)</span><strong style="font-family:var(--mono);white-space:nowrap">&gt; 500.000 Aktien</strong></li><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Preis × Volumen (1 Woche)</span><strong style="font-family:var(--mono);white-space:nowrap">&gt; 300 Mio. $</strong></li><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Sortierung</span><strong style="font-family:var(--mono);white-space:nowrap">Performance 1 Monat ↓</strong></li></ul><p class="hint" style="margin-top:8px">Lesart: Taucht ein Sektor mehrfach oben auf, ist er stark. Der Screenshot im Video zeigt noch „Mkt cap &gt; 100 M"; die 500 Mio. sind laut Video ein späteres Update aus einem Stream.</p></div><div style="border:1px solid var(--border);border-radius:10px;padding:14px"><div class="muted" style="font-size:12px">2 · Wer kann sich bewegen?</div><h4 style="margin:2px 0 8px">Potent-Screener</h4><ul style="list-style:none;padding:0;margin:0;font-size:13px"><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Kurs</span><strong style="font-family:var(--mono);white-space:nowrap">&gt; EMA 50</strong></li><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Kurs</span><strong style="font-family:var(--mono);white-space:nowrap">≥ EMA 21</strong></li><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Volatilität (1 Woche)</span><strong style="font-family:var(--mono);white-space:nowrap">&gt; 3,5 %</strong></li></ul><p class="hint" style="margin-top:8px">Aktien im Aufwärtstrend über den Durchschnitten, die sich wöchentlich genug bewegen, um handelbar zu sein.</p></div><div style="border:1px solid var(--border);border-radius:10px;padding:14px"><div class="muted" style="font-size:12px">3 · Was passiert heute?</div><h4 style="margin:2px 0 8px">Pre-Market-Screener</h4><ul style="list-style:none;padding:0;margin:0;font-size:13px"><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Ø-Volumen (10 Tage)</span><strong style="font-family:var(--mono);white-space:nowrap">&gt; 500.000 Aktien</strong></li><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Volatilität (1 Woche)</span><strong style="font-family:var(--mono);white-space:nowrap">&gt; 3,5 %</strong></li><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Preis × Volumen</span><strong style="font-family:var(--mono);white-space:nowrap">&gt; 50 Mio. $</strong></li><li style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)"><span class="muted">Sortierung</span><strong style="font-family:var(--mono);white-space:nowrap">Pre-Market-Veränderung ↓</strong></li></ul><p class="hint" style="margin-top:8px">Gedacht für die Stunde vor US-Handelsstart (im Video 14:30–15:30 deutsche Zeit): Die größten Bewegungen stehen oben, Fokus auf Überraschungen.</p></div></div>
+      <p class="hint" style="margin-top:12px">Kontext aus dem Video: Eingeblendet werden Ergebnisse aus dem US Investing Championship (Aktien-Division, financial-competitions.com): 2024 +283,1 % (Platz 6), 2025 +969,8 % (Platz 1), 2026 bis 31.10. +2.115,4 % (Platz 1), jeweils gegen Nasdaq 100 mit +24,9 / +20,2 / +12,4 %. Nicht unabhängig geprüft; vergangene Ergebnisse sind keine Garantie. Keine Anlageberatung.</p>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3>Martin-Style Screener-Checkliste</h3>
+      <p class="hint" style="margin-bottom:12px">Abhaken vor dem Entry – inspiriert von seinen Streams, kein automatisches Signal.</p>
+      <div id="mlChecklist" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;font-size:13px">
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Markt / Regime akzeptabel für meinen Stil?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Leader im Sektor / Theme (nicht isolierter Name)?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Relative Stärke vs. Sektor-ETF ok?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Eng definierbare Invalidierung (Stop-Struktur)?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Asymmetrie: eng riskiert vs. mögliche Expansion?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Liquidität / Slippage für meine Größe ok?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Plan &amp; Größe vor dem Trigger festgelegt?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Portfolio-Kapazität für nächste Ideen frei?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Letztes Trade-Feedback nicht massiv negativ?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Kein FOMO / Repair-Trade nach Verlust?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Plan für Gewinne (Teilverkauf / Trail-Regel) vorab festgelegt?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Offene Gewinne nur anteilig fürs Sizing angerechnet?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Gap-Risiko bedacht (Overnight, Extended Hours, Stop-Limit)?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Nicht mehrere Positionen im selben Sektor als „unabhängig“ gezählt?</label>
+      </div>
+      <p class="hint" style="margin-top:10px" id="mlCheckStatus">0 / 10 abgehakt</p>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3>Charts · EMA / SMA (TradingView Free Widget)</h3>
+      <p class="hint" style="margin-bottom:12px">
+        Kostenlose Embeds · typische Momentum-Overlays: EMA 10 / 20, SMA 50 / 200.
+        Symbol wechseln über das Widget. Kein Login nötig.
+      </p>
+      <div class="controls" style="margin-bottom:12px">
+        <div class="btn-group" id="mlChartSyms">
+          <button class="btn active" data-sym="NASDAQ:QQQ">QQQ</button>
+          <button class="btn" data-sym="NASDAQ:NVDA">NVDA</button>
+          <button class="btn" data-sym="NASDAQ:TSLA">TSLA</button>
+          <button class="btn" data-sym="AMEX:SPY">SPY</button>
+          <button class="btn" data-sym="AMEX:IWM">IWM</button>
+        </div>
+        <input type="text" id="mlCustomSym" placeholder="z.B. NASDAQ:AAPL oder BINANCE:BTCUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:220px;max-width:100%;outline:none" />
+        <button class="btn active" id="mlCustomSymBtn">Chart laden</button>
+      </div>
+      <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
+        <div id="mlTvChart" style="height:100%"></div>
+      </div>
+      <p class="hint" style="margin-top:8px">Quelle: TradingView · nur Visualisierung · keine automatischen Signale</p>
+    </div>
+
+    <div class="card">
+      <h3>Was das Dokument ausdrücklich nicht liefert</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">!</span><span>Keine auditierte Performance / keine unabhängige Statistik der Edge</span></li>
+        <li><span class="tag">!</span><span>Keine starre Kerzenregel für alle Monate – Ausführung ist diskretionär</span></li>
+        <li><span class="tag">!</span><span>Drawdowns und Prozente sind Selbstauskünfte aus Streams</span></li>
+        <li><span class="tag">!</span><span>Kopieren einzelner Regeln ohne Kontext ≠ sein System</span></li><li><span class="tag">!</span><span>Typische Positionsgrößen sind keine festen Obergrenzen und änderten sich im Jahresverlauf</span></li><li><span class="tag">!</span><span>Enge vs. weite Stops wurden nie sauber verglichen – seine Wahl ist Erfahrung, kein Beleg</span></li><li><span class="tag">!</span><span>Zitate stammen aus automatischen Untertiteln und können Namen/Zahlen falsch wiedergeben</span></li>
+      </ul>
+      <p class="hint" style="margin-top:12px">
+        Quelle: unabhängige Stream-Zusammenfassung „Martin Luk / Januar–September 2026“, Ausgabe 25.10.2026.
+        Martins Aussagen ≠ redaktionelle Einordnung. Keine Handelsempfehlung.
+      </p>
+    </div>
+  </section>
+
+
+  <!-- 10 QULLAMAGGIE PLAYBOOK -->
+  <section id="qulla" class="section">
+    <div class="section-header">
+      <span class="section-num">10</span>
+      <h2>Qullamaggie Playbook</h2>
+      <span class="section-desc">Kristjan Kullamägi · Momentum Breakouts · keine Finanzberatung</span>
+    </div>
+
+    <div class="card" style="margin-bottom:16px"><h3>Faktencheck &amp; Quellenstatus</h3><p class="hint"><b>Nicht unabhängig geprüft:</b> typische Winrate (~25–30 %), Risikobandbreiten und Performance-Legenden stammen aus öffentlichen Aussagen und Sekundärquellen. Regeln wie ADR-Stop, Opening-Range-High-Entry und 10/20-EMA-Trail sind Interpretationen, keine amtlichen Vorgaben; Details können sich ändern.</p></div>
+    <div class="card" style="margin-bottom:16px">
+      <h3>Kernprinzip</h3>
+      <p style="font-size:14px;line-height:1.6;color:var(--text-muted)">
+        Nur die <strong style="color:var(--text)">stärksten 1–2 % der Aktien</strong> (1/3/6 Monate Performance).
+        Drei Setups: <strong style="color:var(--text)">Breakout</strong> nach enger Base, <strong style="color:var(--text)">Episodic Pivot</strong> (Gap auf News),
+        <strong style="color:var(--text)">Parabolic Short</strong> nach vertikaler Extension.
+        Entry über Opening-Range-High, Stop am Tagestief ≤ 1× ADR, Partial nach 3–5 Tagen, Trail am 10-/20-EMA.
+        Typische Winrate ~25–30 % — Edge über asymmetrische Gewinner und enges Risiko.
+      </p>
+    </div>
+
+    <div class="exec-tiles" style="margin-bottom:16px">
+      <div class="tile">
+        <div class="tile-label">Risiko / Trade</div>
+        <div class="tile-value" style="font-size:22px">0,25–1 %</div>
+        <div class="tile-state">oft 0,3–0,5 % · max. ~1 %</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Position-Gewicht</div>
+        <div class="tile-value" style="font-size:22px">10–20 %</div>
+        <div class="tile-state">max. ~30 % overnight pro Name</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Stop-Regel</div>
+        <div class="tile-value" style="font-size:20px">LOD ≤ 1× ADR</div>
+        <div class="tile-state">sonst Trade skippen</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Trail / Exit</div>
+        <div class="tile-value" style="font-size:18px">10 / 20 EMA</div>
+        <div class="tile-state">Partial 3–5 Tage · Close unter MA</div>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Breakout (Hauptsetup)</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Prior Move 30–100 %+ in 1–3 Monaten</span></li>
+          <li><span class="tag">2</span><span>Base 2 Wochen–2 Monate: eng, höhere Tiefs, Volumen trocknet aus</span></li>
+          <li><span class="tag">3</span><span>Kurs „surft“ steigende 10- &amp; 20-EMA (oft nahe 50-SMA)</span></li>
+          <li><span class="tag">4</span><span>Entry: Break Opening-Range-High (1/5/60 min) oder Daily-Breakout</span></li>
+          <li><span class="tag">5</span><span>Stop: Tagestief, nicht breiter als ADR/ATR</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Episodic Pivot (EP)</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Gap ≥ ~10 % auf echtem Katalysator (Earnings, Guidance, FDA…)</span></li>
+          <li><span class="tag">2</span><span>Sehr hohes Volumen (oft Vielfaches des Durchschnitts)</span></li>
+          <li><span class="tag">3</span><span>Ideal: zuvor 3–6 Monate seitwärts / vernachlässigt</span></li>
+          <li><span class="tag">4</span><span>Starke Sales/EPS-Wachstum + großer Beat bevorzugt</span></li>
+          <li><span class="tag">5</span><span>Entry OR-High; Stop LOD (max. ~1–1,5× ADR)</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Parabolic Short</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Vertikale Extension: Large Caps 50–100 %+, Small Caps oft mehr</span></li>
+          <li><span class="tag">2</span><span>Mehrere Up-Days in Folge, weit über den MAs</span></li>
+          <li><span class="tag">3</span><span>Entry erst bei Bruch: OR-Low / erste rote 5‑min / Failed Bounce VWAP</span></li>
+          <li><span class="tag">4</span><span>Stop: Tagshoch oder VWAP-Reclaim</span></li>
+          <li><span class="tag">5</span><span>Zielzone oft 10-/20-EMA (R:R häufig 5–10×)</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Scan &amp; Filter</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Top 1–2 % nach 1M / 3M / 6M Performance</span></li>
+          <li><span class="tag">2</span><span>ADR oft ≥ ~4–5 % (Bewegung muss den Trade „tragen“)</span></li>
+          <li><span class="tag">3</span><span>Liquidität: typ. ≥ ~$2–3M durchschnittlicher Dollar-Volume</span></li>
+          <li><span class="tag">4</span><span>Trend: 10 EMA &gt; 20 EMA &gt; 50 SMA; nie unter 50-MA kaufen (Hard Rule in vielen Quellen)</span></li>
+          <li><span class="tag">5</span><span>Marktfilter: in schwachen Phasen weniger / keine Trades</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Gewinn- &amp; Risikomanagement</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>1/3–1/2 nach ca. 3–5 Tagen verkaufen → Stop auf BE</span></li>
+          <li><span class="tag">2</span><span>Rest trailen: erster Close unter 10- oder 20-EMA</span></li>
+          <li><span class="tag">3</span><span>Stop getroffen = sofort raus, nicht verhandeln</span></li>
+          <li><span class="tag">4</span><span>Positionsgröße = Risiko-$ ÷ Stopdistanz</span></li>
+          <li><span class="tag">5</span><span>Winrate ~25–30 % reicht, wenn Gewinner groß sind</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Qulla-Style Checkliste</h3>
+        <p class="hint" style="margin-bottom:10px">Vor dem Entry abhaken – inspiriert von öffentlichen Regeln, kein Autosignal.</p>
+        <div id="qqChecklist" style="display:grid;grid-template-columns:1fr;gap:6px;font-size:13px">
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Top-Momentum (1/3/6M Leader)?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Prior Move ≥ ~30 % vorhanden?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Enge Base / höheres Tief / Volumen dry-up?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Über 50-SMA &amp; 10/20-EMA-Struktur intakt?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> ADR groß genug (≥ ~4–5 %)?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Liquidität für meine Größe ok?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Stop = LOD und ≤ 1× ADR?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Entry-Plan: OR-High / Daily-Pivot klar?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Partial + Trail-Plan vorab definiert?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Marktregime erlaubt Momentum-Longs?</label>
+        </div>
+        <p class="hint" style="margin-top:10px" id="qqCheckStatus">0 / 10 abgehakt</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3>Charts · 10 / 20 EMA · 50 SMA (TradingView Free)</h3>
+      <p class="hint" style="margin-bottom:12px">
+        Tägliche Struktur prüfen: Base, MA-Stack, Extension. Symbol frei wählbar.
+      </p>
+      <div class="controls" style="margin-bottom:12px;flex-wrap:wrap">
+        <div class="btn-group" id="qqChartSyms">
+          <button class="btn active" data-sym="NASDAQ:QQQ">QQQ</button>
+          <button class="btn" data-sym="NASDAQ:NVDA">NVDA</button>
+          <button class="btn" data-sym="NASDAQ:SMCI">SMCI</button>
+          <button class="btn" data-sym="NASDAQ:MSTR">MSTR</button>
+          <button class="btn" data-sym="AMEX:SPY">SPY</button>
+        </div>
+        <input type="text" id="qqCustomSym" placeholder="z.B. NASDAQ:AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:180px;max-width:100%;outline:none" />
+        <button class="btn active" id="qqCustomSymBtn">Chart laden</button>
+      </div>
+      <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
+        <div id="qqTvChart" style="height:100%"></div>
+      </div>
+      <p class="hint" style="margin-top:8px">Quelle: TradingView · Visualisierung · keine automatischen Signale</p>
+    </div>
+
+    <div class="card">
+      <h3>Abgrenzung &amp; Hinweise</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">!</span><span>Öffentliche Regeln aus Blog/Streams/Interviews – keine private Orderbuch-Statistik</span></li>
+        <li><span class="tag">!</span><span>Winrate niedrig; Edge hängt an wenigen großen Gewinnern und Disziplin am Stop</span></li>
+        <li><span class="tag">!</span><span>In Bärenmärkten / schwachen Phasen deutlich weniger Trades</span></li>
+        <li><span class="tag">!</span><span>Nicht identisch mit Martin Luk – andere Setups, ähnliche Risiko-Idee (enger Stop)</span></li>
+      </ul>
+      <p class="hint" style="margin-top:12px">
+        Rekonstruktion aus öffentlich beschriebenen Regeln (u. a. Setups Breakout / EP / Parabolic, ADR-Stop, Opening Range).
+        Keine Finanzberatung. Eigenes Risiko.
+      </p>
+    </div>
+  </section>
+
+
+  <!-- 11 GCR PLAYBOOK -->
+  <section id="gcr" class="section">
+    <div class="section-header">
+      <span class="section-num">11</span>
+      <h2>GCR Playbook</h2>
+      <span class="section-desc">Gigantic-Cassocked-Rebirth · Contrarian Crypto · keine Finanzberatung</span>
+    </div>
+
+    <div class="card" style="margin-bottom:16px"><h3>Faktencheck &amp; Quellenstatus</h3><p class="hint">Stand 05.12.2026. <b>Belegt</b> (The Block, März/Mai 2022): Wette über 10 Mio. $ mit Do Kwon auf einen LUNA-Kurs unter ca. 88 $ nach einem Jahr, beide Seiten zahlten in den Escrow von Cobie ein; zusätzlich zeigte GCR einen Short über ca. 10,3 Mio. $ bei ca. 90 $. <b>Nur aus Sekundärquellen / nicht geprüft:</b> Zahl der Shorts im November 2021 (~30), Cover-Kurs ~0,72 $, Gesamtrenditen. Die Person ist anonym; Angaben lassen sich nicht unabhängig verifizieren.</p></div>
+    <div class="card" style="margin-bottom:16px">
+      <h3>Kernprinzip</h3>
+      <p style="font-size:14px;line-height:1.6;color:var(--text-muted)">
+        Anonymer Crypto-Trader (FTX-Leaderboard 2021/22 als <strong style="color:var(--text)">Gigantic-Cassocked-Rebirth</strong> / @GiganticRebirth).
+        Stil: <strong style="color:var(--text)">Contrarian + Reflexivität + Narrativ</strong> — kein mechanischer Kerzen-Breakout.
+        <strong style="color:var(--text)">Regel in einem Satz:</strong> bei Peak-Euphorie faden, bei Peak-Angst Größe aufbauen.
+        Öffentlich dokumentiert: Shorts nahe Nov-2021-Top (~30 Tokens), DOGE um SNL, <strong style="color:var(--text)">$10M-Wette vs. Do Kwon / LUNA</strong> (+ ~$10M Perp), Cover nahe ~$0.72.
+        Ergänzt 09/10: dort Trend folgen — hier prüfen, ob der Trend schon Konsens-Extrem ist.
+      </p>
+    </div>
+
+    <div class="exec-tiles" style="margin-bottom:16px">
+      <div class="tile">
+        <div class="tile-label">Stil</div>
+        <div class="tile-value" style="font-size:20px">Contrarian</div>
+        <div class="tile-state">Fade extremes · Narrativ</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Edge-Zone</div>
+        <div class="tile-value" style="font-size:18px">Zyklus-Tops</div>
+        <div class="tile-state">Alt-Shorts · LUNA · DOGE</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Risiko-Idee</div>
+        <div class="tile-value" style="font-size:18px">Barbell</div>
+        <div class="tile-state">Mehr Risiko in Angst, weniger in Euphorie</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Markt</div>
+        <div class="tile-value" style="font-size:20px">Crypto</div>
+        <div class="tile-state">BTC/ETH + Alt-Narrative</div>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Denkrahmen</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Konsens faden, wenn extrem <em>und</em> bereits eingepreist</span></li>
+          <li><span class="tag">2</span><span>Alt-Risiko hochdrehen beim Regime-Turn; runterdrehen bei schnellem Anstieg</span></li>
+          <li><span class="tag">3</span><span>Reflexivität: Preis ↔ Narrativ (Soros-Linse)</span></li>
+          <li><span class="tag">4</span><span>Round Numbers / Schelling Points als S/R ohne Fundamentalwert</span></li>
+          <li><span class="tag">5</span><span>Gewinner laufen lassen — Verlierer nicht nachkaufen</span></li>
+          <li><span class="tag">6</span><span>Marktreaktion auf News &gt; Headline selbst</span></li>
+          <li><span class="tag">7</span><span>„Sell the News“ oft schon Konsens → manchmal inverse</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Setup-Familien</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span><strong>Euphorie-Short:</strong> Retail-Narrativ peakt (Meme, Metaverse, Supercycle)</span></li>
+          <li><span class="tag">2</span><span><strong>Struktureller Short:</strong> Fragile Tokenomics (Unlocks, Algo-Stable, Inflation)</span></li>
+          <li><span class="tag">3</span><span><strong>Basket-Short:</strong> viele schwache Alts statt nur BTC</span></li>
+          <li><span class="tag">4</span><span><strong>Angst-Long:</strong> Furcht maximiert, Verkauf bereits gelaufen</span></li>
+          <li><span class="tag">5</span><span><strong>Katalysator-Fade:</strong> „zukünftiger Katalysator“ monatelang gehyped</span></li>
+          <li><span class="tag">6</span><span><strong>Incentive-Map:</strong> wer muss/will hier verkaufen? (Unlocks, Insiders, MMs)</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Öffentlich dokumentierte Trades</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">DOGE</span><span>Mai 2021 · Short um SNL / Elon-Katalysator</span></li>
+          <li><span class="tag">TOP</span><span>Nov 2021 · ~30 Tokens nahe Zyklus-Hoch · „Secure your freedom if you've won it“</span></li>
+          <li><span class="tag">LUNA</span><span>Mär 2022 · $10M Wette vs. Do Kwon (Cobie Escrow) + ~$10M Perp · Cover ~$0.72</span></li>
+          <li><span class="tag">Bear</span><span>2022 · Breite Alt-Shorts / Unlock-Fokus · später Spot BTC/ETH bei Kapitulation</span></li>
+        </ul>
+        <p class="hint" style="margin-top:10px">Quellen: FTX-Leaderboard, CoinDesk, The Block, Arkham. Performance-Legenden nicht unabhängig auditiert.</p>
+      </div>
+      <div class="card">
+        <h3>Harte Regeln</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">!</span><span>Keine Low-Cap-Shorts (Liquidität / Squeeze)</span></li>
+          <li><span class="tag">!</span><span>Zu früh contrarian = teuer — Extrema abwarten, Größe klein</span></li>
+          <li><span class="tag">!</span><span>Invalidierung <em>vor</em> Entry definieren</span></li>
+          <li><span class="tag">!</span><span>Custody-Paranoia: großer Teil off-exchange (FTX-Lektion)</span></li>
+          <li><span class="tag">!</span><span>Neue Coins oft &gt; alte: Hoffnung, weniger Bagholder</span></li>
+          <li><span class="tag">!</span><span>Unit Bias: Retail liebt „viele Tokens“</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3>Entscheidungsfluss (vor dem Trade)</h3>
+      <ol style="margin:0;padding-left:18px;font-size:13px;line-height:1.7;color:var(--text-muted)">
+        <li><strong style="color:var(--text)">Konsens messen:</strong> Ist die These bereits „offensichtlich“ und im Preis?</li>
+        <li><strong style="color:var(--text)">Incentive-Map:</strong> Wer hat Anreiz zu verkaufen / kaufen (Unlocks, Insiders, Funding)?</li>
+        <li><strong style="color:var(--text)">Asymmetrie:</strong> Begrenzter Verlust vs. große Fehlbewertung?</li>
+        <li><strong style="color:var(--text)">Liquidität:</strong> Entry/Exit ohne Selbstbeschädigung möglich?</li>
+        <li><strong style="color:var(--text)">Größe:</strong> An Angst/Gier koppeln — nicht an Überzeugung allein.</li>
+        <li><strong style="color:var(--text)">Invalidierung:</strong> Klare Linie, bei der die These tot ist.</li>
+      </ol>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>GCR-Style Checkliste</h3>
+        <p class="hint" style="margin-bottom:10px">Vor großen Richtungs-Bets — kein Autosignal.</p>
+        <div id="gcrChecklist" style="display:grid;grid-template-columns:1fr;gap:6px;font-size:13px">
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Konsens extrem (Euphorie oder Panik)?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Narrativ schon saturiert / „zu offensichtlich“?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Struktureller Katalysator klar (Unlock, Peg, Macro)?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Incentive-Map: wer muss/will verkaufen oder kaufen?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Liquidität für Entry/Exit ok?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Asymmetrie vorhanden (Verlust begrenzt vs. Fehlbewertung groß)?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Größe an Angst/Gier angepasst?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Invalidierung definiert?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> Kein Forced Trade (Langeweile / FOMO)?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="gcr-check" /> News-Reaktion gelesen (nicht nur Headline)?</label>
+        </div>
+        <p class="hint" style="margin-top:10px" id="gcrCheckStatus">0 / 10 abgehakt</p>
+      </div>
+      <div class="card">
+        <h3>Analyse-Fokus im Dashboard</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">BTC</span><span>Makro-Anker · Risiko-on/off</span></li>
+          <li><span class="tag">TOTAL</span><span>Gesamtmarkt · Breite vs. nur Majors</span></li>
+          <li><span class="tag">ETH</span><span>Risk-Beta · L2 / Rotation</span></li>
+          <li><span class="tag">OTHERS</span><span>Altseason-Proxy · Breadth-Kippen</span></li>
+          <li><span class="tag">Fear</span><span>Extrema als Kontext (Tools → Fear&amp;Greed)</span></li>
+          <li><span class="tag">Unlock</span><span>Token-Inflation als Short-Ideenquelle</span></li>
+        </ul>
+        <p class="hint" style="margin-top:12px">09/10 = Trend folgen · 11 = Konsens-Extrem prüfen</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3>Charts · Crypto Makro (TradingView Free)</h3>
+      <p class="hint" style="margin-bottom:12px">Zyklus- und Narrativ-Kontext. Kein automatisches Signal. Custom für einzelne Narrative.</p>
+      <div class="controls" style="margin-bottom:12px;flex-wrap:wrap">
+        <div class="btn-group" id="gcrChartSyms">
+          <button class="btn active" data-sym="BINANCE:BTCUSDT">BTC</button>
+          <button class="btn" data-sym="BINANCE:ETHUSDT">ETH</button>
+          <button class="btn" data-sym="CRYPTOCAP:TOTAL">TOTAL</button>
+          <button class="btn" data-sym="CRYPTOCAP:TOTAL3">TOTAL3</button><button class="btn" data-sym="CRYPTOCAP:OTHERS">OTHERS</button>
+          <button class="btn" data-sym="BINANCE:SOLUSDT">SOL</button>
+          <button class="btn" data-sym="BINANCE:DOGEUSDT">DOGE</button>
+        </div>
+        <input type="text" id="gcrCustomSym" placeholder="z.B. BINANCE:DOGEUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:200px;max-width:100%;outline:none" />
+        <button class="btn active" id="gcrCustomSymBtn">Chart laden</button>
+      </div>
+      <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
+        <div id="gcrTvChart" style="height:100%"></div>
+      </div>
+      <p class="hint" style="margin-top:8px">Quelle: TradingView · Visualisierung · keine Garantien</p>
+    </div>
+
+    <div class="card">
+      <h3>Prognose-Rahmen (kein Kursziel)</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>Ist der Konsens bereits im Preis? Was wäre die echte Überraschung?</span></li>
+        <li><span class="tag">2</span><span>Majors (liquid) vs. fragile Alts (Unlocks, Pegs, reine Narrativ-Coins)</span></li>
+        <li><span class="tag">3</span><span>Starker Trend: zu früh faden ist teuer — Extrema abwarten</span></li>
+        <li><span class="tag">4</span><span>Größe an Regime koppeln, nicht nur an Überzeugung</span></li>
+        <li><span class="tag">5</span><span>Incentive-Map zuerst: wer muss / will handeln?</span></li>
+        <li><span class="tag">6</span><span>Nach Extrema Bias wechseln (nicht endlos short bleiben)</span></li>
+      </ul>
+      <p class="hint" style="margin-top:12px">
+        Rekonstruktion aus öffentlichen Quellen (FTX-Board, Tweets, LUNA-Wette, Arkham u. a.).
+        Performance-Legenden nicht auditiert. Keine Finanzberatung. Eigenes Risiko.
+      </p>
+    </div>
+  </section>
+
+  <section id="journal" class="section">
+    <div class="section-header"><span class="section-num">12</span><h2>Trade-Journal</h2><span class="section-desc">lokal gespeichert (localStorage) · Export per CSV</span></div>
+    <div class="tables-grid">
+      <div class="card"><h3>Neuer Trade</h3>
+        <div class="calc-row two-col"><div><label>Datum</label><input type="date" id="jnDate" /></div><div><label>Ticker</label><input type="text" id="jnTicker" maxlength="12" placeholder="NVDA" /></div></div>
+        <div class="calc-row two-col"><div><label>Richtung</label><select id="jnDir"><option value="1">Long</option><option value="-1">Short</option></select></div>
+          <div><label>Setup</label><select id="jnSetup"><option>Breakout</option><option>Episodic Pivot</option><option>Parabolic Short</option><option>Pullback</option><option>Contrarian</option><option>Sonstiges</option></select></div></div>
+        <div class="calc-row two-col"><div><label>Entry</label><input type="number" id="jnEntry" step="0.01" /></div><div><label>Stop</label><input type="number" id="jnStop" step="0.01" /></div></div>
+        <div class="calc-row two-col"><div><label>Exit (leer = offen)</label><input type="number" id="jnExit" step="0.01" /></div><div><label>Stück</label><input type="number" id="jnQty" step="1" /></div></div>
+        <div class="calc-row"><label>Notiz</label><input type="text" id="jnNote" maxlength="140" /></div>
+        <div class="controls"><button class="btn active" id="jnSave">Speichern</button><button class="btn btn-link" id="jnCancel" hidden>Abbrechen</button><button class="btn btn-link" id="jnFromCalc">Aus Rechner übernehmen</button></div>
+        <p class="hint neg" id="jnMsg" role="status"></p>
+      </div>
+      <div class="card"><h3>Kennzahlen (geschlossene Trades)</h3>
+        <div class="result-grid">
+          <div><div class="result-label">Trades</div><div class="result-value sm" id="jnTrades">—</div></div>
+          <div><div class="result-label">Winrate</div><div class="result-value sm" id="jnWin">—</div></div>
+          <div><div class="result-label">Ø Gewinn / Ø Verlust</div><div class="result-value sm" id="jnAvg">—</div></div>
+          <div><div class="result-label">Expectancy</div><div class="result-value sm" id="jnExp">—</div></div>
+          <div><div class="result-label">Profit Factor</div><div class="result-value sm" id="jnPF">—</div></div>
+          <div><div class="result-label">Offenes Risiko (Heat)</div><div class="result-value sm" id="jnHeat">—</div></div>
+          <div><div class="result-label">Summe</div><div class="result-value sm" id="jnTotal">—</div></div>
+        </div>
+        <canvas id="jnChart" height="110" role="img" aria-label="Equity-Kurve in R" style="width:100%;margin-top:12px"></canvas>
+        <p class="hint neg" id="jnEarn" role="status"></p>
+        <p class="hint neg" id="jnTheme" role="status"></p>
+        <div class="controls" style="margin-top:10px"><button class="btn btn-link" id="jnToExp">In Expectancy-Rechner übernehmen</button><button class="btn btn-link" id="jnCsv">CSV exportieren</button><button class="btn btn-link" id="jnCsvImp">CSV importieren</button><input type="file" id="jnCsvFile" accept=".csv,text/csv" hidden /></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px"><div class="table-wrap"><table class="data-table" id="jnTable"><thead><tr><th>Datum</th><th>Ticker</th><th>Dir</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Exit</th><th>R</th><th>Notiz</th><th></th></tr></thead><tbody></tbody></table></div></div>
+  </section>
+
+  <footer class="footer">
+    <p>Pulse Dashboard · Eigenständiges Projekt · Keine Finanzberatung</p>
+    <p class="muted">APIs: Yahoo Finance · CoinGecko · alternative.me · optional Finnhub · Charts: TradingView · 09 Martin Luk · 10 Qullamaggie · 11 GCR</p>
+  <details class="legal"><summary>Impressum (Vorlage – bitte ausfüllen)</summary>
+      <p>Angaben gemäß § 5 DDG: <mark>[Vor- und Nachname]</mark>, <mark>[Straße Nr.]</mark>, <mark>[PLZ Ort]</mark>, E-Mail: <mark>[E-Mail-Adresse]</mark>. Haftungshinweis: Inhalte dienen ausschließlich der Information und sind keine Anlageberatung oder -empfehlung. Kursdaten ohne Gewähr.</p></details>
+    <details class="legal"><summary>Datenschutz (Vorlage – bitte prüfen lassen)</summary>
+      <p><strong>Hosting:</strong> GitHub Pages (GitHub Inc.). Beim Aufruf verarbeitet der Hoster technisch notwendig deine IP-Adresse (Server-Logfiles).</p>
+      <p><strong>Drittanbieter-Abrufe durch deinen Browser:</strong> TradingView (Chart-Widgets, tv.js), CoinGecko (Krypto-Kurse), alternative.me (Fear &amp; Greed). Optional und nur bei Nutzung: Finnhub (eigener API-Key), Yahoo Finance sowie die Proxy-Dienste corsproxy.io / allorigins.win (Watchlist). Dabei wird jeweils deine IP-Adresse übermittelt.</p>
+      <p><strong>Lokale Speicherung:</strong> Watchlist, Rechner-Einstellungen, Checklisten, Journal und optional der Finnhub-Key liegen ausschließlich im localStorage deines Browsers und werden nicht an den Betreiber übertragen. Ein Service Worker cached die Seite für den Offline-Betrieb. Das Dashboard setzt selbst keine Cookies; Drittanbieter-Widgets können eigene setzen.</p>
+      <p><strong>Rechte:</strong> Auskunft, Berichtigung, Löschung, Beschwerde bei einer Aufsichtsbehörde – Kontakt siehe Impressum.</p></details>
+  </footer>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

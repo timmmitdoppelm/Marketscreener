@@ -1,0 +1,103 @@
+# Pulse Dashboard – Änderungsübersicht (Stand 05.12.2026)
+
+Zweck: Dokument zum Gegenprüfen (z. B. mit Cursor). Ausgangspunkt war die hochgeladene `pulse-dashboard.html` (~100 KB, 1759 Zeilen). Alle Aussagen unten wurden nur per Syntax-Check, Static-Checks und jsdom-Tests mit Zufallsdaten (`MOCK=1`) geprüft – **nicht** gegen Live-APIs oder in echten Browsern.
+
+## 1. Dateien
+| Datei | Zweck |
+|---|---|
+| `index.html` + `app.js` | Dashboard: HTML+CSS in `index.html`, gesamte Logik in `app.js` (ausgelagert, damit die CSP kein `unsafe-inline` für Skripte braucht) |
+| `data.json` | Platzhalter (`meta.demo:true`); wird von der Action überschrieben |
+| `scripts/build-data.mjs` | Node 20, keine Dependencies; erzeugt `data.json` (Yahoo + optional Finnhub) |
+| `scripts/schema.mjs`, `scripts/validate-data.mjs`, `scripts/csp-hash.mjs`, `scripts/smoke.mjs` | Schema-Prüfung, CLI-Validator, CSP-Hash-Updater, Node-Smoke (`npm test`) |
+| `tests/dom-smoke.cjs`, `tests/e2e.spec.mjs`, `playwright.config.mjs`, `package.json` | jsdom-Tests (`npm run test:dom`, 26 Prüfungen), optionaler Playwright-Test (ungetestet), Scripts |
+| `.github/workflows/ci.yml` | CI: CSP-Hash-Check + `npm test` bei Push/PR |
+| `.github/workflows/data.yml` | Cron-Action: `*/15 8-14` und `*/30 15-21` (UTC, Mo–Fr) + `30 22`; Secret `FINNHUB_KEY` optional |
+| `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` | PWA (Service Worker `pulse-v4` (cacht zusätzlich `app.js`), network-first, Cache nur für `res.ok`; Maskable-Icon mit Safe-Zone) |
+| `config.example.json` | Vorlage: als `config.json` ins Repo-Root legen, um Universum und Schwellen zu überschreiben |
+
+Setup: Dateien ins Repo, Pages aktivieren, optional Secret `FINNHUB_KEY`, Action `update-data` einmal manuell starten. Lokal testen: `MOCK=1 OUT=/tmp/d.json node scripts/build-data.mjs`.
+
+## 2. Bugfixes gegenüber dem Original
+- Watchlist: Delete-Buttons wurden erst nach dem Laden aller Kurse gebunden → Event-Delegation; Race-Guard (`wlRun`); Ticker-Regex beim Rendern.
+- `fmtPrice`: de-DE, FX (`=X`) mit 4 Stellen; `fmtPct` mit Komma.
+- Status-Badge: war sofort „LIVE" → jetzt LÄDT / LIVE / TEILWEISE / FALLBACK; Krypto-Fallback mit festen Fantasiepreisen entfernt (leer + Hinweis).
+- TradingView: Skript einmal per Promise geladen (vorher 3×), Lazy-Load per `IntersectionObserver`, kein `NASDAQ:`-Präfix mehr für nackte Ticker; `CRYPTOCAP:OTHERS` als eigener Button, `TOTAL3` korrekt beschriftet.
+- Session-Uhr: `Intl.DateTimeFormat` statt `new Date(toLocaleString)`; US-Feiertage 2026-12-25 bis 2027-12-24 (`HOL`).
+- Rechner: Stop-Seiten-Validierung, Warnung bei Stop 2 näher als Stop 1, Aufräumen bei ungültiger Eingabe, 1R = tatsächlicher Verlust/Stück (`oneR`), Max-Verlust aus gefloorten Stückzahlen, Warnung bei Positionswert > Konto bzw. Gewicht > 25 %, Feld „Risiko in %" (verknüpft mit Betrag), Währungsumschaltung ehrlich als „nur Anzeige" beschriftet.
+- Checklisten: Zustand in `localStorage` (`pulse_chk_<ml|qq|gcr>`), Reset-Button, neutrale Statustexte („noch offen / vollständig").
+- Sinus-„Breadth-Oszillator" ersetzt durch echten QQQ-Kursverlauf (`health.series`).
+- Executive-Zahlen werden aus Tabellen abgeleitet statt doppelt hardcodiert.
+- Regime-„Δ vs. Vortag" war ein Vergleich mit dem letzten Lauf → echte Tagesreferenz (`regime.dayRef`).
+- Screener: `atrExt` null-sicher. Rendering von `data.json`-Texten maskiert (`esc`) in Executive, Regime, Health, Narratives, Opportunities, Screener.
+- Fear & Greed: Extremzonen (<25 / >75) markiert (Kontraindikator-Hinweis, kein Signal).
+- Kleinkram: `collapsible`-Attribut entfernt, `alert()` → Toast, Resize-Debounce, Favicon, `aria-*`/`htmlFor`/`inputmode`, `prefers-reduced-motion`, `:focus-visible`, Kontrast (`--text-dim` #8a8a99).
+
+## 3. Neue Funktionen
+- **data.json-Architektur:** Dashboard lädt `data.json` (Quotes, Regime, Health, Narratives, Opportunities, Screener, Martin-Board, ETFs, Earnings, History). Fehlt sie oder ist `meta.demo` gesetzt → Demo-Daten mit „DEMO-DATEN"-Badge je Sektion. Alter-Badge in Sektion 01.
+- **Analyse-Panels** (regelbasiert, Funktionen `panel`, `renderAnalyses`, `renderOverviewAnalysis`): Überblick, Regime, Index Health, Narratives, Opportunities, Screener. Neue Spalte „Top-Titel" bei Narratives, Dist SMA50/200 bei Health, Regime-Verlaufschart (`DATA.history`, 90 Tage).
+- **Sektion 09 Martin Luk:** Screener-Board mit 5 Tabs (Leader, Potent, Pre-Market, Top 10 Marktkap., ETFs/Sektoren): Sortierung, Themenfilter, Mehrfach-Treffer, Setup-Tags (`tagsOf`), Analyse je Tab (`analyze`), „Alle → Watchlist", CSV. Neue Inhaltskarten aus Video (3 Screener) und PDF (Einstieg/Trigger, Gewinne, Risiko/Drawdown, Psychologie/Journal, Overnight, Jahresverlauf, „Risikoangaben richtig lesen"-Mini-Rechner), 4 neue Checklistenpunkte am Ende (Indizes bleiben kompatibel), 3 neue Warnhinweise.
+- **Earnings:** Builder holt Finnhub-Kalender (30 Tage, nur Universum); Earnings-Radar (Sektion 08), Ticker-Feld im Rechner mit Gap-Warnung, Tags im Board, Hinweis im Journal.
+- **Sektion 12 Trade-Journal:** Erfassung, R-Multiples, Winrate, Ø Gewinn/Verlust, Expectancy, Profit Factor, Equity-Kurve, Offenes Risiko (Heat), CSV-Export (Formel-Injection-Schutz), Übernahme in Expectancy-Rechner und aus dem Rechner.
+- **Settings-Export/-Import** (`pulse_*`-Schlüssel; Finnhub-Key nur per Checkbox), Expectancy: Break-even-Winrate + Profit Factor.
+- **PWA**, **Impressum-/Datenschutz-Vorlagen** (Platzhalter!), **CSP** mit expliziter Hostliste, Fonts nur noch System-Stack (Google Fonts entfernt).
+- **Faktencheck-Karten** in GCR (Do-Kwon-Wette belegt: The Block 03/2022 und 05/2022; Cover-Kurs/Anzahl Shorts ungeprüft) und Qullamaggie (Winrate/Legenden ungeprüft).
+
+## 4. `data.json`-Schema (Top-Level)
+`meta{generated,demo,source,universe}`, `changes[{tag,text}]`, `history[{date,regime,health}]`, `earnings{asOf,map{TICKER:{date,hour}}}|null`, `quotes{us,global,cmdty:[{name,symbol,price,d1,w1}]}`, `regime{score,state,delta,dayRef,components,tacticalMap}`, `health{score,state,modifiers,mas,breadth,series}`, `narratives[{name,strength,thrust,members,leaders,status}]`, `opportunities[...]`, `screener[...]`, `martin{etfs,mega,leader,themeCount,potent,premarket,premktAt}`.
+
+## 5. Bekannte Einschränkungen / Annahmen
+- Universum ~75 Titel (`THEMES`, `MEGA` in `build-data.mjs`); Marktkap. wird über Tagesumsatz angenähert; „Vol. 1W" = Ø Tagesspanne 5 Tage (TradingView-Definition unbekannt). Top 10: FTSE Russell, 30.10.2026 (SPCX = SpaceX, gelistet 12.06.2026).
+- Schwellen in `tagsOf`/`analyze` (3 %, 2 %, 12 %, ATR-Ext. 6/8, ±2 Pkt Rotation) sind eigene Annahmen.
+- Yahoo-Endpunkte inoffiziell; Proxy-Fallbacks (`corsproxy.io`, `allorigins.win`) unzuverlässig; CSP enthält `'unsafe-inline'`.
+- Maskable-Icon ohne Safe-Zone; Inter-Font nicht geladen.
+- Impressum/Datenschutz müssen ausgefüllt und rechtlich geprüft werden. Keine Anlageberatung.
+
+## 6. Prüfaufträge für Cursor
+1. `index.html`: JS-Syntax, tote Funktionen (`loadTradingView`, `fetchYahoo`-Pfade), doppelte Logik, ungeschützte `innerHTML`-Stellen mit Daten aus `data.json`/`localStorage`.
+2. `build-data.mjs`: Berechnungen (EMA/ATR/ATR-Ext., `vol1w`, `dv5`, RS-Perzentil, Pre-Market via `chartPreviousClose`), Fehlerpfade, Rate-Limits, Verhalten bei fehlenden Ticker-Daten; Mock-Lauf ausführen.
+3. Gegenprobe der Rechner-Formeln (Abschnitt 2) mit eigenen Zahlen, inkl. Short und 2-Stop.
+4. CSP/Service Worker/Manifest in echtem Browser (Lighthouse, Installierbarkeit, Offline).
+5. Abgleich Annahmen aus Abschnitt 5 gegen echte API-Antworten nach dem ersten Action-Lauf.
+
+## 7. Nachträge (Härtung & Konfiguration)
+- **XSS:** Alle Strings aus `data.json` werden beim Laden bereinigt (`clean()`: entfernt `<`, `>`, Backtick). Zusätzlich `esc()` für `fng.label`, Quote-Namen; `quality` in Klassen nur `[a-z-]`; `rs1m` über `fmtPrice`. Audit aller `${…}`-Ausdrücke in Template-Literalen durchgeführt (Rest sind Zahlen, `textContent`-Ziele oder bereits maskiert).
+- **Import/Journal:** `okImport(k, v)` validiert jeden importierten Schlüssel (Größe ≤ 200 KB, JSON-Form je Schlüssel, Finnhub-Key `^[A-Za-z0-9]{10,64}$`, Watchlist-Ticker-Regex); Toast meldet „N importiert, M abgelehnt“. `jLoad()` filtert Journal-Einträge zusätzlich per Ticker-Regex.
+- **Konfigurierbar:** Builder liest optional `config.json` (`themes`, `mega`, `thresholds`: `avgVol`, `dvLeader`, `dvOther`, `vol1w`, `extAtr`, `leaderRs`, `screenRs`); Client-Schwellen stehen in `TH` (`nearHigh`, `pullbackPct`, `extPct`, `extAtr`, `rotation`). Die Beispieltexte in `analyze()` nennen weiterhin die Standardwerte.
+- **Impressum-Platzhalter** sind jetzt per `<mark>` gelb hervorgehoben.
+- **Getestet (jsdom):** Injektions-Payloads in Narratives, Quotes, Opportunities, Screener, Board, Changes, Regime erzeugen 0 `<img>`-Elemente; manipulierter Import wird bis auf zwei gültige Schlüssel abgelehnt.
+
+## 8. Weiterhin offen (nur manuell möglich)
+Action-Lauf mit/ohne `FINNHUB_KEY` gegen echte Yahoo-/Finnhub-Antworten, Lighthouse/PWA-Installierbarkeit, CSP-Violations und TradingView im echten Browser, Rechner mit eigenen Zahlen (Long/Short/2-Stop), Impressum/Datenschutz ausfüllen und rechtlich prüfen.
+
+## 9. Härtungsrunde (CSP, Pipeline, Rechner/Journal, UX, QA)
+### CSP (Meta-Tag in `index.html`)
+`default-src 'self'; script-src 'self' https://s3.tradingview.com https://s.tradingview.com; style-src 'self' 'sha256-<Hash>'; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' <CoinGecko, alternative.me, Finnhub, Yahoo, corsproxy.io, allorigins.win>; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests`
+- **Weg:** JS komplett nach `app.js` (kein Inline-Script mehr, keine Inline-Handler). Inline-`<style>` per SHA-256 erlaubt; nach jeder CSS-Änderung `npm run csp` (CI schlägt sonst fehl).
+- **Dokumentierte Rest-Ausnahme:** `style-src-attr 'unsafe-inline'`, weil ~240 `style="…"`-Attribute und Template-Strings in `app.js` Inline-Styles erzeugen (Attribute können kein Skript ausführen). Älteren Browsern ohne CSP3-`style-src-attr` fehlen dann Inline-Styles.
+- **`frame-ancestors` fehlt bewusst:** in Meta-CSPs wirkungslos (wird ignoriert, ebenso `report-uri`/`sandbox`). GitHub Pages erlaubt keine Header; Clickjacking-Schutz nur über Hosting mit Headern (Cloudflare Pages/Netlify `_headers`).
+- **Proxys:** `corsproxy.io`/`allorigins.win` werden von `fetchYahoo` für die Watchlist genutzt → bleiben in `connect-src`. Entfernen, sobald ein eigener Worker/`data.json` die Watchlist-Kurse liefert.
+- **Zu prüfen im Browser:** ob TradingView (`tv.js`) im Eltern-Dokument eigene `<style>`-Elemente erzeugt (würde blockiert, nur kosmetisch); CSP-Violations für TradingView, CoinGecko, alternative.me, Finnhub, Yahoo (`tests/e2e.spec.mjs` sammelt `securitypolicyviolation`).
+### Daten-Pipeline
+- `scripts/schema.mjs`: Pflichtfelder/Typen (`meta`, `regime`, `health`, `narratives`, `opportunities`, `screener`, `quotes`; `martin.*` falls vorhanden; Score 0–100; Narratives/Opportunities nicht leer).
+- `build-data.mjs`: validiert vor dem Schreiben, bricht bei Fehler oder Universum < 10 mit Exit 1 ab (alte `data.json` bleibt), schreibt atomar (`.tmp` + rename), überspringt Schreiben ohne inhaltliche Änderung (ignoriert `generated`/`asOf`/`premktAt`). Yahoo: 3 Versuche mit Backoff; fehlgeschlagene Abrufe → `meta.partial: true`, `meta.failed: N`.
+- `data.yml`: Build → `validate-data.mjs` → Commit nur bei Diff, Message `data: regime X STATE, screener N (partial)`, `pull --rebase` vor Push. Vorheriger Stand bleibt über Git-Historie verfügbar.
+### Rechner / Journal
+- Rechner: Short-Pfad explizit getestet (Stop über Entry), Stop-2-Validierung (fehlt / falsche Seite / näher als Stop 1), Stop-1-Anteil auf 0–100 % begrenzt, Warnungen Position > Konto und Gewicht > 25 % bleiben.
+- Journal: Trades bearbeiten (✎, Modus „Aktualisieren“/„Abbrechen“), CSV-Import mit `sanitizeTrade()` (Datum `YYYY-MM-DD`, Ticker-Regex, Richtung Long/Short/±1, Zahlen > 0, Stop-Seite, Stück ganzzahlig, Setup-Whitelist, `<>`/Backtick entfernt, Export-Präfix `'` entfernt, Duplikate/≥ 1 MB/> 2000 Zeilen abgewiesen), Heat-Hinweis bei mehreren offenen Positionen im selben Thema (Themen aus Board/Opportunities).
+### UX
+- Globaler Banner (`#statusBanner`): DEMO (keine `data.json` / Platzhalter), LIVE mit Stand, „veraltet“ ab > 26 h, „Teilweise Daten“ bei `meta.partial`; aktualisiert sich alle 5 Minuten. Hinweis: Am Wochenende kann „veraltet“ korrekt erscheinen, weil bei unveränderten Daten nicht neu committet wird.
+- Sektion 09: Leerzustände getrennt: „keine data.json“ / „Platzhalter, Action nicht gelaufen“ / „data.json ohne Board-Daten“ / „Daten geladen – keine Treffer“.
+### Schwellen – zwei getrennte Ebenen
+| Ebene | Wo | Wirkung |
+|---|---|---|
+| Build | `T` in `build-data.mjs`, überschreibbar über `config.json` → `thresholds` (`avgVol`, `dvLeader`, `dvOther`, `vol1w`, `extAtr`, `leaderRs`, `screenRs`) | Welche Titel in die Listen/Screener von `data.json` kommen |
+| Frontend | `TH` in `app.js` (`nearHigh`, `pullbackPct`, `extPct`, `extAtr`, `rotation`) | Nur Setup-Tags und Rotationstext im Browser; Beispieltexte in `analyze()` nennen die Standardwerte |
+### Tests
+- `npm test` → `scripts/smoke.mjs`: MOCK-Build, Schema, ≥ 1 Regime-Score, Arrays vorhanden, `meta.partial` boolesch, Fehlerpfad (zu kleines Universum → Exit 1, Datei unverändert), keine Inline-Skripte/-Handler, kein `eval`, CSP ohne `unsafe-inline` in `script-src`/`style-src`, CSS-Hash aktuell, PWA-Dateien vorhanden.
+- `npm run test:dom` (jsdom): 26 Prüfungen – Long/Short/2-Stop inkl. Randfälle, Journal-Edit, CSV-Import (2 gültig, 4 abgelehnt), Settings-Import-Whitelist, XSS-Payloads (0 eingeschleuste Elemente), Banner-Zustände, Board-Leerzustände.
+- `npm run test:e2e` (Playwright): **ungetestet**, nur Vorlage.
+### innerHTML-Audit (`app.js`)
+23 HTML-Zuweisungen, 0× `outerHTML`/`insertAdjacentHTML`. Jeder dynamische Wert ist (a) über `esc()` maskiert, (b) Zahl/`fmt*`-Ausgabe, (c) Ziel von `textContent`, (d) durch `clean()` beim Laden von `data.json` von `<`, `>`, Backtick befreit, oder (e) per Regex validierter Ticker. `quality` in Klassenattributen nur `[a-z-]`. Import-/Journal-Daten laufen zusätzlich durch Whitelist bzw. `sanitizeTrade()`/`jLoad()`-Filter.
+
+## 10. Weiterhin offen (nur manuell möglich)
+Action-Lauf gegen echte Yahoo-/Finnhub-Antworten (inkl. `meta.partial`-Verhalten), CSP-Violations/TradingView im echten Browser, Lighthouse/PWA, Impressum/Datenschutz ausfüllen.

@@ -1,0 +1,166 @@
+// Erzeugt data.json (Node 20+, keine Dependencies). Lokal: node scripts/build-data.mjs
+// Test ohne Netz: MOCK=1 OUT=/tmp/data.json node scripts/build-data.mjs
+import fs from "node:fs";
+import { validate } from "./schema.mjs";
+const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1";
+// Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
+const CFG = fs.existsSync("config.json") ? JSON.parse(fs.readFileSync("config.json", "utf8")) : {};
+const T = { avgVol: 5e5, dvLeader: 3e8, dvOther: 5e7, vol1w: 3.5, extAtr: 6, leaderRs: 70, screenRs: 60, ...(CFG.thresholds || {}) };
+const DEFAULT_THEMES = {
+  "Halbleiter": ["NVDA","AVGO","AMD","MU","AMAT","LRCX","KLAC","TSM","QCOM"],
+  "KI-Infrastruktur": ["ANET","SMCI","VRT","DELL","PLTR"],
+  "Cybersecurity": ["CRWD","PANW","ZS","FTNT","NET"],
+  "Software / SaaS": ["MSFT","ADBE","NOW","SNOW","DDOG","CRM","INTU"],
+  "Internet / Konsum": ["AMZN","META","NFLX","MELI","BKNG","UBER","SHOP"],
+  "Biotech": ["VRTX","REGN","GILD","AMGN","MRNA"],
+  "Energie / Solar": ["ENPH","FSLR","CEG","VST"],
+  "Krypto / Fintech": ["COIN","HOOD","MSTR","AFRM","SOFI","PYPL"],
+  "Raumfahrt / Quanten": ["RKLB","IONQ","ASTS","RGTI","LUNR"],
+  "Nuklear / Versorger": ["OKLO","SMR","NNE","GEV"],
+  "Industrie / Defense": ["AXON","GE","RTX","LMT","HWM","TDG"],
+  "Medtech": ["ISRG","DXCM","PODD","TMDX"]
+};
+const THEMES = CFG.themes || DEFAULT_THEMES;
+// Die 10 größten US-Titel nach Marktkapitalisierung (FTSE Russell, Rank-Day 30.10.2026) – bei Bedarf anpassen
+const MEGA = CFG.mega || ["AAPL","NVDA","MSFT","GOOGL","AMZN","SPCX","TSLA","META","AVGO","LLY"];
+const QUOTES = {
+  us: [["^GSPC","S&P 500"],["^IXIC","Nasdaq Composite"],["^DJI","Dow Jones"],["^RUT","Russell 2000"],["QQQ","QQQ"],["ES=F","ES Future"],["NQ=F","NQ Future"]],
+  global: [["^GDAXI","DAX 40"],["^FCHI","CAC 40"],["^FTSE","FTSE 100"],["^N225","Nikkei 225"],["^HSI","Hang Seng"]],
+  cmdty: [["GC=F","Gold"],["SI=F","Silber"],["CL=F","WTI Crude"],["EURUSD=X","EUR/USD"],["^VIX","VIX"]]
+};
+let fails = 0; // fehlgeschlagene Yahoo-Abrufe (nach Retries) → meta.partial
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+async function candles(sym) {
+  if (MOCK) { let p = 50 + rnd() * 400; const rows = []; for (let i = 0; i < 252; i++) { p *= 1 + (rnd() - 0.47) * 0.03; rows.push({ c: p, h: p * (1.005 + rnd() * 0.05), l: p * 0.99, v: 3e5 + rnd() * 5e6 }); } return { rows, name: sym }; }
+  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1y`;
+  for (let t = 0; t < 3; t++) {
+    try {
+      const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" } }); if (!r.ok) throw 0;
+      const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
+      const rows = res.timestamp.map((_, i) => ({ c: q.close[i], h: q.high[i], l: q.low[i], v: q.volume[i] })).filter((x) => x.c != null && x.h != null && x.l != null);
+      return { rows, name: res.meta.shortName || sym };
+    } catch { await sleep(800 * (t + 1)); }
+  }
+  fails++;
+  return null;
+}
+async function pool(items, fn, n = 5) { const out = []; let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); await sleep(120); } })); return out; }
+
+const ema = (a, n) => { const k = 2 / (n + 1); return a.reduce((e, v, i) => (i ? v * k + e * (1 - k) : v)); };
+const sma = (a, n) => a.length >= n ? a.slice(-n).reduce((s, v) => s + v, 0) / n : null;
+const atr14 = (rows) => { let a = null; for (let i = 1; i < rows.length; i++) { const tr = Math.max(rows[i].h - rows[i].l, Math.abs(rows[i].h - rows[i - 1].c), Math.abs(rows[i].l - rows[i - 1].c)); a = a == null ? tr : (a * 13 + tr) / 14; } return a; };
+const ret = (c, n) => c.length > n ? (c.at(-1) / c.at(-1 - n) - 1) * 100 : 0;
+const r2 = (v, d = 1) => v == null ? null : +v.toFixed(d);
+
+function stats(rows) {
+  const c = rows.map((r) => r.c), last = c.at(-1), s50 = sma(c, 50), s200 = sma(c, 200), e10 = ema(c, 10), e20 = ema(c, 20), atr = atr14(rows);
+  return { close: last, ema10: e10, ema20: e20, sma50: s50, sma200: s200, atr, atrExt: s50 ? (last - s50) / atr : 0, dist10: (last / e10 - 1) * 100, dist20: (last / e20 - 1) * 100,
+    ema21: ema(c, 21), ema50: ema(c, 50), avgVol10: avg(rows.slice(-10).map((r) => r.v || 0)), dv5: avg(rows.slice(-5).map((r) => r.c * (r.v || 0))), vol1w: avg(rows.slice(-5).map((r) => (r.h - r.l) / r.l * 100)), hi52: Math.max(...rows.map((r) => r.h)), r5: ret(c, 5), r21: ret(c, 21), perf: 0.6 * ret(c, 63) + 0.4 * ret(c, 21), fresh: s50 != null && last > s50 && c.slice(-15, -3).some((v) => v < s50) };
+}
+const pct = (arr, f) => arr.length ? Math.round(arr.filter(f).length / arr.length * 100) : 0;
+const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0;
+
+// Pre-Market-Veränderung (letzter Pre-Market-Kurs vs. Vortagesschluss), Yahoo 5-Min-Kerzen inkl. Pre/Post
+async function pre(sym) {
+  if (MOCK) return r2((rnd() - 0.5) * 8, 2);
+  try {
+    const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=5m&range=1d&includePrePost=true`, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const res = (await r.json()).chart.result[0], start = res.meta.currentTradingPeriod.regular.start, pc = res.meta.chartPreviousClose, cl = res.indicators.quote[0].close; let last = null;
+    (res.timestamp || []).forEach((t, i) => { if (t < start && cl[i] != null) last = cl[i]; });
+    return last && pc ? r2((last / pc - 1) * 100, 2) : null;
+  } catch { return null; }
+}
+// Validieren → nur gültige, inhaltlich geänderte Ergebnisse atomar schreiben; sonst bleibt der alte Stand
+function finish(out) {
+  const errs = validate(out); if (U.length < 10) errs.push(`Universum zu klein (${U.length})`);
+  if (errs.length) { console.error("Validierung fehlgeschlagen – data.json bleibt unverändert:\n- " + errs.join("\n- ")); process.exit(1); }
+  const strip = (o) => JSON.stringify(o, (k, v) => (["generated", "asOf", "premktAt"].includes(k) ? undefined : v));
+  if (prev.meta && !MOCK && strip(prev) === strip(out)) { console.log("Keine inhaltliche Änderung – nichts geschrieben."); return; }
+  fs.writeFileSync(OUT + ".tmp", JSON.stringify(out)); fs.renameSync(OUT + ".tmp", OUT);
+  console.log(`OK ${OUT}: ${U.length} Titel, Regime ${score} ${state}` + (fails ? ` | partial: ${fails} Abrufe fehlgeschlagen` : ""));
+}
+const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, "utf8")) : {};
+const tickers = [...new Set([...Object.values(THEMES).flat(), ...MEGA])];
+const [qqq, ...res] = await pool(["QQQ", ...tickers], candles);
+if (!qqq) { console.error("QQQ nicht ladbar – data.json bleibt unverändert"); process.exit(1); }
+const U = tickers.map((t, i) => res[i] && res[i].rows.length > 60 ? { t, name: res[i].name, theme: Object.keys(THEMES).find((k) => THEMES[k].includes(t)) || "Mega Caps", ...stats(res[i].rows) } : null).filter(Boolean);
+const sorted = [...U].sort((a, b) => a.perf - b.perf); U.forEach((u) => (u.rs = Math.round((sorted.indexOf(u) + 1) / U.length * 100)));
+
+const Q = stats(qqq.rows), closes = qqq.rows.map((r) => r.c);
+const breadth = [["> EMA10", (u) => u.close > u.ema10], ["> EMA20", (u) => u.close > u.ema20], ["> SMA50", (u) => u.sma50 && u.close > u.sma50], ["> SMA200", (u) => u.sma200 && u.close > u.sma200]].map(([label, f]) => ({ label, pct: pct(U, f) }));
+const flags = [Q.close > Q.ema20, Q.close > Q.sma50, Q.sma200 ? Q.close > Q.sma200 : 0, Q.ema20 > Q.sma50, breadth[2].pct / 100, breadth[3].pct / 100];
+const hScore = Math.round(avg(flags.map(Number)) * 100);
+const modifiers = [Q.close < Q.ema20 && "UNTER EMA20", Q.atrExt >= 6 && "EXTENDED", Q.r5 > 0 && hScore < 55 && "ERHOLUNG"].filter(Boolean);
+const hState = hScore >= 70 ? "STARK" : hScore >= 45 ? "NEUTRAL" : "SCHWACH";
+
+const narratives = Object.entries(THEMES).map(([name]) => {
+  const m = U.filter((u) => u.theme === name); const strength = Math.round(avg(m.map((u) => u.rs))), thrust = r2(avg(m.map((u) => u.r21)));
+  return { name, strength, thrust, members: m.length, leaders: [...m].sort((a, b) => b.rs - a.rs).slice(0, 3).map((u) => u.t), status: strength >= 60 ? "Active" : strength >= 45 && thrust > 0 ? "Emerging" : "Fading" };
+});
+const comps = [{ name: "Breadth", value: Math.round((breadth[1].pct + breadth[2].pct) / 2) }, { name: "Momentum", value: pct(U, (u) => u.r21 > 0) }, { name: "Narratives", value: Math.round(pct(narratives, (n) => n.status !== "Fading")) }];
+const score = Math.round(avg(comps.map((c) => c.value)));
+const lv = [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]], state = lv.find(([m]) => score >= m)[1];
+const quality = (u) => u.rs >= T.leaderRs && u.close > u.sma50 ? "Leader" : u.rs < 40 ? "Laggard" : "Neutral";
+const opportunities = [...U].sort((a, b) => b.rs - a.rs).slice(0, 40).map((u) => ({ ticker: u.t, name: u.name, rs: u.rs, thrust: r2(u.r5), quality: quality(u), narrative: u.theme,
+  structure: [u.fresh && "Fresh", u.atrExt >= T.extAtr && "Extended", u.sma50 && u.close < u.ema20 && u.close > u.sma50 && "Reset", Math.abs(u.dist20) <= 1.5 && u.close > u.sma50 && u.ema10 > u.ema20 && "EMA20 Pullback"].filter(Boolean) }));
+const screener = U.filter((u) => u.rs >= T.screenRs && u.sma50 && u.close > u.sma50).sort((a, b) => b.rs - a.rs).slice(0, 25).map((u) => ({ ticker: u.t, close: r2(u.close, 2), rs1m: u.rs, atrExt: r2(u.atrExt), distEma20: r2(u.dist20), narrative: u.theme }));
+
+// Martin-Luk-Board: Näherung seiner 3 TradingView-Screener (Marktkap. wird über Tagesumsatz angenähert)
+const row = (u) => ({ ticker: u.t, mega: MEGA.includes(u.t), theme: u.theme, close: r2(u.close, 2), perf1m: r2(u.r21), vol1w: r2(u.vol1w), avgVol: Math.round(u.avgVol10), dv: Math.round(u.dv5 / 1e6), distEma21: r2((u.close / u.ema21 - 1) * 100), distEma50: r2((u.close / u.ema50 - 1) * 100), distHigh: r2((u.close / u.hi52 - 1) * 100), perf1w: r2(u.r5), rs: u.rs, atrExt: r2(u.atrExt) });
+const liquid = U.filter((u) => u.avgVol10 > T.avgVol);
+const leader = liquid.filter((u) => u.dv5 > T.dvLeader).sort((a, b) => b.r21 - a.r21).slice(0, 20).map(row);
+const themeCount = {}; leader.slice(0, 10).forEach((r) => (themeCount[r.theme] = (themeCount[r.theme] || 0) + 1));
+const potent = liquid.filter((u) => u.dv5 > T.dvOther && u.close > u.ema50 && u.close >= u.ema21 && u.vol1w > T.vol1w).sort((a, b) => b.vol1w - a.vol1w).slice(0, 20).map(row);
+const cand = liquid.filter((u) => u.dv5 > T.dvOther && u.vol1w > T.vol1w), pcs = await pool(cand.map((u) => u.t), pre, 4);
+const premarket = cand.map((u, i) => ({ ...row(u), premkt: pcs[i] })).filter((r) => r.premkt != null).sort((a, b) => Math.abs(b.premkt) - Math.abs(a.premkt)).slice(0, 15);
+const mega = MEGA.map((t) => U.find((u) => u.t === t)).filter(Boolean).map(row);
+// ETFs: Index- und Sektor-Überblick inkl. Relativstärke gegen SPY
+const ETFS = [["SPY","S&P 500","Index"],["QQQ","Nasdaq 100","Index"],["IWM","Russell 2000","Index"],["DIA","Dow Jones","Index"],["XLK","Technologie","Sektor"],["XLF","Finanzen","Sektor"],["XLE","Energie","Sektor"],["XLV","Gesundheit","Sektor"],["XLY","Zykl. Konsum","Sektor"],["XLP","Basiskonsum","Sektor"],["XLI","Industrie","Sektor"],["XLU","Versorger","Sektor"],["XLB","Grundstoffe","Sektor"],["XLRE","Immobilien","Sektor"],["XLC","Kommunikation","Sektor"],["SMH","Halbleiter","Sektor"]];
+const ed = await pool(ETFS, async ([t]) => candles(t), 4);
+const E = ETFS.map(([t, n, g], i) => (ed[i] && ed[i].rows.length > 60 ? { t, name: n, theme: g, ...stats(ed[i].rows) } : null)).filter(Boolean);
+const es = [...E].sort((a, b) => a.perf - b.perf); E.forEach((u) => (u.rs = Math.round((es.indexOf(u) + 1) / E.length * 100)));
+const spy = E.find((u) => u.t === "SPY");
+const etfs = E.map((u) => ({ ...row(u), name: u.name, rel: spy ? r2(u.r21 - spy.r21) : null }));
+const martin = { etfs, mega, leader, themeCount, potent, premarket, premktAt: new Date().toISOString() };
+
+const quotes = {};
+for (const [g, list] of Object.entries(QUOTES)) quotes[g] = await pool(list, async ([symbol, name]) => {
+  const d = await candles(symbol); if (!d) return { name, symbol, price: null, d1: null, w1: null };
+  const c = d.rows.map((r) => r.c); return { name, symbol, price: r2(c.at(-1), 4), d1: r2(ret(c, 1), 2), w1: r2(ret(c, 5), 2) };
+}, 3);
+
+// Earnings-Kalender (Finnhub, optional): Secret FINNHUB_KEY in der Action setzen; bei Fehler bleibt der alte Stand
+let earnings = prev.earnings || null;
+const fkey = process.env.FINNHUB_KEY;
+if (MOCK) earnings = { asOf: new Date().toISOString(), map: Object.fromEntries(tickers.slice(0, 10).map((t, i) => [t, { date: new Date(Date.now() + (i * 2 + 1) * 864e5).toISOString().slice(0, 10), hour: ["bmo", "amc", "dmh"][i % 3] }])) };
+else if (fkey) {
+  try {
+    const f = new Date().toISOString().slice(0, 10), to = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+    const r = await fetch(`https://finnhub.io/api/v1/calendar/earnings?from=${f}&to=${to}`, { headers: { "X-Finnhub-Token": fkey } });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const set = new Set([...tickers, ...MEGA]), map = {};
+    ((await r.json()).earningsCalendar || []).filter((e) => set.has(e.symbol)).sort((a, b) => b.date.localeCompare(a.date)).forEach((e) => (map[e.symbol] = { date: e.date, hour: e.hour || "" }));
+    earnings = { asOf: new Date().toISOString(), map };
+  } catch (e) { console.warn("Earnings-Kalender nicht geladen:", e.message); }
+}
+const today = new Date().toISOString().slice(0, 10);
+const dayRef = prev.regime?.dayRef?.date === today ? prev.regime.dayRef : { date: today, score: prev.regime?.score ?? score };
+const history = [...(prev.history || []).filter((h) => h.date !== today), { date: today, regime: score, health: hScore }].slice(-90);
+const changes = [];
+if (prev.regime && prev.regime.state !== state) changes.push({ tag: "REGIME", text: `Markt-Regime: ${prev.regime.state} → ${state}` });
+if (prev.health && prev.health.state !== hState) changes.push({ tag: "QQQ", text: `QQQ-Health: ${prev.health.state} → ${hState}` });
+const top = [...narratives].sort((a, b) => b.strength - a.strength)[0]; changes.push({ tag: "THEMA", text: `Stärkstes Thema: ${top.name} (Strength ${top.strength})` });
+const pf = prev.screener ? screener.filter((s) => !prev.screener.some((p) => p.ticker === s.ticker)).map((s) => s.ticker) : [];
+if (pf.length) changes.push({ tag: "SCREENER", text: `Neu im Screener: ${pf.slice(0, 6).join(", ")}` });
+
+const out = ({
+  meta: { generated: new Date().toISOString(), demo: MOCK, source: MOCK ? "MOCK" : "Yahoo Finance (inoffiziell)", universe: U.length, partial: fails > 0, failed: fails },
+  changes, history, earnings, quotes,
+  regime: { score, state, delta: score - dayRef.score, dayRef, components: comps, tacticalMap: [{ min: 80, level: "strong-offensive" }, { min: 65, level: "offensive" }, { min: 45, level: "selective" }, { min: 30, level: "defensive" }, { min: 0, level: "risk-off" }] },
+  health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)) },
+  narratives, opportunities, screener, martin
+});
+finish(out);
+
