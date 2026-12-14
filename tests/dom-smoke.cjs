@@ -1,20 +1,30 @@
 // DOM-Tests mit jsdom (npm i -D jsdom; npm run test:dom). Lädt index.html + app.js, simuliert fetch(data.json).
 const { JSDOM } = require("jsdom"); const fs = require("fs"), assert = require("assert"), { execFileSync } = require("child_process"), os = require("os"), path = require("path");
 const root = path.join(__dirname, ".."), html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace('<script src="app.js"></script>', () => "<script>" + fs.readFileSync(path.join(root, "app.js"), "utf8") + "</script>");
-const tmp = path.join(os.tmpdir(), "pulse-dom.json"); fs.rmSync(tmp, { force: true });
-execFileSync("node", ["scripts/build-data.mjs"], { cwd: root, env: { ...process.env, MOCK: "1", OUT: tmp }, stdio: "ignore" });
-const live = () => { const d = JSON.parse(fs.readFileSync(tmp, "utf8")); d.meta.demo = false; return d; };
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-dom-")), tmp = path.join(tempDir, "data.json");
+let fixture;
+try {
+  execFileSync("node", ["scripts/build-data.mjs"], { cwd: root, env: { ...process.env, MOCK: "1", OUT: tmp }, stdio: "ignore" });
+  fixture = fs.readFileSync(tmp, "utf8");
+} finally { fs.rmSync(tempDir, { recursive: true, force: true }); }
+const live = () => { const d = JSON.parse(fixture); d.meta.demo = false; return d; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)); let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 async function boot(data, savedCalculator) {
-  const errs = []; const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "http://localhost/", beforeParse(w) {
+  const errs = [], chart = []; const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "http://localhost/", beforeParse(w) {
     w.fetch = async (u) => { if (String(u).includes("data.json")) return data == null ? { ok: false } : { ok: true, json: async () => data }; throw new Error("net"); };
     try { w.sessionStorage.setItem("pulse_gate_ok", "1"); } catch (_) {}
     if (savedCalculator) w.localStorage.setItem("pulse_calc", savedCalculator);
-    w.IntersectionObserver = class { observe() {} disconnect() {} }; w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true });
+    w.IntersectionObserver = class { observe() {} disconnect() {} };
+    w.HTMLCanvasElement.prototype.getBoundingClientRect = () => ({ width: 400 });
+    w.HTMLCanvasElement.prototype.getContext = function () {
+      return new Proxy({}, { get: (ctx, key) => (...args) => {
+        if (this.id === "regimeHist") chart.push([ctx.strokeStyle, key, ...args]);
+      } });
+    };
     w.Element.prototype.scrollIntoView = () => {}; w.URL.createObjectURL = () => "b"; w.AbortSignal.timeout = () => undefined; w.confirm = () => true;
     try { Object.defineProperty(w.Location.prototype, "reload", { configurable: true, value() {} }); } catch (_) {}
     w.addEventListener("error", (e) => errs.push(e.message)); } });
-  await wait(600); const w = dom.window, d = w.document; return { w, d, errs, $: (s) => d.querySelector(s), t: (id) => d.getElementById(id).textContent,
+  await wait(600); const w = dom.window, d = w.document; return { w, d, errs, chart, $: (s) => d.querySelector(s), t: (id) => d.getElementById(id).textContent,
     set: (id, v) => { const e = d.getElementById(id); e.value = v; e.dispatchEvent(new w.Event("input", { bubbles: true })); }, click: (s) => (typeof s === "string" ? d.querySelector(s) : s).dispatchEvent(new w.Event("click", { bubbles: true })) };
 }
 (async () => {
@@ -131,5 +141,16 @@ async function boot(data, savedCalculator) {
   o = live(); o.meta.partial = true; o.meta.failed = 3; p = await boot(o); ok(/Teilweise Daten \(3/.test(p.$("#statusBanner").textContent), "Banner: partial");
   o = live(); delete o.martin; p = await boot(o); ok(/keine Board-Daten/.test(p.t("mlBoard")), "Board: live ohne martin");
   o = live(); o.martin.premarket = []; p = await boot(o); p.click('[data-tab="premarket"]'); ok(/Daten geladen – aktuell keine Treffer/.test(p.t("mlBoard")), "Board: keine Treffer ≠ keine Daten");
+  // ---- History: chart gaps, real zeros and different chart/table windows
+  o = live();
+  o.history = o.history.slice(-34).map((h, i) => ({ ...h, health: { 30: 81, 32: 0, 33: 60 }[i] ?? null }));
+  p = await boot(o);
+  const rows = [...p.d.querySelectorAll("#scoreHistoryTable tbody tr")];
+  ok(rows.length === 30 && /30 von 34/.test(p.t("scoreHistoryHint")), "Historie: Tabelle zeigt 30 neueste von 34 Punkten");
+  ok(rows[0].cells[0].textContent === o.history.at(-1).date && rows[0].cells[7].textContent === "Live", "Historie: neuester Live-Punkt zuerst");
+  ok(rows[1].cells[3].textContent === "0" && rows[2].cells[3].textContent === "—", "Historie: 0 ist nicht fehlend");
+  ok(/34 Datumspunkte.*Index Health 3\/34/.test(p.t("regimeHistHint")), "Historie: Diagramm zählt auch Lücken transparent");
+  const healthPath = p.chart.filter(([color, op]) => color === "#e5c07b" && /^(moveTo|lineTo|arc)$/.test(op));
+  ok(healthPath.map(([, op]) => op).join() === "moveTo,moveTo,lineTo,arc" && healthPath[1][3] === 66, "Historie: Health-Linie bricht bei Lücken und zeichnet tatsächliches 0");
   console.log(`DOM-SMOKE OK (${n} Prüfungen)`); process.exit(0);
 })().catch((e) => { console.error("FAIL:", e.message); process.exit(1); });

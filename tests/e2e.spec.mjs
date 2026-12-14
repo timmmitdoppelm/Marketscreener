@@ -24,7 +24,8 @@ test("Seite lädt, Historie, Watchlist, Chart-iframe, keine CSP-Violations", asy
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await expect(page.locator("#statusBanner")).toBeVisible();
-  await expect(page.locator("#regimeHistHint")).toContainText(/letzte \d+ Tage/);
+  await expect(page.locator("#regimeHistHint")).toContainText(/Diagramm: \d+ Datumspunkte/);
+  await expect(page.locator("#scoreHistoryHint")).toContainText(/Tabelle: \d+ von \d+ gespeicherten Datumspunkten/);
   await expect(page.locator('#watchTable tr[data-sym="AAPL"] .watch-source')).toHaveText("Datenstand");
   await expect(page.locator('#watchTable tr[data-sym="ZZZZ"] .watch-source')).toHaveText("Kein Kurs verfügbar");
   await page.click('#jumpNav a[href="#calculator"]').catch(() => {});

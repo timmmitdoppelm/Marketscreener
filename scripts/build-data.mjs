@@ -60,8 +60,8 @@ function tdSymbol(sym) {
   return null;
 }
 
-async function candlesYahoo(sym) {
-  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1y`;
+async function candlesYahoo(sym, range = "1y") {
+  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=${range}`;
   for (let t = 0; t < 3; t++) {
     try {
       const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" } }); if (!r.ok) throw 0;
@@ -74,12 +74,12 @@ async function candlesYahoo(sym) {
   return null;
 }
 
-async function candlesTwelve(sym) {
+async function candlesTwelve(sym, outputsize = 252) {
   if (!TD_KEY) return null;
   const s = tdSymbol(sym);
   if (!s) return null;
   // Free: 8 credits/min – ein time_series-Call ≈ 1 Credit
-  const u = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=1day&outputsize=252&apikey=${encodeURIComponent(TD_KEY)}`;
+  const u = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=1day&outputsize=${outputsize}&apikey=${encodeURIComponent(TD_KEY)}`;
   for (let t = 0; t < 2; t++) {
     try {
       const r = await fetch(u);
@@ -136,12 +136,8 @@ function rankRs(list) {
   list.forEach((u) => { u.rs = Math.round((sorted.indexOf(u) + 1) / list.length * 100); });
   return list;
 }
-function scorePack(stocks, etfs, Q) {
+function scorePack(stocks, etfs) {
   const breadth = [["> EMA10", (u) => u.close > u.ema10], ["> EMA20", (u) => u.close > u.ema20], ["> SMA50", (u) => u.sma50 && u.close > u.sma50], ["> SMA200", (u) => u.sma200 && u.close > u.sma200]].map(([label, f]) => ({ label, pct: pct(stocks, f) }));
-  const flags = [Q.close > Q.ema20, Q.close > Q.sma50, Q.sma200 ? Q.close > Q.sma200 : 0, Q.ema20 > Q.sma50, breadth[2].pct / 100, breadth[3].pct / 100];
-  const hScore = Math.round(avg(flags.map(Number)) * 100);
-  const modifiers = [Q.close < Q.ema20 && "UNTER EMA20", Q.atrExt >= 6 && "EXTENDED", Q.r5 > 0 && hScore < 55 && "ERHOLUNG"].filter(Boolean);
-  const hState = hScore >= 70 ? "STARK" : hScore >= 45 ? "NEUTRAL" : "SCHWACH";
   const etfBreadth = [["> EMA20", (e) => e.close > e.ema20], ["> SMA50", (e) => e.sma50 && e.close > e.sma50], ["> SMA200", (e) => e.sma200 && e.close > e.sma200]].map(([label, f]) => ({ label, pct: etfs.length ? pct(etfs, f) : 0 }));
   const etfBreadthScore = etfs.length ? Math.round((etfBreadth[0].pct + etfBreadth[1].pct) / 2) : null;
   const narratives = Object.entries(THEMES).map(([name]) => {
@@ -160,7 +156,11 @@ function scorePack(stocks, etfs, Q) {
   const score = Math.round(avg(scored.map((c) => c.value)));
   const state = [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]].find(([m]) => score >= m)[1];
   const topNar = [...narratives].sort((a, b) => b.strength - a.strength)[0];
-  return { breadth, hScore, hState, modifiers, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, topNar };
+  return { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, topNar };
+}
+function healthScore(Q, aboveSma200, sma50Breadth, sma200Breadth) {
+  const flags = [Q.close > Q.ema20, Q.close > Q.sma50, aboveSma200, Q.ema20 > Q.sma50, sma50Breadth / 100, sma200Breadth / 100];
+  return Math.round(avg(flags.map(Number)) * 100);
 }
 const pct = (arr, f) => arr.length ? Math.round(arr.filter(f).length / arr.length * 100) : 0;
 const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0;
@@ -208,8 +208,10 @@ const etfVsSpy = etfRows.filter((e) => e.t !== "SPY" && spyE).map((e) => ({
   aboveSma50: !!(e.sma50 && e.close > e.sma50)
 })).sort((a, b) => (b.rs1m ?? -999) - (a.rs1m ?? -999));
 // ETF-Breadth steckt schon in Breadth (55/45). scorePack mittelt sie nicht ein zweites Mal.
-const pack = scorePack(U, etfRows, Q);
-const { breadth, hScore, hState, modifiers, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, topNar } = pack;
+const { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, topNar } = scorePack(U, etfRows);
+const hScore = healthScore(Q, Q.sma200 != null && Q.close > Q.sma200, breadth[2].pct, breadth[3].pct);
+const hState = hScore >= 70 ? "STARK" : hScore >= 45 ? "NEUTRAL" : "SCHWACH";
+const modifiers = [Q.close < Q.ema20 && "UNTER EMA20", Q.atrExt >= 6 && "EXTENDED", Q.r5 > 0 && hScore < 55 && "ERHOLUNG"].filter(Boolean);
 const quality = (u) => u.rs >= T.leaderRs && u.close > u.sma50 ? "Leader" : u.rs < 40 ? "Laggard" : "Neutral";
 const opportunities = [...U].sort((a, b) => b.rs - a.rs).slice(0, 40).map((u) => ({ ticker: u.t, name: u.name, rs: u.rs, thrust: r2(u.r5), quality: quality(u), narrative: u.theme,
   structure: [u.fresh && "Fresh", u.atrExt >= T.extAtr && "Extended", u.sma50 && u.close < u.ema20 && u.close > u.sma50 && "Reset", Math.abs(u.dist20) <= 1.5 && u.close > u.sma50 && u.ema10 > u.ema20 && "EMA20 Pullback"].filter(Boolean) }));
@@ -257,6 +259,7 @@ const today = nyYmd();
 const dayRef = prev.regime?.dayRef?.date === today ? prev.regime.dayRef : { date: today, score: prev.regime?.score ?? score };
 const histPoint = {
   date: today,
+  source: "live",
   regime: score,
   health: hScore,
   state,
@@ -265,7 +268,62 @@ const histPoint = {
   topTheme: topNar ? topNar.name : null,
   topThemeStr: topNar ? topNar.strength : null
 };
-// Lücken aus den schon geladenen 1-Jahres-Kerzen nachrechnen. Veröffentlichte Tage bleiben stehen.
+const stored = new Map((prev.history || []).filter((h) => h && h.date && h.date < today && h.regime != null).map((h) => [h.date, h]));
+const qDates = new Set(qqq.rows.map((bar) => bar.d).filter((d) => d && d < today));
+const pastDates = [...new Set([...qDates, ...stored.keys()])].sort().slice(-89);
+// Unmarkierter Altbestand bleibt unverändert. Nur explizite Backfills dürfen sich ändern.
+const datesToScore = pastDates.filter((d) => {
+  const h = stored.get(d);
+  return qDates.has(d) && (!h || (h.source === "backfill" && h.health == null));
+});
+
+// Warmup bleibt von den 1y-Live- und Regime-Metriken getrennt. Jede MA verwendet
+// nur Kerzen eines Anbieters; ein Kurs von einem anderen Datum zählt nicht.
+const validClose = (row) => /^\d{4}-\d{2}-\d{2}$/.test(row.d) && Number.isFinite(row.c) && row.c > 0;
+function aboveMA(rows, n) {
+  const bars = [...new Map(rows.filter(validClose).map((row) => [row.d, row])).values()].sort((a, b) => a.d.localeCompare(b.d));
+  const above = new Map();
+  for (let i = n - 1; i < bars.length; i++) {
+    const ma = avg(bars.slice(i - n + 1, i + 1).map((bar) => bar.c));
+    above.set(bars[i].d, bars[i].c > ma);
+  }
+  return above;
+}
+let twelveWarmup = Promise.resolve();
+async function warmSma200(sym, rows, dates) {
+  const above = aboveMA(rows, 200);
+  if (MOCK || dates.every((d) => above.has(d))) return above;
+  function addCoveredDays(series) {
+    if (!series) return;
+    for (const [d, value] of aboveMA(series.rows, 200)) if (!above.has(d)) above.set(d, value);
+  }
+  addCoveredDays(await candlesYahoo(sym, "2y"));
+  if (TD_KEY && dates.some((d) => !above.has(d))) {
+    // Warmup-Fallbacks nach den Live-Abrufen serialisieren (Twelve-Free-Tier).
+    const request = twelveWarmup.then(() => candlesTwelve(sym, 504));
+    twelveWarmup = request;
+    addCoveredDays(await request);
+  }
+  return above;
+}
+const qSma200 = await warmSma200("QQQ", qqq.rows, datesToScore);
+const coveredQDates = datesToScore.filter((d) => qSma200.has(d));
+const stockMAs = !datesToScore.length ? [] : await pool(stockSeries, async (s) => ({
+  sma50: aboveMA(s.rows, 50),
+  sma200: await warmSma200(s.t, s.rows, coveredQDates)
+}));
+const minCoverage = Math.max(10, Math.ceil(tickers.length * 0.8));
+function historicalHealth(date) {
+  const flags = (ma) => stockMAs.map((s) => s[ma].get(date)).filter((v) => v != null);
+  const sma50 = flags("sma50"), sma200 = flags("sma200"), qRows = rowsUntil(qqq.rows, date).filter(validClose);
+  const ready = qRows.length >= 50 && qRows.at(-1).d === date && qSma200.has(date) &&
+    sma50.length >= minCoverage && sma200.length >= minCoverage;
+  return {
+    health: ready ? healthScore(stats(qRows), qSma200.get(date), pct(sma50, Boolean), pct(sma200, Boolean)) : null,
+    healthBreadth: { sma50: sma50.length, sma200: sma200.length, total: tickers.length }
+  };
+}
+// Regime-Lücken wie bisher aus 1y-Kerzen nachrechnen; live publizierte Werte bleiben unverändert.
 function snapshot(date) {
   const stocks = rankRs(stockSeries.map((s) => {
     const rows = rowsUntil(s.rows, date);
@@ -279,19 +337,20 @@ function snapshot(date) {
   }).filter(Boolean);
   const qRows = rowsUntil(qqq.rows, date);
   if (stocks.length < 10 || qRows.length <= 60) return null;
-  const snap = scorePack(stocks, etfs, stats(qRows));
+  const snap = scorePack(stocks, etfs);
   return {
-    date, regime: snap.score, health: snap.hScore, state: snap.state,
+    date, source: "backfill", regime: snap.score, state: snap.state, ...historicalHealth(date),
     breadth: snap.stockBreadthScore, etfBreadth: snap.etfBreadthScore,
     topTheme: snap.topNar ? snap.topNar.name : null, topThemeStr: snap.topNar ? snap.topNar.strength : null
   };
 }
-const stored = new Map((prev.history || []).filter((h) => h && h.date && h.date < today && h.regime != null).map((h) => [h.date, h]));
-const pastDates = []; const seenDates = new Set();
-for (const bar of qqq.rows) {
-  if (bar.d && bar.d < today && !seenDates.has(bar.d)) { seenDates.add(bar.d); pastDates.push(bar.d); }
-}
-const history = [...pastDates.slice(-89).map((d) => stored.get(d) || snapshot(d)).filter(Boolean), histPoint].slice(-90);
+const datesToScoreSet = new Set(datesToScore);
+const history = [...pastDates.map((date) => {
+  const h = stored.get(date);
+  if (!h) return snapshot(date);
+  if (datesToScoreSet.has(date)) return { ...h, ...historicalHealth(date) };
+  return h;
+}).filter(Boolean), histPoint];
 const changes = [];
 if (prev.regime && prev.regime.state !== state) changes.push({ tag: "REGIME", text: `Markt-Regime: ${prev.regime.state} → ${state}` });
 if (prev.health && prev.health.state !== hState) changes.push({ tag: "QQQ", text: `QQQ-Health: ${prev.health.state} → ${hState}` });

@@ -442,16 +442,21 @@
     }
     const sht = $("#scoreHistoryTable tbody");
     if (sht) {
-      const hs = [...(DATA.history || [])].slice(-30).reverse();
+      const history = DATA.history || [], hs = history.slice(-30).reverse();
+      $("#scoreHistoryHint").textContent = history.length
+        ? `Tabelle: ${hs.length} von ${history.length} gespeicherten Datumspunkten (neueste zuerst). Live-Werte wurden am jeweiligen Tag veröffentlicht; nachgerechnete Werte nutzen das heutige Universum.`
+        : "Noch keine gespeicherten Datumspunkte.";
+      const scoreText = (v) => Number.isFinite(v) ? v : "—";
       sht.innerHTML = hs.length ? hs.map((h) => `<tr>
         <td>${esc(h.date)}</td>
-        <td>${h.regime ?? "—"}</td>
+        <td>${scoreText(h.regime)}</td>
         <td>${esc(h.state || "—")}</td>
-        <td>${h.health ?? "—"}</td>
-        <td>${h.breadth ?? "—"}</td>
-        <td>${h.etfBreadth ?? "—"}</td>
-        <td>${esc(h.topTheme || "—")}${h.topThemeStr != null ? " (" + h.topThemeStr + ")" : ""}</td>
-      </tr>`).join("") : '<tr><td colspan="7" class="muted">Noch keine Historie</td></tr>';
+        <td${h.healthBreadth ? ` title="SMA50: ${scoreText(h.healthBreadth.sma50)} / ${scoreText(h.healthBreadth.total)} · SMA200: ${scoreText(h.healthBreadth.sma200)} / ${scoreText(h.healthBreadth.total)} Titel"` : ""}>${scoreText(h.health)}</td>
+        <td>${scoreText(h.breadth)}</td>
+        <td>${scoreText(h.etfBreadth)}</td>
+        <td>${esc(h.topTheme || "—")}${Number.isFinite(h.topThemeStr) ? " (" + h.topThemeStr + ")" : ""}</td>
+        <td>${h.source === "live" ? "Live" : h.source === "backfill" ? "Nachgerechnet" : "Nicht erfasst"}</td>
+      </tr>`).join("") : '<tr><td colspan="8" class="muted">Noch keine Historie</td></tr>';
     }
     drawHist();
   }
@@ -496,16 +501,24 @@
   function drawHist() {
     const c = $("#regimeHist"); if (!c) return; const hs = DATA.history || [], ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, w = c.getBoundingClientRect().width, ht = 70;
     c.width = w * dpr; c.height = ht * dpr; ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, ht);
-    $("#regimeHistHint").textContent = hs.length < 2
-      ? (hs.length === 1 ? "Erst ein Handelstag in der Historie – die Linie wächst mit jedem Datenlauf." : "Verlauf entsteht, sobald mehrere Tage in data.json gespeichert sind.")
-      : "Verlauf (grün = Regime, gelb = Index Health, letzte " + hs.length + " Tage). Nachgerechnete Tage nutzen das heutige Universum, nicht ein archiviertes.";
-    if (hs.length === 1) {
-      ctx.fillStyle = "#6ee7b7"; ctx.beginPath();
-      ctx.arc(12, ht - 4 - (hs[0].regime || 0) / 100 * (ht - 8), 3.5, 0, Math.PI * 2); ctx.fill();
-      return;
-    }
-    if (hs.length < 2) return;
-    [["regime", "#6ee7b7"], ["health", "#e5c07b"]].forEach(([k, col]) => { ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); hs.forEach((x, i) => { const px = i / (hs.length - 1) * w, py = ht - 4 - x[k] / 100 * (ht - 8); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke(); });
+    const count = (key) => hs.filter((x) => Number.isFinite(x[key])).length;
+    $("#regimeHistHint").textContent = hs.length
+      ? `Diagramm: ${hs.length} Datumspunkte · Regime ${count("regime")}/${hs.length} (grün) · Index Health ${count("health")}/${hs.length} (gelb). Lücken bedeuten fehlende Werte, nicht 0.`
+      : "Noch keine Verlaufsdaten.";
+    [["regime", "#6ee7b7"], ["health", "#e5c07b"]].forEach(([key, color]) => {
+      ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+      const isolated = [];
+      hs.forEach((point, i) => {
+        if (!Number.isFinite(point[key])) return;
+        const x = hs.length === 1 ? 12 : 4 + i / (hs.length - 1) * Math.max(0, w - 8);
+        const y = ht - 4 - point[key] / 100 * (ht - 8);
+        const follows = Number.isFinite(hs[i - 1]?.[key]);
+        if (follows) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+        if (!follows && !Number.isFinite(hs[i + 1]?.[key])) isolated.push([x, y]);
+      });
+      ctx.stroke();
+      for (const [x, y] of isolated) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill(); }
+    });
   }
   function panel(id, title, L) {
     const sec = document.getElementById(id); if (!sec) return;
@@ -527,7 +540,7 @@
     const L1 = [`<b>Stand:</b> Score ${R.score} (${esc(R.state)}), ${R.delta >= 0 ? "+" : ""}${R.delta} gegenüber der Tagesreferenz.`, `<b>Treiber:</b> stärkste Komponente ${esc(hi.name)} (${hi.value}), schwächste ${esc(lo.name)} (${lo.value}).` + (lo.value < 40 ? " Die Schwäche bremst – Risiko erst bei Besserung erhöhen." : "")];
     if (Hh.score >= 70 && R.score < 45) L1.push("<b>Divergenz:</b> Index stark, Breite/Narratives schwach – enge Führung, Rücksetzer-Risiko höher.");
     if (Hh.score < 45 && R.score >= 65) L1.push("<b>Divergenz:</b> Breite gut, Index schwach – möglicher Übergang; auf Bestätigung durch QQQ achten.");
-    if (hist.length >= 5) { const a = hist[hist.length - 5].regime; L1.push(`<b>Verlauf:</b> Score vor 5 Handelstagen ${a} → heute ${R.score} (${R.score - a >= 0 ? "+" : ""}${R.score - a}).`); }
+    if (hist.length >= 5) { const { date, regime: a } = hist.at(-5); L1.push(`<b>Verlauf:</b> Score am ${esc(date)}: ${a} → heute ${R.score} (${R.score - a >= 0 ? "+" : ""}${R.score - a}).`); }
     L1.push("<b>Handhabung:</b> Das Regime steuert das Gesamtrisiko (z. B. kleinere Größe in schwächeren Phasen), nicht einzelne Einstiege.");
     panel("regime", "Analyse Regime", L1);
     const m = Hh.mas, last = (Hh.series || []).at(-1), dd = (v) => (last && v ? (last / v - 1) * 100 : null), stack = [m.ema10 > m.ema20, m.ema20 > m.sma50, m.sma50 > m.sma200].filter(Boolean).length, b = Object.fromEntries(Hh.breadth.map((x) => [x.label, x.pct]));

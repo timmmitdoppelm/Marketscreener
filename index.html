@@ -287,7 +287,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <div class="regime-state" id="regimeState">—</div>
         <div class="regime-delta" id="regimeDelta"></div>
       </div>
-      <div class="card"><h3>Komponenten</h3><div class="component-bars" id="regimeComponents"></div><p class="hint" id="regimeMixHint"></p><canvas id="regimeHist" height="70" style="width:100%;margin-top:10px" role="img" aria-label="Verlauf Regime-Score und Index Health"></canvas><p class="hint" id="regimeHistHint"></p></div>
+      <div class="card"><h3>Komponenten</h3><div class="component-bars" id="regimeComponents"></div><p class="hint" id="regimeMixHint"></p><canvas id="regimeHist" height="70" style="width:100%;margin-top:10px" role="img" aria-label="Verlauf Regime-Score und Index Health" aria-describedby="regimeHistHint"></canvas><p class="hint" id="regimeHistHint"></p></div>
       <div class="card"><h3>Taktisches Vorgehen</h3>
         <div class="tactical-list" id="tacticalList">
           <div class="tactical-item" data-level="strong-offensive"><strong>Strong Offensive</strong><span>Erhöhtes Risiko, Addons, mehrere neue Positionen</span></div>
@@ -303,8 +303,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <p class="hint" id="etfBreadthHint">Themen- und Sektor-ETFs aus der Regime-Config.</p>
       <div class="component-bars" id="etfBreadthBars" style="margin-bottom:12px"></div>
       <div class="table-wrap"><table class="data-table" id="etfRsTable"><thead><tr><th>ETF</th><th>Thema</th><th>RS 1M vs SPY</th><th>1M %</th><th>&gt;EMA20</th><th>&gt;SMA50</th></tr></thead><tbody></tbody></table></div>
-      <div class="table-wrap" style="margin-top:12px"><table class="data-table" id="scoreHistoryTable"><thead><tr><th>Datum</th><th>Regime</th><th>State</th><th>Health</th><th>Stock-Breadth</th><th>ETF-Breadth</th><th>Top-Thema</th></tr></thead><tbody></tbody></table></div>
-      <p class="hint">Mini-Historie der Scores (max. 90 Handelstage, aus data.json).</p>
+      <div class="table-wrap" style="margin-top:12px"><table class="data-table" id="scoreHistoryTable" aria-describedby="scoreHistoryHint scoreHistoryCoverage"><thead><tr><th>Datum</th><th>Regime</th><th>State</th><th>Health</th><th>Stock-Breadth</th><th>ETF-Breadth</th><th>Top-Thema</th><th>Herkunft</th></tr></thead><tbody></tbody></table></div>
+      <p class="hint" id="scoreHistoryHint"></p>
+      <p class="hint" id="scoreHistoryCoverage">Nachgerechnete Health-Werte benötigen QQQs SMA200 und Kursdaten für SMA50- und SMA200-Breadth von jeweils mindestens 80 % des Aktienuniversums (mindestens 10 Titel). „—“ bedeutet: kein Wert verfügbar.</p>
     </div>
   </section>
 

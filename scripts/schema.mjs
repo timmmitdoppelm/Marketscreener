@@ -11,8 +11,23 @@ export function validate(d) {
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");
   if (is(d.narratives, "array") && !d.narratives.length) e.push("narratives leer");
   if (is(d.opportunities, "array") && !d.opportunities.length) e.push("opportunities leer");
-  // history optional, aber wenn vorhanden: Array
+  // Ältere Archive haben weder Herkunft noch Breadth-Coverage.
   if (d.history != null && !Array.isArray(d.history)) e.push("history: erwartet array");
+  if (Array.isArray(d.history)) d.history.forEach((point, i) => {
+    const p = `history[${i}].`;
+    if (!is(point, "object")) { e.push(`${p}erwartet Objekt`); return; }
+    if (point.source != null && !["live", "backfill"].includes(point.source)) e.push(`${p}source: unbekannte Herkunft`);
+    if ((point.source != null && point.health === undefined) ||
+        (point.health != null && (!Number.isFinite(point.health) || point.health < 0 || point.health > 100))) {
+      e.push(`${p}health: erwartet null oder Zahl von 0 bis 100`);
+    }
+    if (point.healthBreadth != null) {
+      const { sma50, sma200, total } = point.healthBreadth;
+      if (![sma50, sma200, total].every((v) => Number.isInteger(v) && v >= 0) || sma50 > total || sma200 > total) {
+        e.push(`${p}healthBreadth: ungültige Abdeckung`);
+      }
+    }
+  });
   if (is(d.martin, "object")) for (const k of ["leader", "potent", "premarket", "mega", "etfs"]) if (!Array.isArray(d.martin[k])) e.push(`martin.${k}: erwartet array`);
   return e;
 }
