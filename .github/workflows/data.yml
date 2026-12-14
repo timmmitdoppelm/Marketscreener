@@ -29,13 +29,13 @@ concurrency:
 
 jobs:
   refresh:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_data))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: write
     outputs:
-      sha: ${{ steps.commit.outputs.sha }}
+      sha: ${{ steps.commit.outputs.sha || steps.tip.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,16 +51,16 @@ jobs:
         if: github.event_name == 'schedule' && steps.sess.outputs.trading == 'false'
         run: echo "Schedule an Nicht-Handelstag – Build wird übersprungen."
       - name: Build data.json
-        if: github.event_name == 'workflow_dispatch' || steps.sess.outputs.trading == 'true'
+        if: (github.event_name == 'workflow_dispatch' && inputs.refresh_data) || steps.sess.outputs.trading == 'true'
         run: node scripts/build-data.mjs
         env:
           FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
           TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}
       - name: Schema prüfen
-        if: github.event_name == 'workflow_dispatch' || steps.sess.outputs.trading == 'true'
+        if: (github.event_name == 'workflow_dispatch' && inputs.refresh_data) || steps.sess.outputs.trading == 'true'
         run: node scripts/validate-data.mjs data.json
       - name: Commit and push only if data changed
-        if: github.event_name == 'workflow_dispatch' || steps.sess.outputs.trading == 'true'
+        if: (github.event_name == 'workflow_dispatch' && inputs.refresh_data) || steps.sess.outputs.trading == 'true'
         id: commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,6 +78,10 @@ jobs:
               git --config-env=http.extraHeader=GIT_AUTH_HEADER push origin HEAD:refs/heads/main
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Stand für das Deployment
+        id: tip
+        if: github.event_name != 'schedule' || steps.sess.outputs.trading == 'true'
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: refresh

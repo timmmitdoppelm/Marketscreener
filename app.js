@@ -938,16 +938,38 @@
   }
 
   function initScrollspy() {
+    const nav = $("#jumpNav");
     const links = $$(".jump-nav a");
-    const sections = links.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
-    function onScroll() {
-      const y = window.scrollY + 80;
-      let cur = sections[0];
-      for (const s of sections) if (s.offsetTop <= y) cur = s;
-      links.forEach((a) => { const on = a.getAttribute("href") === "#" + cur.id; a.classList.toggle("active", on); on ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"); });
-    }
-    window.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
+    const sections = links.map((a) => $(a.getAttribute("href"))).filter(Boolean);
+    if (!nav || sections.length < 2) return;
+    let current = "";
+    let frame = 0;
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const apply = () => {
+      frame = 0;
+      const line = nav.getBoundingClientRect().bottom + 80;
+      let id = sections[0].id;
+      for (const section of sections) if (section.getBoundingClientRect().top <= line) id = section.id;
+      if (id === current) return;
+      current = id;
+      let active = null;
+      for (const link of links) {
+        const on = link.getAttribute("href") === "#" + id;
+        link.classList.toggle("active", on);
+        if (on) { link.setAttribute("aria-current", "true"); active = link; }
+        else link.removeAttribute("aria-current");
+      }
+      if (!active) return;
+      const navBox = nav.getBoundingClientRect();
+      const box = active.getBoundingClientRect();
+      if (typeof nav.scrollTo === "function" && (box.left < navBox.left + 4 || box.right > navBox.right - 4)) {
+        nav.scrollTo({ left: Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2), behavior: reduce ? "auto" : "smooth" });
+      }
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(apply); };
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    apply();
   }
 
   // ── Watchlist (localStorage) ───────────────────────────────

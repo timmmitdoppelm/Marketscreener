@@ -9,6 +9,29 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem("pulse_gate_ok", "1"));
 });
 
+test("Die Sektionsleiste folgt dem Bereich im Blick", async ({ page }) => {
+  await page.goto("/");
+  const current = () => page.locator("#jumpNav a[aria-current='true']").getAttribute("href");
+  await expect.poll(current).toBe("#overview");
+  for (const id of ["health", "screener", "journal"]) {
+    await page.locator("#" + id).evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await expect.poll(current).toBe("#" + id);
+    await expect.poll(() => page.locator(`#jumpNav a[href="#${id}"]`).evaluate((link) => {
+      const nav = link.parentElement.getBoundingClientRect();
+      const box = link.getBoundingClientRect();
+      return box.left >= nav.left - 2 && box.right <= nav.right + 2;
+    })).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator("#calculator").evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect.poll(current).toBe("#calculator");
+  await expect.poll(() => page.locator('#jumpNav a[href="#calculator"]').evaluate((link) => {
+    const nav = link.parentElement.getBoundingClientRect();
+    const box = link.getBoundingClientRect();
+    return box.left >= nav.left - 2 && box.right <= nav.right + 2 && document.documentElement.scrollWidth <= 390;
+  })).toBe(true);
+});
+
 test("Seite lädt, Historie, Watchlist, Chart-iframe, keine CSP-Violations", async ({ page }) => {
   const leaked = [];
   page.on("request", (r) => {
