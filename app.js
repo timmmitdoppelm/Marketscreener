@@ -1210,7 +1210,7 @@
     });
     $("#saveGeminiBtn")?.addEventListener("click", () => {
       const k = ($("#geminiKey")?.value || "").trim();
-      if (k && !/^[A-Za-z0-9_-]{20,200}$/.test(k)) { toast("Der Gemini-Key sieht ungültig aus."); return; }
+      if (k && !/^[A-Za-z0-9._-]{20,200}$/.test(k)) { toast("Der Gemini-Key sieht ungültig aus."); return; }
       try { if (k) localStorage.setItem("pulse_gemini", k); else localStorage.removeItem("pulse_gemini"); } catch (_) {}
       showKeys();
     });
@@ -1380,7 +1380,7 @@
     if (v.length > 2e5) return false;
     try {
       if (k === "pulse_finnhub") return /^[A-Za-z0-9]{10,64}$/.test(v);
-      if (k === "pulse_gemini") return /^[A-Za-z0-9_-]{20,200}$/.test(v);
+      if (k === "pulse_gemini") return /^[A-Za-z0-9._-]{20,200}$/.test(v);
       const j = JSON.parse(v);
       if (k === "pulse_journal") return Array.isArray(j) && j.every((t) => t && typeof t === "object");
       if (k === "pulse_watch") return Array.isArray(j) && j.every((x) => /^[A-Z0-9.=^-]{1,12}$/.test(x));

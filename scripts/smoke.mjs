@@ -113,7 +113,9 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v13")) fail("Service-Worker-Version ist nicht pulse-v13");
+if (!sw.includes("pulse-v14")) fail("Service-Worker-Version ist nicht pulse-v14");
+const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
+if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {
   const live = JSON.parse(fs.readFileSync("data.json", "utf8"));
   const row = (live.screener || []).find((item) => item.ticker === "MRNA");
@@ -152,6 +154,19 @@ if (!sw.includes("pulse-v13")) fail("Service-Worker-Version ist nicht pulse-v13"
     if (links.length !== 1 || links[0].href !== "https://example.com/markt") fail("Nur https-Quellen dürfen verlinkt werden");
     await internetAnswer({ question: "Hat MRNA eine Kaufzone?", dataText: "einstiegsnah", key: "AIzaTestKey0123456789abcd", signal: undefined, cache });
     if (calls.length !== 1) fail("Dieselbe Internet-Antwort muss im Tab zwischengespeichert werden");
+    const dotted = "AQ.Ab8RN6KoAk4kmcQyx7KHHkDzqJtest";
+    const quotaCalls = [];
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      quotaCalls.push(body.tools ? "search" : "plain");
+      if (init.headers["x-goog-api-key"] !== dotted) fail("Punkt im Gemini-Key wird verworfen");
+      if (body.tools) return new Response("limit", { status: 429 });
+      return Response.json({ candidates: [{ content: { parts: [{ text: "Modellhinweis ohne aktuelle Websuche." }] } }] });
+    };
+    const limited = await internetAnswer({ question: "Kontingent", dataText: "Daten", key: dotted, signal: undefined, cache: new Map() });
+    if (quotaCalls.join() !== "search,plain") fail("Leeres Suchkontingent muss ohne Websuche erneut fragen");
+    if (!limited.some((part) => part.text === "Modellhinweis ohne aktuelle Websuche.")) fail("Antwort ohne Websuche fehlt");
+    if (!limited.some((part) => part.text && part.text.includes("ohne Websuche"))) fail("Quelle muss das leere Suchkontingent nennen");
   } finally { globalThis.fetch = previous; }
 }
 // Fehlerpfad: zu kleines Universum → Exit ≠ 0, vorhandene data.json bleibt unverändert

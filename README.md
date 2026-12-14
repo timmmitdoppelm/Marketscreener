@@ -14,9 +14,10 @@ Open `http://127.0.0.1:8787`. Use `npm test` for a market-data mock build and
 smoke checks; the mock build does not overwrite the checked-in snapshot.
 
 The Fragen button answers from the loaded snapshot and, when a Gemini key is
-saved in the browser, adds a short web-grounded note from Gemini Flash-Lite.
-Each part names its source. `chat.js` loads on the first open and is not part
-of the service-worker precache.
+saved in the browser, adds a short note from Gemini Flash-Lite. It asks with
+web search first. If that quota is empty, the same model answers without
+search and the source line says so. Each part names its source. `chat.js`
+loads on the first open and is not part of the service-worker precache.
 
 ## GitHub Pages pipeline
 
@@ -26,7 +27,9 @@ of the service-worker precache.
   market week and skips outside it. A **manual** `update-data` run refreshes
   by default; uncheck **Refresh market data before deploying** to simply
   publish the current `main`. The optional `FINNHUB_KEY` and `TWELVE_DATA_KEY`
-  secrets are available only to the data generator step.
+  secrets are available only to the data generator step. `GEMINI_API_KEY` is
+  stored the same way and is not written into the public site. The chat reads
+  a Gemini key only from the browser.
 - A successful refresh validates `data.json` before committing a change.
   Packaging and deployment happen in the **same workflow**, since a push
   made with `GITHUB_TOKEN` does not start a new `push` workflow or a

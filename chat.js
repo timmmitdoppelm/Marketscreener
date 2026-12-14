@@ -215,7 +215,10 @@ function clip(value) {
 
 export const MODEL = "gemini-3.5-flash-lite";
 const MODEL_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
+const GEMINI_KEY = /^[A-Za-z0-9._-]{20,200}$/;
 const MODEL_RULES = "Du ergänzt auf Deutsch in höchstens 90 Wörtern, was eine Websuche zur Frage hergibt. Die Datenstand-Fakten sind schon gezeigt und gelten. Widersprich ihnen nicht und erfinde keine Kaufzone. Keine Anlageberatung und keine HTML-Tags. Wenn die Suche nichts Belastbares findet, sag das in einem Satz.";
+const MODEL_ONLY_RULES = "Du ergänzt auf Deutsch in höchstens 90 Wörtern aus deinem Modellwissen, ohne eine Websuche. Die Datenstand-Fakten sind schon gezeigt und gelten. Widersprich ihnen nicht und erfinde keine Kaufzone. Sag in einem Satz, dass keine aktuelle Websuche vorliegt. Keine Anlageberatung und keine HTML-Tags.";
+const QUOTA_SOURCE = "Quelle: Gemini 3.5 Flash-Lite, ohne Websuche, weil das Suchkontingent leer ist. Keine Anlageberatung.";
 
 function webSource() {
   return { type: "source", text: "Quelle: Internet · Gemini 3.5 Flash-Lite. Keine Anlageberatung." };
@@ -231,32 +234,13 @@ function httpsLink(uri, title) {
   } catch { return null; }
 }
 
-export async function internetAnswer({ question, dataText, key, signal, cache }) {
-  const cleanKey = String(key || "").trim();
-  if (!/^[A-Za-z0-9_-]{20,200}$/.test(cleanKey)) {
-    return [text("Ohne Gemini-Key kann ich das Internet nicht fragen. Den Key speicherst du unter API-Einstellungen, nur in diesem Browser."), { type: "source", text: "Quelle: Internet" }];
-  }
-  const cacheKey = question.trim().toLowerCase() + "\n" + dataText;
-  if (cache.has(cacheKey)) return cache.get(cacheKey);
-  const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(12000) : null;
-  const limited = timeout && signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : (signal || timeout);
-  const response = await fetch(MODEL_URL, {
-    method: "POST",
-    signal: limited,
-    headers: { "Content-Type": "application/json", "x-goog-api-key": cleanKey },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: MODEL_RULES }] },
-      contents: [{ role: "user", parts: [{ text: "Frage: " + question.trim().slice(0, 240) + "\n\nDatenstand, schon angezeigt:\n" + dataText.slice(0, 1800) }] }],
-      tools: [{ google_search: {} }],
-      generationConfig: { maxOutputTokens: 700, temperature: 0.2 },
-    }),
-  });
-  if (!response.ok) {
-    const error = new Error("HTTP " + response.status);
-    error.code = response.status === 429 ? "limit" : (response.status === 400 || response.status === 401 || response.status === 403 ? "key" : "http");
-    throw error;
-  }
-  const payload = await response.json();
+function modelError(status) {
+  const error = new Error("HTTP " + status);
+  error.code = status === 429 ? "limit" : (status === 400 || status === 401 || status === 403 ? "key" : "http");
+  return error;
+}
+
+function readModel(payload, source) {
   const candidate = payload && Array.isArray(payload.candidates) ? payload.candidates[0] : null;
   const chunks = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
   const answer = chunks.filter((part) => part && part.thought !== true && typeof part.text === "string").map((part) => part.text).join(" ").trim();
@@ -268,7 +252,42 @@ export async function internetAnswer({ question, dataText, key, signal, cache })
     const link = web && httpsLink(web.uri, web.title);
     if (link && !links.some((item) => item.href === link.href)) links.push(link);
   }
-  const parts = [text(answer ? clip(answer) : "Die Websuche hat dazu keine kurze Ergänzung geliefert."), webSource(), ...links];
+  return [text(answer ? clip(answer) : "Dazu gibt es keine kurze Ergänzung."), source(), ...links];
+}
+
+async function askModel({ cleanKey, question, dataText, signal, search }) {
+  const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(12000) : null;
+  const limited = timeout && signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : (signal || timeout);
+  const body = {
+    systemInstruction: { parts: [{ text: search ? MODEL_RULES : MODEL_ONLY_RULES }] },
+    contents: [{ role: "user", parts: [{ text: "Frage: " + question.trim().slice(0, 240) + "\n\nDatenstand, schon angezeigt:\n" + dataText.slice(0, 1800) }] }],
+    generationConfig: { maxOutputTokens: 700, temperature: 0.2 },
+  };
+  if (search) body.tools = [{ google_search: {} }];
+  const response = await fetch(MODEL_URL, {
+    method: "POST",
+    signal: limited,
+    headers: { "Content-Type": "application/json", "x-goog-api-key": cleanKey },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw modelError(response.status);
+  return readModel(await response.json(), search ? webSource : () => ({ type: "source", text: QUOTA_SOURCE }));
+}
+
+export async function internetAnswer({ question, dataText, key, signal, cache }) {
+  const cleanKey = String(key || "").trim();
+  if (!GEMINI_KEY.test(cleanKey)) {
+    return [text("Ohne Gemini-Key kann ich das Internet nicht fragen. Den Key speicherst du unter API-Einstellungen, nur in diesem Browser."), { type: "source", text: "Quelle: Internet" }];
+  }
+  const cacheKey = question.trim().toLowerCase() + "\n" + dataText;
+  if (cache.has(cacheKey)) return cache.get(cacheKey);
+  let parts;
+  try {
+    parts = await askModel({ cleanKey, question, dataText, signal, search: true });
+  } catch (error) {
+    if (error?.code !== "limit") throw error;
+    parts = await askModel({ cleanKey, question, dataText, signal, search: false });
+  }
   cache.set(cacheKey, parts);
   return parts;
 }
