@@ -28,21 +28,69 @@ const QUOTES = {
   global: [["^GDAXI","DAX 40"],["^FCHI","CAC 40"],["^FTSE","FTSE 100"],["^N225","Nikkei 225"],["^HSI","Hang Seng"]],
   cmdty: [["GC=F","Gold"],["SI=F","Silber"],["CL=F","WTI Crude"],["EURUSD=X","EUR/USD"],["^VIX","VIX"]]
 };
-let fails = 0; // fehlgeschlagene Yahoo-Abrufe (nach Retries) → meta.partial
+let fails = 0; // fehlgeschlagene Abrufe (nach Yahoo + optional Twelve Data) → meta.partial
+let srcYahoo = 0, srcTwelve = 0;
+const TD_KEY = process.env.TWELVE_DATA_KEY || "";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-async function candles(sym) {
-  if (MOCK) { let p = 50 + rnd() * 400; const rows = []; for (let i = 0; i < 252; i++) { p *= 1 + (rnd() - 0.47) * 0.03; rows.push({ c: p, h: p * (1.005 + rnd() * 0.05), l: p * 0.99, v: 3e5 + rnd() * 5e6 }); } return { rows, name: sym }; }
+// Yahoo-Symbole → Twelve Data (nur gängige Indizes/ETFs; Futures oft nicht im Free-Tier)
+const TD_MAP = {
+  "^GSPC": "SPX", "^IXIC": "IXIC", "^DJI": "DJI", "^RUT": "RUT",
+  "^GDAXI": "DAX", "^FCHI": "CAC", "^FTSE": "UKX", "^N225": "NI225", "^HSI": "HSI",
+  "^VIX": "VIX", "EURUSD=X": "EUR/USD", "GC=F": "XAU/USD", "SI=F": "XAG/USD", "CL=F": "WTI/USD",
+  "QQQ": "QQQ", "ES=F": "ES", "NQ=F": "NQ"
+};
+function tdSymbol(sym) {
+  if (TD_MAP[sym]) return TD_MAP[sym];
+  // reine Ticker ohne Yahoo-Sonderzeichen
+  if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(sym)) return sym;
+  return null;
+}
+
+async function candlesYahoo(sym) {
   const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1y`;
   for (let t = 0; t < 3; t++) {
     try {
       const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" } }); if (!r.ok) throw 0;
       const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
       const rows = res.timestamp.map((_, i) => ({ c: q.close[i], h: q.high[i], l: q.low[i], v: q.volume[i] })).filter((x) => x.c != null && x.h != null && x.l != null);
+      if (rows.length < 30) throw 0;
       return { rows, name: res.meta.shortName || sym };
     } catch { await sleep(800 * (t + 1)); }
   }
+  return null;
+}
+
+async function candlesTwelve(sym) {
+  if (!TD_KEY) return null;
+  const s = tdSymbol(sym);
+  if (!s) return null;
+  // Free: 8 credits/min – ein time_series-Call ≈ 1 Credit
+  const u = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=1day&outputsize=252&apikey=${encodeURIComponent(TD_KEY)}`;
+  for (let t = 0; t < 2; t++) {
+    try {
+      const r = await fetch(u);
+      const j = await r.json();
+      if (j.status === "error" || !Array.isArray(j.values) || !j.values.length) throw 0;
+      // Twelve liefert neu→alt; wir brauchen alt→neu
+      const rows = [...j.values].reverse().map((v) => ({
+        c: +v.close, h: +v.high, l: +v.low, v: +(v.volume || 0)
+      })).filter((x) => Number.isFinite(x.c) && Number.isFinite(x.h) && Number.isFinite(x.l));
+      if (rows.length < 30) throw 0;
+      await sleep(8000); // Free-Tier schonen
+      return { rows, name: (j.meta && j.meta.symbol) || sym };
+    } catch { await sleep(2000 * (t + 1)); }
+  }
+  return null;
+}
+
+async function candles(sym) {
+  if (MOCK) { let p = 50 + rnd() * 400; const rows = []; for (let i = 0; i < 252; i++) { p *= 1 + (rnd() - 0.47) * 0.03; rows.push({ c: p, h: p * (1.005 + rnd() * 0.05), l: p * 0.99, v: 3e5 + rnd() * 5e6 }); } return { rows, name: sym }; }
+  const y = await candlesYahoo(sym);
+  if (y) { srcYahoo++; return y; }
+  const td = await candlesTwelve(sym);
+  if (td) { srcTwelve++; return td; }
   fails++;
   return null;
 }
@@ -79,7 +127,7 @@ function finish(out) {
   const strip = (o) => JSON.stringify(o, (k, v) => (["generated", "asOf", "premktAt"].includes(k) ? undefined : v));
   if (prev.meta && !MOCK && strip(prev) === strip(out)) { console.log("Keine inhaltliche Änderung – nichts geschrieben."); return; }
   fs.writeFileSync(OUT + ".tmp", JSON.stringify(out)); fs.renameSync(OUT + ".tmp", OUT);
-  console.log(`OK ${OUT}: ${U.length} Titel, Regime ${score} ${state}` + (fails ? ` | partial: ${fails} Abrufe fehlgeschlagen` : ""));
+  console.log(`OK ${OUT}: ${U.length} Titel, Regime ${score} ${state}` + (fails ? ` | partial: ${fails} Abrufe fehlgeschlagen` : "") + ` | yahoo=${srcYahoo} twelve=${srcTwelve}`);
 }
 const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, "utf8")) : {};
 const tickers = [...new Set([...Object.values(THEMES).flat(), ...MEGA])];
@@ -156,7 +204,7 @@ const pf = prev.screener ? screener.filter((s) => !prev.screener.some((p) => p.t
 if (pf.length) changes.push({ tag: "SCREENER", text: `Neu im Screener: ${pf.slice(0, 6).join(", ")}` });
 
 const out = ({
-  meta: { generated: new Date().toISOString(), demo: MOCK, source: MOCK ? "MOCK" : "Yahoo Finance (inoffiziell)", universe: U.length, partial: fails > 0, failed: fails },
+  meta: { generated: new Date().toISOString(), demo: MOCK, source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
   regime: { score, state, delta: score - dayRef.score, dayRef, components: comps, tacticalMap: [{ min: 80, level: "strong-offensive" }, { min: 65, level: "offensive" }, { min: 45, level: "selective" }, { min: 30, level: "defensive" }, { min: 0, level: "risk-off" }] },
   health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)) },
