@@ -136,6 +136,14 @@
   function getFinnhubKey() {
     try { return localStorage.getItem("pulse_finnhub") || ""; } catch { return ""; }
   }
+  function getGeminiKey() {
+    try { return (localStorage.getItem("pulse_gemini") || "").trim(); } catch { return ""; }
+  }
+  function apiStatusText() {
+    const finnhub = getFinnhubKey() ? "Finnhub-Key aktiv" : "Kein Finnhub-Key";
+    const gemini = getGeminiKey() ? "Gemini-Key aktiv, der Chat fragt das Internet" : "Kein Gemini-Key, der Chat bleibt beim Datenstand";
+    return finnhub + " · " + gemini + " (nur lokal)";
+  }
 
   async function fetchFinnhubQuote(symbol) {
     const key = getFinnhubKey();
@@ -1186,16 +1194,30 @@
     // API key
     const keyInput = $("#finnhubKey");
     if (keyInput) keyInput.value = getFinnhubKey();
+    const geminiInput = $("#geminiKey");
+    if (geminiInput) geminiInput.value = getGeminiKey();
+    const showKeys = () => { if ($("#apiStatus")) $("#apiStatus").textContent = apiStatusText(); };
     $("#saveKeyBtn")?.addEventListener("click", () => {
       const k = ($("#finnhubKey")?.value || "").trim();
       try { if (k) localStorage.setItem("pulse_finnhub", k); else localStorage.removeItem("pulse_finnhub"); } catch (_) {}
-      $("#apiStatus").textContent = k ? "Finnhub-Key gespeichert (nur lokal)" : "Kein Finnhub-Key – Yahoo + CoinGecko aktiv";
+      showKeys();
       loadMarketData();
     });
     $("#clearKeyBtn")?.addEventListener("click", () => {
       try { localStorage.removeItem("pulse_finnhub"); } catch (_) {}
       if ($("#finnhubKey")) $("#finnhubKey").value = "";
-      $("#apiStatus").textContent = "Key gelöscht – Yahoo + CoinGecko aktiv";
+      showKeys();
+    });
+    $("#saveGeminiBtn")?.addEventListener("click", () => {
+      const k = ($("#geminiKey")?.value || "").trim();
+      if (k && !/^[A-Za-z0-9_-]{20,200}$/.test(k)) { toast("Der Gemini-Key sieht ungültig aus."); return; }
+      try { if (k) localStorage.setItem("pulse_gemini", k); else localStorage.removeItem("pulse_gemini"); } catch (_) {}
+      showKeys();
+    });
+    $("#clearGeminiBtn")?.addEventListener("click", () => {
+      try { localStorage.removeItem("pulse_gemini"); } catch (_) {}
+      if ($("#geminiKey")) $("#geminiKey").value = "";
+      showKeys();
     });
     $("#refreshAllBtn")?.addEventListener("click", () => refreshSnapshot($("#refreshFeedback")));
 
@@ -1358,6 +1380,7 @@
     if (v.length > 2e5) return false;
     try {
       if (k === "pulse_finnhub") return /^[A-Za-z0-9]{10,64}$/.test(v);
+      if (k === "pulse_gemini") return /^[A-Za-z0-9_-]{20,200}$/.test(v);
       const j = JSON.parse(v);
       if (k === "pulse_journal") return Array.isArray(j) && j.every((t) => t && typeof t === "object");
       if (k === "pulse_watch") return Array.isArray(j) && j.every((x) => /^[A-Z0-9.=^-]{1,12}$/.test(x));
@@ -1367,7 +1390,7 @@
   }
   function initSettings() {
     $("#expBtn").addEventListener("click", () => {
-      const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("pulse_") && (k !== "pulse_finnhub" || $("#expKey").checked)) o[k] = localStorage.getItem(k); }
+      const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); const secret = k === "pulse_finnhub" || k === "pulse_gemini"; if (k.startsWith("pulse_") && (!secret || $("#expKey").checked)) o[k] = localStorage.getItem(k); }
       download(JSON.stringify({ pulse: 1, data: o }, null, 2), "pulse-settings.json", "application/json");
     });
     $("#impBtn").addEventListener("click", () => $("#impFile").click());
@@ -1643,7 +1666,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       try {
         const src = document.querySelector("script[src$='app.js']")?.src;
         const mod = await import(new URL("chat.js", src || location.href).href);
-        mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }));
+        mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";
         panel.hidden = false;
         open.setAttribute("aria-expanded", "true");
@@ -1676,7 +1699,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     calcExpectancy();
     initJournal(); initSettings(); initMartin();
     renderWatchlist();
-    if (getFinnhubKey()) $("#apiStatus").textContent = "Finnhub-Key aktiv (lokal gespeichert)";
+    if ($("#apiStatus")) $("#apiStatus").textContent = apiStatusText();
     loadMarketData();
     [["mlTvChart", "NASDAQ:QQQ"], ["qqTvChart", "NASDAQ:QQQ"], ["gcrTvChart", "BINANCE:BTCUSDT"]].forEach(([id, sy]) => {
       const h = document.getElementById(id); if (!h) return;

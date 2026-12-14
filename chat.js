@@ -100,23 +100,28 @@ function regimeLine(pack) {
   return "Das Regime steht auf " + num(regime.score, 0) + " (" + (regime.state || "—") + ")" + (parts ? ": " + parts : "") + ". Es steuert die Positionsgröße, nicht den einzelnen Einstieg.";
 }
 
-function sourceLine(pack) {
-  return "Quelle: Datenstand dieser Seite, " + stamp(generatedOf(pack)) + ". Keine Anlageberatung.";
+function dataSource(pack, tags) {
+  const ordered = [...new Set(tags)].sort((a, b) => a.localeCompare(b, "de"));
+  const where = ordered.length ? " " + ordered.join(" · ") : "";
+  return { type: "source", text: "Quelle: Datenstand" + where + ", " + stamp(generatedOf(pack)) + ". Keine Anlageberatung." };
 }
 
 function tickerParts(records, pack) {
   const parts = [];
+  const tags = ["02 Regime"];
   for (const rec of records) {
     const who = rec.name ? rec.ticker + " (" + rec.name + ")" : rec.ticker;
     parts.push(text(who + "."));
     if (rec.atrExt == null || rec.dist == null) {
       parts.push(text(rec.ticker + " hat im Screener keine ATR-Extension und keinen EMA-Abstand. Eine Einstiegszone nach den Regeln dieser Seite nenne ich deshalb nicht."));
     } else {
+      tags.push("06 Screener");
       const theme = rec.theme ? ", Thema " + rec.theme : "";
       parts.push(text("Screener: Schluss " + num(rec.close, 2) + ", RS " + num(rec.rs, 0) + ", ATR-Extension " + num(rec.atrExt, 1) + ", Abstand zur EMA20 " + num(rec.dist, 1) + " %" + theme + "."));
       parts.push(text(zoneSentence(rec)));
     }
     if (rec.quality || rec.structure.length) {
+      tags.push("05 Opportunities");
       const bits = [];
       if (rec.quality) bits.push("Qualität " + rec.quality);
       if (rec.structure.length) bits.push("Struktur " + rec.structure.join(", "));
@@ -124,7 +129,7 @@ function tickerParts(records, pack) {
     }
   }
   parts.push(text(regimeLine(pack)));
-  parts.push(text(sourceLine(pack)));
+  parts.push(dataSource(pack, tags));
   return parts;
 }
 
@@ -132,7 +137,7 @@ function ruleParts(pack) {
   return [
     text("Eine Kaufzone ist hier keine Empfehlung. Einstiegsnah heißt auf dieser Seite: ATR-Extension höchstens 5 und Abstand zur EMA20 innerhalb von 3 %. Über 8 bei der ATR-Extension gilt als gedehnt."),
     text(regimeLine(pack)),
-    text(sourceLine(pack)),
+    dataSource(pack, ["06 Screener"]),
   ];
 }
 
@@ -141,7 +146,7 @@ function nearParts(index) {
   const line = rows.length
     ? "Einstiegsnah nach den Regeln dieser Seite: " + rows.map((rec) => rec.ticker).join(", ") + "."
     : "Im aktuellen Screener ist kein Titel zugleich einstiegsnah (ATR-Extension höchstens 5 und Abstand zur EMA20 innerhalb von 3 %).";
-  return [text(line), text(regimeLine(index.pack)), text(sourceLine(index.pack))];
+  return [text(line), text(regimeLine(index.pack)), dataSource(index.pack, ["02 Regime", "06 Screener"])];
 }
 
 function themeParts(index, question) {
@@ -149,12 +154,12 @@ function themeParts(index, question) {
   const low = question.toLowerCase();
   const matched = narratives.filter((item) => item.name && low.includes(String(item.name).toLowerCase()));
   const list = matched.length ? matched : narratives;
-  if (!list.length) return [text("Im Datenstand stehen keine Narrative."), text(sourceLine(index.pack))];
+  if (!list.length) return [text("Im Datenstand stehen keine Narrative."), dataSource(index.pack, ["04 Narratives"])];
   const lines = list.slice(0, 8).map((item) => {
     const leaders = (item.leaders || []).slice(0, 3).join(", ");
     return item.name + ": " + (STATUS[item.status] || item.status || "—") + ", Stärke " + num(item.strength, 0) + ", " + num(item.members, 0) + " Namen" + (leaders ? ", vorne " + leaders : "") + ".";
   });
-  return [text(lines.join(" ")), text(sourceLine(index.pack))];
+  return [text(lines.join(" ")), dataSource(index.pack, ["04 Narratives"])];
 }
 
 function healthParts(pack) {
@@ -162,7 +167,7 @@ function healthParts(pack) {
   const mods = (health.modifiers || []).join(", ");
   return [
     text("Index Health steht auf " + num(health.score, 0) + " (" + (health.state || "—") + ")" + (mods ? ", Hinweis " + mods : "") + "."),
-    text(sourceLine(pack)),
+    dataSource(pack, ["03 Index Health"]),
   ];
 }
 
@@ -185,11 +190,11 @@ function localParts(index, question) {
   const list = has(words, "welche", "liste", "zeig", "screener");
   if (entry && has(words, "was ist", "was bedeutet", "regel")) return ruleParts(index.pack);
   if (has(words, "index health", "indexhealth", "marktgesundheit")) return healthParts(index.pack);
-  if (has(words, "regime", "marktlage", "risk on", "risk off")) return [text(regimeLine(index.pack)), text(sourceLine(index.pack))];
+  if (has(words, "regime", "marktlage", "risk on", "risk off")) return [text(regimeLine(index.pack)), dataSource(index.pack, ["02 Regime"])];
   if (has(words, "narrativ", "narrative", "themen", "thema") || (index.pack.narratives || []).some((item) => item.name && low.includes(String(item.name).toLowerCase()))) return themeParts(index, question);
   if (entry && list) return nearParts(index);
   if (entry) {
-    return [text("Dazu habe ich im Datenstand keinen passenden Titel. Eine Einstiegszone gibt es hier nur für Namen aus dem Screener, und nur nach den Regeln dieser Seite."), text(sourceLine(index.pack))];
+    return [text("Dazu habe ich im Datenstand keinen passenden Titel. Eine Einstiegszone gibt es hier nur für Namen aus dem Screener, und nur nach den Regeln dieser Seite."), dataSource(index.pack, ["06 Screener"])];
   }
   return null;
 }
@@ -208,59 +213,64 @@ function clip(value) {
   return (dot > 400 ? cut.slice(0, dot + 1) : cut) + " …";
 }
 
-function wikiHref(url, lang, title) {
+export const MODEL = "gemini-3.5-flash-lite";
+const MODEL_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
+const MODEL_RULES = "Du ergänzt auf Deutsch in höchstens 90 Wörtern, was eine Websuche zur Frage hergibt. Die Datenstand-Fakten sind schon gezeigt und gelten. Widersprich ihnen nicht und erfinde keine Kaufzone. Keine Anlageberatung und keine HTML-Tags. Wenn die Suche nichts Belastbares findet, sag das in einem Satz.";
+
+function webSource() {
+  return { type: "source", text: "Quelle: Internet · Gemini 3.5 Flash-Lite. Keine Anlageberatung." };
+}
+
+function httpsLink(uri, title) {
   try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "https:" && (parsed.hostname === "de.wikipedia.org" || parsed.hostname === "en.wikipedia.org") && parsed.pathname.startsWith("/wiki/")) return parsed.href;
-  } catch { /* Der Summary-Link ist dann unbrauchbar. */ }
-  const host = lang === "en" ? "en.wikipedia.org" : "de.wikipedia.org";
-  return "https://" + host + "/wiki/" + encodeURIComponent(String(title).replace(/ /g, "_"));
+    const parsed = new URL(uri);
+    if (parsed.protocol !== "https:" || /[<>]/.test(parsed.href)) return null;
+    const label = String(title || parsed.hostname).replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!label || /[<>]/.test(label)) return null;
+    return { type: "link", href: parsed.href, label };
+  } catch { return null; }
 }
 
-async function getJson(url, signal) {
-  const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  return response.json();
-}
-
-async function searchWiki(lang, question, signal, budget) {
-  const endpoint = "https://" + lang + ".wikipedia.org/w/api.php?action=opensearch&format=json&limit=3&namespace=0&origin=*&search=" + encodeURIComponent(question.slice(0, 120));
-  let payload;
-  try {
-    payload = await getJson(endpoint, signal);
-  } catch (error) {
-    if (error?.name === "AbortError") throw error;
-    return null;
+export async function internetAnswer({ question, dataText, key, signal, cache }) {
+  const cleanKey = String(key || "").trim();
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(cleanKey)) {
+    return [text("Ohne Gemini-Key kann ich das Internet nicht fragen. Den Key speicherst du unter API-Einstellungen, nur in diesem Browser."), { type: "source", text: "Quelle: Internet" }];
   }
-  const titles = Array.isArray(payload) && Array.isArray(payload[1]) ? payload[1].filter((title) => typeof title === "string" && title && !/[<>]/.test(title)).slice(0, 2) : [];
-  for (const title of titles) {
-    if (budget.left <= 0) return null;
-    budget.left -= 1;
-    try {
-      const summary = await getJson("https://" + lang + ".wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title), signal);
-      if (!summary || summary.type === "disambiguation" || typeof summary.extract !== "string" || !summary.extract.trim()) continue;
-      const page = summary.content_urls && summary.content_urls.desktop && summary.content_urls.desktop.page;
-      return [
-        text(clip(summary.extract)),
-        text("Quelle: Wikipedia, Artikel „" + (summary.title || title) + "“. Das ist Allgemeinwissen und nicht der Datenstand dieser Seite. Keine Anlageberatung."),
-        { type: "link", href: wikiHref(page, lang, summary.title || title), label: "Artikel öffnen" },
-      ];
-    } catch (error) {
-      if (error?.name === "AbortError") throw error;
-    }
-  }
-  return null;
-}
-
-export async function wikiAnswer(question, signal, cache) {
-  const key = String(question || "").trim().toLowerCase();
-  if (cache.has(key)) return cache.get(key);
-  const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(6000) : null;
+  const cacheKey = question.trim().toLowerCase() + "\n" + dataText;
+  if (cache.has(cacheKey)) return cache.get(cacheKey);
+  const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(12000) : null;
   const limited = timeout && signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : (signal || timeout);
-  const budget = { left: 2 };
-  const found = await searchWiki("de", key, limited, budget) || await searchWiki("en", key, limited, budget);
-  if (found) cache.set(key, found);
-  return found;
+  const response = await fetch(MODEL_URL, {
+    method: "POST",
+    signal: limited,
+    headers: { "Content-Type": "application/json", "x-goog-api-key": cleanKey },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: MODEL_RULES }] },
+      contents: [{ role: "user", parts: [{ text: "Frage: " + question.trim().slice(0, 240) + "\n\nDatenstand, schon angezeigt:\n" + dataText.slice(0, 1800) }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { maxOutputTokens: 700, temperature: 0.2 },
+    }),
+  });
+  if (!response.ok) {
+    const error = new Error("HTTP " + response.status);
+    error.code = response.status === 429 ? "limit" : (response.status === 400 || response.status === 401 || response.status === 403 ? "key" : "http");
+    throw error;
+  }
+  const payload = await response.json();
+  const candidate = payload && Array.isArray(payload.candidates) ? payload.candidates[0] : null;
+  const chunks = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+  const answer = chunks.filter((part) => part && part.thought !== true && typeof part.text === "string").map((part) => part.text).join(" ").trim();
+  const links = [];
+  const grounding = candidate && candidate.groundingMetadata && Array.isArray(candidate.groundingMetadata.groundingChunks) ? candidate.groundingMetadata.groundingChunks : [];
+  for (const chunk of grounding) {
+    if (links.length >= 3) break;
+    const web = chunk && chunk.web;
+    const link = web && httpsLink(web.uri, web.title);
+    if (link && !links.some((item) => item.href === link.href)) links.push(link);
+  }
+  const parts = [text(answer ? clip(answer) : "Die Websuche hat dazu keine kurze Ergänzung geliefert."), webSource(), ...links];
+  cache.set(cacheKey, parts);
+  return parts;
 }
 
 function render(article, parts) {
@@ -275,14 +285,16 @@ function render(article, parts) {
       article.appendChild(link);
     } else {
       const paragraph = document.createElement("p");
+      if (part.type === "source") paragraph.className = "chat-src";
       paragraph.textContent = part.text;
       article.appendChild(paragraph);
     }
   }
 }
 
-export function mountChat(panel, packOrGet) {
+export function mountChat(panel, packOrGet, getKey) {
   const packOf = typeof packOrGet === "function" ? packOrGet : () => packOrGet;
+  const keyOf = typeof getKey === "function" ? getKey : () => "";
   const cache = new Map();
   const log = panel.querySelector("#chatLog");
   const form = panel.querySelector("#chatForm");
@@ -298,7 +310,7 @@ export function mountChat(panel, packOrGet) {
     log.scrollTop = log.scrollHeight;
     return article;
   };
-  push("bot", [text("Ich antworte aus dem Datenstand dieser Seite. Liegt die Antwort dort nicht, schaue ich in der Wikipedia nach und nenne die Quelle. Keine Anlageberatung.")]);
+  push("bot", [text("Jede Antwort hat zwei Teile: den Datenstand dieser Seite und eine Ergänzung aus dem Internet. Die Quelle steht jeweils darunter. Keine Anlageberatung.")]);
   const close = () => {
     panel.hidden = true;
     if (open) {
@@ -317,22 +329,31 @@ export function mountChat(panel, packOrGet) {
     ctrl?.abort();
     ctrl = new AbortController();
     push("user", [text(question)]);
-    const local = localParts(build(packOf() || {}), question);
-    if (local) {
-      push("bot", local);
-      return;
-    }
-    const pending = push("bot", [text("Ich suche in Wikipedia …")]);
+    const pack = packOf() || {};
+    const local = localParts(build(pack), question) || [text("Dazu steht im Datenstand nichts Konkretes."), dataSource(pack, [])];
+    push("bot", local);
+    const pending = push("bot", [text("Ich frage das Internet …")]);
     try {
-      const found = await wikiAnswer(question, ctrl.signal, cache);
+      const found = await internetAnswer({
+        question,
+        dataText: local.filter((part) => part.type === "text").map((part) => part.text).join("\n"),
+        key: keyOf(),
+        signal: ctrl.signal,
+        cache,
+      });
       if (mine !== gen) return;
-      render(pending, found || [text("Dazu habe ich im Datenstand nichts, und Wikipedia hat keinen passenden Artikel. Keine Anlageberatung.")]);
+      render(pending, found);
     } catch (error) {
       if (mine !== gen || error?.name === "AbortError") {
         pending.remove();
         return;
       }
-      render(pending, [text("Dazu habe ich im Datenstand nichts, und Wikipedia ist gerade nicht erreichbar. Keine Anlageberatung.")]);
+      const note = error?.code === "key"
+        ? "Der Gemini-Key wurde abgelehnt. Prüfe ihn in den API-Einstellungen."
+        : error?.code === "limit"
+          ? "Das Modell-Limit ist gerade erreicht. Der Datenstand oben bleibt gültig."
+          : "Das Internet-Modell ist gerade nicht erreichbar. Der Datenstand oben bleibt gültig.";
+      render(pending, [text(note), { type: "source", text: "Quelle: Internet" }]);
     }
   });
 }

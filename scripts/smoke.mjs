@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process"; import fs from "node:fs"; import crypto from "node:crypto"; import os from "node:os"; import path from "node:path";
 import assert from "node:assert/strict";
 import { validate } from "./schema.mjs";
-import { localAnswer, wikiAnswer } from "../chat.js";
+import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, isExtendedWeek, nyYmd } from "./market-session.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-smoke-")), tmp = path.join(tempDir, "data.json");
@@ -108,42 +108,50 @@ if (/corsproxy|allorigins|tv\.js|s3\.tradingview/.test(app + "\n" + html)) fail(
 for (const f of ["manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js", "chat.js"]) if (!fs.existsSync(f)) fail("Datei fehlt: " + f);
 const chat = fs.readFileSync("chat.js", "utf8");
 if (/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(chat)) fail("chat.js darf kein HTML einsetzen");
-if (!csp.includes("https://de.wikipedia.org") || !csp.includes("https://en.wikipedia.org")) fail("CSP erlaubt Wikipedia nicht");
+if (!csp.includes("https://generativelanguage.googleapis.com")) fail("CSP erlaubt Gemini nicht");
+if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahtet");
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v12")) fail("Service-Worker-Version ist nicht pulse-v12");
+if (!sw.includes("pulse-v13")) fail("Service-Worker-Version ist nicht pulse-v13");
 {
   const live = JSON.parse(fs.readFileSync("data.json", "utf8"));
   const row = (live.screener || []).find((item) => item.ticker === "MRNA");
   if (!row) fail("MRNA fehlt im Screener");
   const mrna = localAnswer(live, "Hat MRNA eine Kaufzone?");
-  if (!mrna || !mrna.includes("MRNA") || !mrna.includes("Quelle: Datenstand") || !mrna.includes("Keine Anlageberatung") || /[<>]/.test(mrna)) fail("MRNA-Antwort fehlt oder enthält HTML");
+  if (!mrna || !mrna.includes("MRNA") || !mrna.includes("Quelle: Datenstand 02 Regime · 05 Opportunities · 06 Screener") || !mrna.includes("Keine Anlageberatung") || /[<>]/.test(mrna)) fail("MRNA-Antwort fehlt oder enthält HTML");
   if (row.atrExt <= 5 && Math.abs(row.distEma20) <= 3 && !mrna.includes("einstiegsnah")) fail("MRNA sollte nach den Seitenregeln einstiegsnah sein");
   const regime = localAnswer(live, "Wie ist das Regime?");
   if (!regime || !regime.includes(String(live.regime.state)) || !regime.includes(String(live.regime.score))) fail("Regime-Antwort fehlt");
   const rule = localAnswer(live, "Was ist eine Kaufzone?");
   if (!rule || !rule.includes("ATR-Extension")) fail("Kaufzonen-Regel fehlt");
   if (localAnswer(live, "Hat Bitcoin eine Kaufzone?")?.includes("keinen passenden Titel") !== true) fail("Unbekannter Titel darf keine Zone erfinden");
-  if (localAnswer(live, "Was ist eine Aktie?") !== null) fail("Allgemeine Frage muss an Wikipedia gehen");
+  if (localAnswer(live, "Was ist eine Aktie?") !== null) fail("Allgemeine Frage darf keinen Datenstand erfinden");
   const machines = localAnswer(live, "Hat Intuitive Machines eine Kaufzone?");
   if (!machines || !machines.includes("LUNR") || machines.includes("ISRG")) fail("Intuitive Machines darf nicht Intuitive Surgical treffen");
-  if (localAnswer(live, "Was ist Apple?") !== null) fail("Was ist Apple bleibt Wikipedia");
+  if (localAnswer(live, "Was ist Apple?") !== null) fail("Was ist Apple bleibt ohne Datenstand-Kaufzone");
   const calls = [];
   const previous = globalThis.fetch;
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init) => {
     const href = String(url);
     calls.push(href);
-    if (href.includes("/page/summary/Erste")) return new Response("no", { status: 404 });
-    if (href.includes("de.wikipedia.org/w/api.php")) return Response.json(["q", ["Erste", "Zweite"], [], []]);
-    if (href.includes("/page/summary/Zweite")) return Response.json({ type: "standard", title: "Zweite", extract: "Der zweite Artikel.", content_urls: { desktop: { page: "https://de.wikipedia.org/wiki/Zweite" } } });
-    return new Response("no", { status: 500 });
+    if (!href.includes(MODEL) || href.includes("key=")) fail("Modell-Aufruf ist falsch: " + href.split("?")[0]);
+    if (!init || !init.headers || init.headers["x-goog-api-key"] !== "AIzaTestKey0123456789abcd") fail("Key geht nicht nur im Header");
+    const body = JSON.parse(init.body);
+    if (!body.tools || !body.tools[0] || !body.tools[0].google_search) fail("Websuche fehlt");
+    return Response.json({ candidates: [{ content: { parts: [{ thought: true, text: "intern" }, { text: "Webhinweis <b>x</b>" }] }, groundingMetadata: { groundingChunks: [{ web: { uri: "https://example.com/markt", title: "Marktbericht" } }, { web: { uri: "http://example.com/klar", title: "unsicher" } }, { web: { uri: "javascript:alert(1)", title: "nein" } }] } }] });
   };
   try {
-    const wiki = await wikiAnswer("frage", new AbortController().signal, new Map());
-    if (!wiki || !wiki.some((part) => part.text === "Der zweite Artikel.")) fail("Wikipedia muss nach einem 404 den nächsten Treffer nehmen");
-    if (calls.some((href) => href.includes("en.wikipedia.org"))) fail("Englisch darf nicht starten, solange Deutsch einen Treffer hat");
-    if (calls.filter((href) => href.includes("/page/summary/")).length > 2) fail("Höchstens zwei Wikipedia-Zusammenfassungen");
+    const missing = await internetAnswer({ question: "Test", dataText: "Daten", key: "", signal: undefined, cache: new Map() });
+    if (calls.length || !missing.some((part) => part.text && part.text.includes("Gemini-Key"))) fail("Ohne Key darf kein Modell aufgerufen werden");
+    const cache = new Map();
+    const web = await internetAnswer({ question: "Hat MRNA eine Kaufzone?", dataText: "einstiegsnah", key: "AIzaTestKey0123456789abcd", signal: undefined, cache });
+    if (!web.some((part) => part.text === "Webhinweis <b>x</b>") || web.some((part) => part.text === "intern")) fail("Internet-Text ist falsch");
+    if (!web.some((part) => part.text && part.text.startsWith("Quelle: Internet"))) fail("Internet-Quelle fehlt");
+    const links = web.filter((part) => part.href);
+    if (links.length !== 1 || links[0].href !== "https://example.com/markt") fail("Nur https-Quellen dürfen verlinkt werden");
+    await internetAnswer({ question: "Hat MRNA eine Kaufzone?", dataText: "einstiegsnah", key: "AIzaTestKey0123456789abcd", signal: undefined, cache });
+    if (calls.length !== 1) fail("Dieselbe Internet-Antwort muss im Tab zwischengespeichert werden");
   } finally { globalThis.fetch = previous; }
 }
 // Fehlerpfad: zu kleines Universum → Exit ≠ 0, vorhandene data.json bleibt unverändert

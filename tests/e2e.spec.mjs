@@ -218,28 +218,19 @@ test("Zwei Stops: Stückrundung hält das Budget ein und fehlende Stops blockier
   await expect(page.locator("#calcWarn")).toContainText("Stop 1 fehlt");
 });
 
-test("Der Chat antwortet aus dem Datenstand und sonst aus Wikipedia", async ({ page }) => {
+test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
   let chatFiles = 0;
-  let summaries = 0;
-  page.on("request", (request) => { if (request.url().includes("chat.js")) chatFiles += 1; });
+  let modelCalls = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("chat.js")) chatFiles += 1;
+    if (/wikipedia\.org/.test(request.url())) throw new Error("Wikipedia wurde aufgerufen");
+  });
   page.on("pageerror", (error) => { throw error; });
-  await page.route(/https:\/\/de\.wikipedia\.org\/w\/api\.php.*/, (route) => {
-    const search = new URL(route.request().url()).searchParams.get("search") || "";
-    const titles = search.includes("quantumwidget") || search.includes("keinthema") ? [] : ["Aktie"];
-    return route.fulfill({ json: [search, titles, [], titles.map(() => "https://de.wikipedia.org/wiki/Aktie")] });
+  await page.route("https://generativelanguage.googleapis.com/**", (route) => {
+    modelCalls += 1;
+    if (route.request().headers()["x-goog-api-key"] !== "AIzaTestKey0123456789abcd") throw new Error("Key fehlt");
+    return route.fulfill({ json: { candidates: [{ content: { parts: [{ text: "Im Web gibt es dazu einen Hinweis. <img src=x onerror=alert(1)>" }] }, groundingMetadata: { groundingChunks: [{ web: { uri: "https://example.com/markt", title: "Marktbericht" } }] } }] } });
   });
-  await page.route(/https:\/\/en\.wikipedia\.org\/w\/api\.php.*/, (route) => {
-    const search = new URL(route.request().url()).searchParams.get("search") || "";
-    const titles = search.includes("keinthema") ? [] : ["Quantum widget"];
-    return route.fulfill({ json: [search, titles, [], titles.map(() => "https://en.wikipedia.org/wiki/Quantum_widget")] });
-  });
-  await page.route(/https:\/\/de\.wikipedia\.org\/api\/rest_v1\/page\/summary\/.*/, (route) => {
-    summaries += 1;
-    return route.fulfill({ json: { type: "standard", title: "Aktie", extract: "Eine Aktie ist ein Anteil. <img src=x onerror=alert(1)>", content_urls: { desktop: { page: "https://de.wikipedia.org/wiki/Aktie" } } } });
-  });
-  await page.route(/https:\/\/en\.wikipedia\.org\/api\/rest_v1\/page\/summary\/.*/, (route) => route.fulfill({
-    json: { type: "standard", title: "Quantum widget", extract: "A quantum widget is a test article.", content_urls: { desktop: { page: "https://en.wikipedia.org/wiki/Quantum_widget" } } },
-  }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const open = page.locator("#chatOpen");
@@ -248,29 +239,35 @@ test("Der Chat antwortet aus dem Datenstand und sonst aus Wikipedia", async ({ p
   await open.click();
   await expect.poll(() => chatFiles).toBe(1);
   await expect(page.locator("#chatLog .chat-msg.bot").first()).toContainText("Keine Anlageberatung");
-  const ask = async (question, expected) => {
+  const ask = async (question) => {
     const before = await page.locator("#chatLog .chat-msg.bot").count();
     await page.locator("#chatInput").fill(question);
     await page.locator("#chatForm button[type=submit]").click();
-    const answer = page.locator("#chatLog .chat-msg.bot").nth(before);
-    await expect(answer).toContainText(expected);
-    return answer;
+    await expect(page.locator("#chatLog .chat-msg.bot")).toHaveCount(before + 2);
+    return {
+      data: page.locator("#chatLog .chat-msg.bot").nth(before),
+      web: page.locator("#chatLog .chat-msg.bot").nth(before + 1),
+    };
   };
-  await ask("Hat MRNA eine Kaufzone?", "einstiegsnah");
-  expect(summaries).toBe(0);
-  const regime = await page.evaluate(async () => (await (await fetch("data.json")).json()).regime.state);
-  await ask("Wie ist das Regime?", regime);
-  const wiki = await ask("Was ist eine Aktie?", "Eine Aktie ist ein Anteil.");
-  await expect(wiki).toContainText("<img src=x onerror=alert(1)>");
+  const offline = await ask("Hat MRNA eine Kaufzone?");
+  await expect(offline.data).toContainText("einstiegsnah");
+  await expect(offline.data).toContainText("Quelle: Datenstand 02 Regime · 05 Opportunities · 06 Screener");
+  await expect(offline.web).toContainText("Gemini-Key");
+  expect(modelCalls).toBe(0);
+  await page.evaluate(() => localStorage.setItem("pulse_gemini", "AIzaTestKey0123456789abcd"));
+  const online = await ask("Hat MRNA eine Kaufzone?");
+  await expect(online.data).toContainText("06 Screener");
+  await expect(online.web).toContainText("Im Web gibt es dazu einen Hinweis.");
+  await expect(online.web).toContainText("<img src=x onerror=alert(1)>");
+  await expect(online.web).toContainText("Quelle: Internet");
+  await expect(online.web.locator("a")).toHaveAttribute("href", "https://example.com/markt");
   await expect(page.locator("#chatLog img")).toHaveCount(0);
-  await expect(wiki.locator("a")).toHaveAttribute("href", "https://de.wikipedia.org/wiki/Aktie");
-  expect(summaries).toBe(1);
-  await ask("Was ist eine Aktie?", "Eine Aktie ist ein Anteil.");
-  expect(summaries).toBe(1);
-  await ask("Was ist QuantumWidget?", "A quantum widget is a test article.");
-  await ask("Was ist KeinThema?", "keinen passenden Artikel");
-  await ask("Was ist Apple?", "Eine Aktie ist ein Anteil.");
-  expect(summaries).toBe(2);
+  expect(modelCalls).toBe(1);
+  await ask("Hat MRNA eine Kaufzone?");
+  expect(modelCalls).toBe(1);
+  const coin = await ask("Hat Bitcoin eine Kaufzone?");
+  await expect(coin.data).toContainText("keinen passenden Titel");
+  await expect(coin.data).toContainText("Quelle: Datenstand 06 Screener");
   const fit = await page.evaluate(() => {
     const panel = document.querySelector("#chatPanel").getBoundingClientRect();
     const button = document.querySelector("#chatOpen").getBoundingClientRect();
