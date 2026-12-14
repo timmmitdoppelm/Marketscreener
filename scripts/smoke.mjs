@@ -113,7 +113,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v14")) fail("Service-Worker-Version ist nicht pulse-v14");
+if (!sw.includes("pulse-v15")) fail("Service-Worker-Version ist nicht pulse-v15");
 const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {
@@ -164,9 +164,9 @@ if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemi
       return Response.json({ candidates: [{ content: { parts: [{ text: "Modellhinweis ohne aktuelle Websuche." }] } }] });
     };
     const limited = await internetAnswer({ question: "Kontingent", dataText: "Daten", key: dotted, signal: undefined, cache: new Map() });
-    if (quotaCalls.join() !== "search,plain") fail("Leeres Suchkontingent muss ohne Websuche erneut fragen");
+    if (quotaCalls.join() !== "search,plain") fail("Abgelehnte Websuche muss ohne Suche erneut fragen");
     if (!limited.some((part) => part.text === "Modellhinweis ohne aktuelle Websuche.")) fail("Antwort ohne Websuche fehlt");
-    if (!limited.some((part) => part.text && part.text.includes("ohne Websuche"))) fail("Quelle muss das leere Suchkontingent nennen");
+    if (!limited.some((part) => part.text && part.text.includes("kostenlosen Stufe"))) fail("Quelle muss die kostenlose Stufe nennen");
   } finally { globalThis.fetch = previous; }
 }
 // Fehlerpfad: zu kleines Universum → Exit ≠ 0, vorhandene data.json bleibt unverändert

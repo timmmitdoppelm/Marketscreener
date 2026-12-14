@@ -218,7 +218,7 @@ const MODEL_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + M
 const GEMINI_KEY = /^[A-Za-z0-9._-]{20,200}$/;
 const MODEL_RULES = "Du ergänzt auf Deutsch in höchstens 90 Wörtern, was eine Websuche zur Frage hergibt. Die Datenstand-Fakten sind schon gezeigt und gelten. Widersprich ihnen nicht und erfinde keine Kaufzone. Keine Anlageberatung und keine HTML-Tags. Wenn die Suche nichts Belastbares findet, sag das in einem Satz.";
 const MODEL_ONLY_RULES = "Du ergänzt auf Deutsch in höchstens 90 Wörtern aus deinem Modellwissen, ohne eine Websuche. Die Datenstand-Fakten sind schon gezeigt und gelten. Widersprich ihnen nicht und erfinde keine Kaufzone. Sag in einem Satz, dass keine aktuelle Websuche vorliegt. Keine Anlageberatung und keine HTML-Tags.";
-const QUOTA_SOURCE = "Quelle: Gemini 3.5 Flash-Lite, ohne Websuche, weil das Suchkontingent leer ist. Keine Anlageberatung.";
+const QUOTA_SOURCE = "Quelle: Gemini 3.5 Flash-Lite, ohne Websuche. In der kostenlosen Stufe ist die Google-Suche nicht enthalten. Keine Anlageberatung.";
 
 function webSource() {
   return { type: "source", text: "Quelle: Internet · Gemini 3.5 Flash-Lite. Keine Anlageberatung." };
