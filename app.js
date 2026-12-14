@@ -946,9 +946,14 @@
     let frame = 0;
     const bar = $("#jumpBar") || nav;
     const pin = () => {
-      const y = window.visualViewport ? window.visualViewport.offsetTop : 0;
-      const next = y ? "translateY(" + Math.round(y) + "px)" : "";
+      const vv = window.visualViewport;
+      if (!vv) return;
+      const x = Math.round(vv.offsetLeft);
+      const y = Math.round(vv.offsetTop);
+      const next = x || y ? "translate(" + x + "px, " + y + "px)" : "";
       if (bar.style.transform !== next) bar.style.transform = next;
+      const width = Math.round(vv.width) + "px";
+      if (bar.style.width !== width) bar.style.width = width;
     };
     const apply = () => {
       frame = 0;

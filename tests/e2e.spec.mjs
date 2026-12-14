@@ -24,10 +24,11 @@ test("Die Sektionsleiste folgt dem Bereich im Blick", async ({ page }) => {
     await go(id);
     await expect.poll(current).toBe("#" + id);
     await expect(page.locator("#jumpLive")).toContainText(num);
-    await expect.poll(() => page.locator(`#jumpNav a[href="#${id}"] b`).evaluate((el) => {
+    await expect.poll(() => page.locator(`#jumpNav a[href="#${id}"]`).evaluate((el) => {
       const bar = document.querySelector("#jumpBar").getBoundingClientRect();
       const box = el.getBoundingClientRect();
-      return bar.top <= 1 && box.top >= bar.top - 1 && box.bottom <= bar.bottom + 1 && box.left >= -1 && box.right <= 391 && document.documentElement.scrollWidth <= 390;
+      const name = el.querySelector("span").getBoundingClientRect();
+      return bar.top <= 1 && box.top >= bar.top - 1 && box.bottom <= bar.bottom + 1 && box.left >= -1 && box.right <= 391 && name.width > 8 && document.documentElement.scrollWidth <= 390;
     })).toBe(true);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -54,19 +55,20 @@ test.describe("Android", () => {
         const bar = document.querySelector("#jumpBar").getBoundingClientRect();
         const vv = window.visualViewport;
         const active = document.querySelector("#jumpNav a.active");
-        const box = active.querySelector("b").getBoundingClientRect();
+        const link = active.getBoundingClientRect();
+        const name = active.querySelector("span").getBoundingClientRect();
         return {
           topGap: Math.abs(bar.top - vv.offsetTop),
           inVisual: bar.bottom <= vv.offsetTop + vv.height + 2,
-          numVisible: box.left >= -1 && box.right <= vv.width + 1 && box.top >= bar.top - 1 && box.bottom <= bar.bottom + 2,
+          nameVisible: name.width > 8 && link.left >= -1 && link.right <= vv.width + 1 && name.top >= bar.top - 1 && name.bottom <= bar.bottom + 2,
           active: active.getAttribute("href"),
-          labelsHidden: getComputedStyle(active.querySelector("span")).position === "absolute",
+          label: active.innerText.replace(/\s+/g, " ").trim(),
         };
       });
       expect(info.topGap).toBeLessThan(3);
       expect(info.inVisual).toBe(true);
-      expect(info.numVisible).toBe(true);
-      expect(info.labelsHidden).toBe(true);
+      expect(info.nameVisible).toBe(true);
+      expect(info.label).toMatch(/^\d{2} \S/);
       if (info.active !== "#overview") sawLater = true;
     }
     expect(sawLater).toBe(true);
@@ -75,7 +77,7 @@ test.describe("Android", () => {
 
 test.describe("Android quer", () => {
   test.use({ ...pixel7, viewport: { width: 915, height: 412 } });
-  test("Alle Zahlen bleiben in einer Reihe", async ({ page }) => {
+  test("Der aktive Bereich zeigt Zahl und Namen", async ({ page }) => {
     await page.goto("/");
     await page.evaluate(() => {
       document.documentElement.style.scrollBehavior = "auto";
@@ -83,13 +85,13 @@ test.describe("Android quer", () => {
       const nav = document.querySelector("#jumpBar").getBoundingClientRect().height;
       window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - nav - 8);
     });
-    await expect.poll(() => page.locator("#jumpNav a[aria-current='true']").getAttribute("href")).toBe("#screener");
+    await expect.poll(() => page.locator("#jumpNav a[aria-current='true']").innerText()).toContain("Screener");
     const fit = await page.evaluate(() => {
+      const link = document.querySelector("#jumpNav a.active");
+      const box = link.getBoundingClientRect();
       const w = window.visualViewport.width;
-      return [...document.querySelectorAll("#jumpNav b")].every((el) => {
-        const box = el.getBoundingClientRect();
-        return box.left >= -1 && box.right <= w + 1 && getComputedStyle(el.parentElement.querySelector("span")).position === "absolute";
-      });
+      const name = link.querySelector("span").getBoundingClientRect();
+      return box.left >= -1 && box.right <= w + 1 && name.width > 8;
     });
     expect(fit).toBe(true);
   });
