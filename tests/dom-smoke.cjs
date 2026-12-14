@@ -8,8 +8,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms)); let n = 0; const ok 
 async function boot(data) {
   const errs = []; const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "http://localhost/", beforeParse(w) {
     w.fetch = async (u) => { if (String(u).includes("data.json")) return data == null ? { ok: false } : { ok: true, json: async () => data }; throw new Error("net"); };
+    try { w.sessionStorage.setItem("pulse_gate_ok", "1"); } catch (_) {}
     w.IntersectionObserver = class { observe() {} disconnect() {} }; w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true });
-    w.Element.prototype.scrollIntoView = () => {}; w.URL.createObjectURL = () => "b"; w.AbortSignal.timeout = () => undefined; w.confirm = () => true; w.location.reload = () => {};
+    w.Element.prototype.scrollIntoView = () => {}; w.URL.createObjectURL = () => "b"; w.AbortSignal.timeout = () => undefined; w.confirm = () => true;
+    try { Object.defineProperty(w.Location.prototype, "reload", { configurable: true, value() {} }); } catch (_) {}
     w.addEventListener("error", (e) => errs.push(e.message)); } });
   await wait(600); const w = dom.window, d = w.document; return { w, d, errs, $: (s) => d.querySelector(s), t: (id) => d.getElementById(id).textContent,
     set: (id, v) => { const e = d.getElementById(id); e.value = v; e.dispatchEvent(new w.Event("input", { bubbles: true })); }, click: (s) => (typeof s === "string" ? d.querySelector(s) : s).dispatchEvent(new w.Event("click", { bubbles: true })) };
@@ -30,6 +32,9 @@ async function boot(data) {
   p.set("calcAccount", 1000); ok(/Hebel/.test(p.t("calcWarn")), "Position > Konto");
   p.set("calcAccount", 4000); ok(/25 %/.test(p.t("calcWarn")), "Gewicht > 25 %");
   ok(p.errs.length === 0, "keine JS-Fehler Rechner: " + p.errs);
+  p.set("momPerf", -100); p.set("momRs", 90); p.click("#momApplyBtn");
+  const momTxt = [...p.d.querySelectorAll("#momTable tbody tr")].map((tr) => tr.textContent);
+  ok(momTxt.every((t) => t.includes("Keine Treffer") || /RS (9\d|100)/.test(t)), "Momentum: RS-Grenze gilt auch mit 1M-Performance → " + momTxt.slice(0, 2).join(" | "));
   // ---- Journal: erfassen, bearbeiten, CSV-Import
   const add = (tk, e, s, x) => { p.set("jnTicker", tk); p.set("jnEntry", e); p.set("jnStop", s); p.set("jnExit", x); p.click("#jnSave"); };
   add("NVDA", 100, 95, ""); ok(p.d.querySelectorAll("#jnTable tbody tr").length === 1, "Trade angelegt");
@@ -50,7 +55,7 @@ async function boot(data) {
   p = await boot(x); ok(p.d.querySelectorAll("img").length === 0 && !p.w.__pwn, "XSS: keine eingeschleusten Elemente");
   // ---- Banner & Leerzustände
   p = await boot(null); ok(/^DEMO – keine data\.json/.test(p.$("#statusBanner").textContent) && /Keine data\.json/.test(p.t("mlBoard")), "Banner/Board: data.json fehlt");
-  p = await boot(JSON.parse(fs.readFileSync(path.join(root, "data.json"), "utf8"))); ok(/Platzhalter/.test(p.$("#statusBanner").textContent) && /Platzhalter-data\.json/.test(p.t("mlBoard")), "Banner/Board: Platzhalter");
+  { const demo = live(); demo.meta.demo = true; p = await boot(demo); ok(/Platzhalter/.test(p.$("#statusBanner").textContent) && /Platzhalter-data\.json/.test(p.t("mlBoard")), "Banner/Board: Platzhalter"); }
   p = await boot(live()); ok(p.$("#statusBanner").classList.contains("ok") && /^LIVE ·/.test(p.$("#statusBanner").textContent), "Banner: LIVE frisch");
   let o = live(); o.meta.generated = new Date(Date.now() - 30 * 36e5).toISOString(); p = await boot(o); ok(/veraltet/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: > 26 h veraltet");
   o = live(); o.meta.partial = true; o.meta.failed = 3; p = await boot(o); ok(/Teilweise Daten \(3/.test(p.$("#statusBanner").textContent), "Banner: partial");

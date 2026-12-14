@@ -2,6 +2,7 @@
 // Test ohne Netz: MOCK=1 OUT=/tmp/data.json node scripts/build-data.mjs
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
+import { nyYmd } from "./market-session.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1";
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
 const CFG = fs.existsSync("config.json") ? JSON.parse(fs.readFileSync("config.json", "utf8")) : {};
@@ -182,7 +183,9 @@ const comps = [
   { name: "Narratives", value: Math.round(pct(narratives, (n) => n.status !== "Fading")) },
   ...(etfBreadthScore != null ? [{ name: "ETF-Breadth", value: etfBreadthScore }] : [])
 ];
-const score = Math.round(avg(comps.map((c) => c.value)));
+// ETF-Breadth steckt schon in Breadth (55/45). Nicht ein zweites Mal mitteln.
+const scored = comps.filter((c) => c.name !== "ETF-Breadth");
+const score = Math.round(avg(scored.map((c) => c.value)));
 const lv = [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]], state = lv.find(([m]) => score >= m)[1];
 const quality = (u) => u.rs >= T.leaderRs && u.close > u.sma50 ? "Leader" : u.rs < 40 ? "Laggard" : "Neutral";
 const opportunities = [...U].sort((a, b) => b.rs - a.rs).slice(0, 40).map((u) => ({ ticker: u.t, name: u.name, rs: u.rs, thrust: r2(u.r5), quality: quality(u), narrative: u.theme,
@@ -227,7 +230,7 @@ else if (fkey) {
     earnings = { asOf: new Date().toISOString(), map };
   } catch (e) { console.warn("Earnings-Kalender nicht geladen:", e.message); }
 }
-const today = new Date().toISOString().slice(0, 10);
+const today = nyYmd();
 const dayRef = prev.regime?.dayRef?.date === today ? prev.regime.dayRef : { date: today, score: prev.regime?.score ?? score };
 const topNar = [...narratives].sort((a, b) => b.strength - a.strength)[0];
 const histPoint = {

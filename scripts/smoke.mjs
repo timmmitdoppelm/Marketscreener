@@ -1,15 +1,33 @@
 // Node-Smoke ohne Abhängigkeiten: npm test  (MOCK-Build, Schema, CSP-/HTML-Checks)
 import { execFileSync } from "node:child_process"; import fs from "node:fs"; import crypto from "node:crypto"; import os from "node:os"; import path from "node:path";
 import { validate } from "./schema.mjs";
+import { HOL, isExtendedWeek, nyYmd } from "./market-session.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
 const tmp = path.join(os.tmpdir(), "pulse-smoke.json"); fs.rmSync(tmp, { force: true });
 execFileSync("node", ["scripts/build-data.mjs"], { env: { ...process.env, MOCK: "1", OUT: tmp }, stdio: "inherit" });
 const d = JSON.parse(fs.readFileSync(tmp, "utf8")), errs = validate(d); if (errs.length) fail("Schema: " + errs.join("; "));
 if (!Number.isFinite(d.regime.score)) fail("regime.score fehlt");
+{
+  const scored = (d.regime.components || []).filter((c) => c.name !== "ETF-Breadth");
+  const avg = Math.round(scored.reduce((s, c) => s + c.value, 0) / scored.length);
+  if (d.regime.score !== avg) fail(`Regime-Score ${d.regime.score} zählt ETF-Breadth doppelt (erwartet ${avg})`);
+}
+if (!/^\d{4}-\d{2}-\d{2}$/.test(nyYmd())) fail("NY-Datum ist kein YYYY-MM-DD");
+if (isExtendedWeek(new Date("2026-12-19T17:00:00Z"))) fail("Samstag darf nicht als Handel gelten");
+if (!isExtendedWeek(new Date("2026-12-18T20:00:00Z"))) fail("Freitag 15:00 ET sollte offen sein");
+if (isExtendedWeek(new Date("2026-12-19T01:30:00Z"))) fail("Freitag 20:30 ET muss zu sein");
+if (isExtendedWeek(new Date("2026-12-20T16:00:00Z"))) fail("Sonntagvormittag muss zu sein");
+if (!isExtendedWeek(new Date("2026-12-21T02:30:00Z"))) fail("Sonntag 21:30 ET Overnight muss offen sein");
+if (isExtendedWeek(new Date("2026-12-25T15:00:00-05:00"))) fail("Weihnachten muss zu sein");
+if (!isExtendedWeek(new Date("2026-12-17T20:30:00-05:00"))) fail("Pause Do 20:30 ET bleibt Handelswoche");
 for (const k of ["narratives", "opportunities", "screener"]) if (!Array.isArray(d[k])) fail(k + " kein Array");
 if (!d.martin || !d.martin.etfs.length || !d.martin.mega.length) fail("martin-Board leer");
 if (typeof d.meta.partial !== "boolean") fail("meta.partial fehlt");
 const html = fs.readFileSync("index.html", "utf8"), app = fs.readFileSync("app.js", "utf8");
+{
+  const holJs = [...app.match(/const HOL = \[([\s\S]*?)\];/)[1].matchAll(/"(\d{4}-\d{2}-\d{2})"/g)].map((m) => m[1]);
+  if (holJs.join() !== [...HOL].join()) fail("Feiertage in app.js und scripts/market-session.mjs weichen ab");
+}
 if (/<script(?![^>]*\ssrc=)[^>]*>/.test(html)) fail("Inline-<script> in index.html (CSP)");
 if (/\son[a-z]+\s*=\s*"/.test(html)) fail("Inline-Eventhandler in index.html (CSP)");
 if (/\beval\(|new Function\(|document\.write\(/.test(app)) fail("eval/new Function/document.write in app.js");

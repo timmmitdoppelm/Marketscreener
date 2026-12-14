@@ -113,9 +113,10 @@
     if (v == null || isNaN(v)) return "—";
     return (v > 0 ? "+" : "") + Number(v).toFixed(d).replace(".", ",") + "%";
   }
-  function pctClass(v) {
-    if (v > 0) return "pos";
-    if (v < 0) return "neg";
+  function pctClass(v, invert = false) {
+    const x = invert ? -v : v;
+    if (x > 0) return "pos";
+    if (x < 0) return "neg";
     return "muted";
   }
   function fmtPrice(v, dec) {
@@ -288,12 +289,12 @@
         bar.style.width = fng.value + "%";
         bar.style.background = fng.value < 25 ? "var(--red)" : fng.value < 45 ? "var(--yellow)" : fng.value < 55 ? "var(--text-muted)" : fng.value < 75 ? "var(--accent)" : "var(--red)";
       }
-      $("#fngHint").textContent = `alternative.me · ${esc(fng.label)}` + (fng.value < 25 || fng.value > 75 ? " · Extremzone (Kontraindikator-Denke, kein Signal)" : "");
+      $("#fngHint").textContent = `alternative.me · ${fng.label}` + (fng.value < 25 || fng.value > 75 ? " · Extremzone (Kontraindikator-Denke, kein Signal)" : "");
     }
     if (vix.ok) {
       $("#vixValue").textContent = fmtPrice(vix.price);
       $("#vixChange").textContent = fmtPct(vix.d1);
-      $("#vixChange").className = "tile-state " + pctClass(vix.d1);
+      $("#vixChange").className = "tile-state " + pctClass(vix.d1, true);
     }
     updateSessionClock();
   }
@@ -344,13 +345,16 @@
   function renderTable(id, rows) {
     const tbody = $(`#${id} tbody`);
     if (!tbody) return;
-    tbody.innerHTML = rows.map((r) => `
+    tbody.innerHTML = rows.map((r) => {
+      const inv = r.symbol === "^VIX";
+      return `
       <tr>
         <td>${esc(r.name)}</td>
         <td>${fmtPrice(r.price, /=X$/.test(r.symbol || "") ? 4 : undefined)}</td>
-        <td class="${pctClass(r.d1)}">${fmtPct(r.d1)}</td>
-        <td class="${pctClass(r.w1)}">${r.w1 != null ? fmtPct(r.w1) : "—"}</td>
-      </tr>`).join("");
+        <td class="${pctClass(r.d1, inv)}">${fmtPct(r.d1)}</td>
+        <td class="${pctClass(r.w1, inv)}">${r.w1 != null ? fmtPct(r.w1) : "—"}</td>
+      </tr>`;
+    }).join("");
   }
 
   function renderMarketTables() {
@@ -390,7 +394,17 @@
     const r = DATA.regime;
     $("#regimeScore").textContent = r.score;
     $("#regimeState").textContent = r.state;
-    $("#regimeDelta").textContent = r.delta >= 0 ? `▲ +${r.delta} vs. Vortag` : `▼ ${r.delta} vs. Vortag`;
+    const ref = r.dayRef;
+    if (ref && ref.date && ref.score != null) {
+      const [y, mo, da] = String(ref.date).split("-");
+      const shown = da && mo && y ? `${da}.${mo}.${y}` : ref.date;
+      const arrow = r.delta >= 0 ? `▲ +${r.delta}` : `▼ ${r.delta}`;
+      $("#regimeDelta").textContent = `${arrow} vs. Tagesreferenz ${ref.score} (${shown})`;
+    } else {
+      $("#regimeDelta").textContent = r.delta >= 0 ? `▲ +${r.delta} vs. Vortag` : `▼ ${r.delta} vs. Vortag`;
+    }
+    const mix = $("#regimeMixHint");
+    if (mix) mix.textContent = "Breadth mischt 55 % Einzeltitel und 45 % ETFs. ETF-Breadth steht in der Liste extra und zählt nicht noch einmal in den Score.";
     $("#regimeComponents").innerHTML = (r.components || []).map((c) => `
       <div class="comp-row">
         <span>${esc(c.name)}</span>
@@ -481,7 +495,14 @@
   function drawHist() {
     const c = $("#regimeHist"); if (!c) return; const hs = DATA.history || [], ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, w = c.getBoundingClientRect().width, ht = 70;
     c.width = w * dpr; c.height = ht * dpr; ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, ht);
-    $("#regimeHistHint").textContent = hs.length < 2 ? "Verlauf entsteht, sobald mehrere Tage in data.json gespeichert sind." : "Verlauf (grün = Regime, gelb = Index Health, letzte " + hs.length + " Tage)";
+    $("#regimeHistHint").textContent = hs.length < 2
+      ? (hs.length === 1 ? "Erst ein Handelstag in der Historie – die Linie wächst mit jedem Datenlauf." : "Verlauf entsteht, sobald mehrere Tage in data.json gespeichert sind.")
+      : "Verlauf (grün = Regime, gelb = Index Health, letzte " + hs.length + " Tage)";
+    if (hs.length === 1) {
+      ctx.fillStyle = "#6ee7b7"; ctx.beginPath();
+      ctx.arc(12, ht - 4 - (hs[0].regime || 0) / 100 * (ht - 8), 3.5, 0, Math.PI * 2); ctx.fill();
+      return;
+    }
     if (hs.length < 2) return;
     [["regime", "#6ee7b7"], ["health", "#e5c07b"]].forEach(([k, col]) => { ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); hs.forEach((x, i) => { const px = i / (hs.length - 1) * w, py = ht - 4 - x[k] / 100 * (ht - 8); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke(); });
   }
@@ -575,35 +596,44 @@
   };
 
   function universeRows() {
-    const out = [];
-    const seen = new Set();
-    const push = (r, src) => {
+    const by = new Map();
+    const absorb = (r, src) => {
       const t = (r.ticker || r.symbol || "").toUpperCase();
-      if (!t || seen.has(t)) return;
-      seen.add(t);
-      const rs = r.rs1m ?? r.rs ?? r.perf1m ?? null;
-      const atr = r.atrExt ?? null;
-      const dist = r.distEma20 ?? r.distEma21 ?? null;
-      const theme = r.narrative || r.theme || "";
-      out.push({
-        ticker: t,
-        close: r.close ?? r.price ?? null,
-        rs,
-        atrExt: atr,
-        dist,
-        theme,
-        source: src,
-        avgVol: r.avgVol ?? r.volume ?? null,
-        perf1m: r.perf1m ?? null
-      });
+      if (!t) return;
+      const row = by.get(t) || { ticker: t, close: null, rs: null, atrExt: null, dist: null, theme: "", source: "", perf1m: null };
+      if (r.close != null) row.close = r.close;
+      else if (r.price != null && row.close == null) row.close = r.price;
+      if (r.rs1m != null) row.rs = r.rs1m;
+      else if (r.rs != null && row.rs == null) row.rs = r.rs;
+      if (r.atrExt != null) row.atrExt = r.atrExt;
+      const dist = r.distEma20 ?? r.distEma21;
+      if (dist != null && row.dist == null) row.dist = dist;
+      if ((r.narrative || r.theme) && !row.theme) row.theme = r.narrative || r.theme;
+      if (r.perf1m != null) row.perf1m = r.perf1m;
+      row.source = row.source ? row.source + ", " + src : src;
+      by.set(t, row);
     };
-    (DATA.screener || []).forEach((r) => push(r, "Screener"));
-    (DATA.opportunities || []).forEach((r) => push(r, "Opp"));
+    (DATA.screener || []).forEach((r) => absorb(r, "Screener"));
+    (DATA.opportunities || []).forEach((r) => absorb(r, "Opp"));
     const M = DATA.martin || {};
     ["leader", "potent", "mega", "etfs", "premarket"].forEach((k) => {
-      (M[k] || []).forEach((r) => push(r, "Martin/" + k));
+      (M[k] || []).forEach((r) => absorb(r, "Martin/" + k));
     });
-    return out;
+    return [...by.values()];
+  }
+
+  /** RS-Rang ist Pflicht. 1M-Performance nur, wenn der Titel sie hat. */
+  function passScreen(r, perfMin, rsMin, atrMin) {
+    if (r.rs == null || r.rs < rsMin) return false;
+    if (r.perf1m != null && r.perf1m < perfMin) return false;
+    if (r.atrExt != null && atrMin != null && r.atrExt < atrMin) return false;
+    return true;
+  }
+  function strengthCell(r) {
+    const bits = [];
+    if (r.perf1m != null) bits.push(fmtPct(r.perf1m, 1));
+    if (r.rs != null) bits.push("RS " + fmtPrice(r.rs, 0));
+    return bits.join(" · ") || "—";
   }
 
   function renderScreener() {
@@ -623,22 +653,12 @@
     const perfMin = Number($("#momPerf")?.value ?? 10);
     const atrMin = Number($("#momVol")?.value ?? 1.2);
     const rsMin = Number($("#momRs")?.value ?? 70);
-    let rows = universeRows().filter((r) => {
-      const strength = r.perf1m != null ? r.perf1m : r.rs;
-      if (strength == null) return false;
-      // perf1m is percent; rs is 0-100 rank — accept either against its scale
-      if (r.perf1m != null) {
-        if (r.perf1m < perfMin) return false;
-      } else if (r.rs != null && r.rs < rsMin) return false;
-      if (r.atrExt != null && r.atrExt < atrMin) return false;
-      if (r.rs != null && r.rs < rsMin && r.perf1m == null) return false;
-      return true;
-    });
+    let rows = universeRows().filter((r) => passScreen(r, perfMin, rsMin, atrMin));
     rows.sort((a, b) => (b.perf1m ?? b.rs ?? 0) - (a.perf1m ?? a.rs ?? 0));
     const tb = $("#momTable tbody");
     if (tb) {
       tb.innerHTML = rows.slice(0, 40).map((r) => {
-        const strength = r.perf1m != null ? fmtPct(r.perf1m, 1) : fmtPrice(r.rs, 0);
+        const strength = strengthCell(r);
         return `<tr>
           <td><strong>${esc(r.ticker)}</strong></td>
           <td>${fmtPrice(r.close)}</td>
@@ -658,20 +678,12 @@
     const perfMin = Number($("#corrPerf")?.value ?? 10);
     const atrMin = Number($("#corrAdr")?.value ?? 1.5);
     const rsMin = Number($("#corrRs")?.value ?? 60);
-    let rows = universeRows().filter((r) => {
-      const strength = r.perf1m != null ? r.perf1m : r.rs;
-      if (strength == null) return false;
-      if (r.perf1m != null) {
-        if (r.perf1m < perfMin) return false;
-      } else if (r.rs < rsMin) return false;
-      if (r.atrExt != null && r.atrExt < atrMin) return false;
-      return true;
-    });
+    let rows = universeRows().filter((r) => passScreen(r, perfMin, rsMin, atrMin));
     rows.sort((a, b) => (b.perf1m ?? b.rs ?? 0) - (a.perf1m ?? a.rs ?? 0));
     const tb = $("#corrTable tbody");
     if (tb) {
       tb.innerHTML = rows.slice(0, 30).map((r) => {
-        const strength = r.perf1m != null ? fmtPct(r.perf1m, 1) : fmtPrice(r.rs, 0);
+        const strength = strengthCell(r);
         return `<tr>
           <td><strong>${esc(r.ticker)}</strong></td>
           <td>${fmtPrice(r.close)}</td>
@@ -868,7 +880,7 @@
   function updateClock() {
     const now = new Date();
     $("#clock").textContent = now.toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-    $("#dateStr").textContent = now.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", weekday: "long", year: "numeric", month: "long", day: "numeric" });
+    $("#dateStr").textContent = now.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", weekday: "long", year: "numeric", month: "long", day: "numeric" }) + " · Berlin";
   }
 
   function initScrollspy() {
@@ -971,18 +983,8 @@
     });
     $("#copyStrengthBtn")?.addEventListener("click", () => {
       let list = [];
-      if (scrTab === "momentum") list = universeRows().filter((r) => {
-        const perfMin = Number($("#momPerf")?.value ?? 10);
-        const rsMin = Number($("#momRs")?.value ?? 70);
-        if (r.perf1m != null) return r.perf1m >= perfMin;
-        return (r.rs ?? 0) >= rsMin;
-      }).map((r) => r.ticker);
-      else if (scrTab === "correction") list = universeRows().filter((r) => {
-        const perfMin = Number($("#corrPerf")?.value ?? 10);
-        const rsMin = Number($("#corrRs")?.value ?? 60);
-        if (r.perf1m != null) return r.perf1m >= perfMin;
-        return (r.rs ?? 0) >= rsMin;
-      }).map((r) => r.ticker);
+      if (scrTab === "momentum") list = universeRows().filter((r) => passScreen(r, Number($("#momPerf")?.value ?? 10), Number($("#momRs")?.value ?? 70), Number($("#momVol")?.value ?? 1.2))).map((r) => r.ticker);
+      else if (scrTab === "correction") list = universeRows().filter((r) => passScreen(r, Number($("#corrPerf")?.value ?? 10), Number($("#corrRs")?.value ?? 60), Number($("#corrAdr")?.value ?? 1.5))).map((r) => r.ticker);
       else list = (DATA.screener || []).map((r) => r.ticker);
       const t = list.join(", ");
       navigator.clipboard?.writeText(t).then(() => toast("Kopiert: " + t));
@@ -1255,7 +1257,7 @@
       try { const j = JSON.parse(await f.text()); if (j.pulse !== 1) throw new Error("fmt"); let n = 0;
         let bad = 0;
         for (const [k, v] of Object.entries(j.data || {})) { if (/^pulse_[a-z_]+$/.test(k) && typeof v === "string" && okImport(k, v)) { localStorage.setItem(k, v); n++; } else bad++; }
-        toast(n + " Einträge importiert" + (bad ? ", " + bad + " abgelehnt" : "")); setTimeout(() => location.reload(), 800);
+        toast(n + " Einträge importiert" + (bad ? ", " + bad + " abgelehnt" : "")); setTimeout(() => { try { location.reload(); } catch (_) {} }, 800);
       } catch { toast("Ungültige Datei"); }
     });
   }
@@ -1325,7 +1327,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     const multi = Object.entries(hits).filter(([, v]) => v.length >= 2).map(([t, v]) => `<span class="badge live" style="margin:0 6px 6px 0">${esc(t)} · ${v.join("+")}</span>`).join("");
     const th = {}; all.forEach((r) => (th[r.theme] = (th[r.theme] || 0) + 1));
     const chips = Object.entries(th).sort((a, b) => b[1] - a[1]).map(([t, c]) => `<span class="badge ${mTheme === t ? "live" : "offline"}" data-th="${esc(t)}" style="margin:0 6px 6px 0;cursor:pointer">${esc(t)} ×${c}</span>`).join("");
-    const cols = [["ticker", "Ticker"], ["theme", "Thema"], ["close", "Kurs"], ...(pm ? [["premkt", "Pre-Mkt %"]] : []), ["perf1w", "1W %"], ["perf1m", "1M %"], ...(mTab === "etfs" ? [["rel", "vs SPY 1M"]] : []), ["rs", "RS"], ["distHigh", "vs 52W-Hoch"], ["distEma21", "Δ EMA21"], ["vol1w", "Vol. 1W %"], ["dv", "Mio $/Tag"]];
+    const cols = [["ticker", "Ticker"], ["theme", "Thema"], ["close", "Kurs"], ...(pm ? [["premkt", "Pre-Mkt %"]] : []), ["perf1w", "1W %"], ["perf1m", "1M %"], ...(mTab === "etfs" ? [["rel", "vs SPY 1M"]] : []), ["rs", "RS-Rang"], ["distHigh", "vs 52W-Hoch"], ["distEma21", "Δ EMA21"], ["vol1w", "Vol. 1W %"], ["dv", "Mio $/Tag"]];
     const pc = (v) => `<td class="${pctClass(v)}">${fmtPct(v)}</td>`;
     box.innerHTML = (multi ? `<div style="margin-bottom:8px"><span class="hint">Mehrfach-Treffer über die Screener:</span><br>${multi}</div>` : "") +
       `<div style="margin-bottom:6px"><span class="hint">Themen (Klick = filtern):</span><br>${chips}</div>` +
@@ -1334,7 +1336,9 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       rows.map((r) => `<tr><td><a href="#" data-chart="${esc(r.ticker)}"><strong>${esc(r.ticker)}</strong></a>${r.mega && mTab !== "mega" ? ' <span class="badge offline" style="margin:0;font-size:10px">Top 10</span>' : ""}</td><td class="muted">${esc(r.theme)}${r.name ? " · " + esc(r.name) : ""}</td><td>${fmtPrice(r.close)}</td>${pm ? pc(r.premkt) : ""}${pc(r.perf1w)}${pc(r.perf1m)}${mTab === "etfs" ? pc(r.rel) : ""}<td>${r.rs ?? "—"}</td>${pc(r.distHigh)}${pc(r.distEma21)}<td>${fmtPrice(r.vol1w, 1)}</td><td>${Number(r.dv).toLocaleString("de-DE")}</td><td>${tagsOf(r).map((x) => `<span class="structure-tag">${x}</span>`).join(" ")}</td><td><button class="btn" data-add="${esc(r.ticker)}" style="padding:2px 8px" aria-label="${esc(r.ticker)} zur Watchlist">+</button></td></tr>`).join("") + "</tbody></table></div>"
       : '<p class="hint">Daten geladen – aktuell keine Treffer in diesem Tab' + (pm ? " (Pre-Market-Daten gibt es nur kurz vor/zu US-Handelszeiten)." : ".") + "</p>") + analyze(mTab, all);
     const d = (x) => (x ? new Date(x).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "—");
-    $("#mlBoardMeta").textContent = "Stand: " + d(META.generated) + (pm ? " · Pre-Market-Kurse: " + d(MARTIN.premktAt) : "");
+    const phase = usSessionPhase();
+    const pmFresh = phase.state === "Pre-Market" ? "" : " (letzte Kerze vor der Regular Session, nicht der Live-Kurs)";
+    $("#mlBoardMeta").textContent = "Stand: " + d(META.generated) + (pm ? " · Pre-Market-Kurse: " + d(MARTIN.premktAt) + pmFresh : "");
   }
   function initMartin() {
     $("#mlBoardTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { mTab = b.dataset.tab; mTheme = null; mSort = null; renderMartin(); } });
@@ -1451,7 +1455,10 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     try { return sessionStorage.getItem(GATE_KEY) === "1"; } catch { return false; }
   }
 
+  let booted = false;
   async function init() {
+    if (booted) return;
+    booted = true;
     updateClock();
     setInterval(updateClock, 1000);
     setInterval(updateSessionClock, 30000);

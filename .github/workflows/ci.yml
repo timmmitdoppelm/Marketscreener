@@ -9,3 +9,5 @@ jobs:
         with: { node-version: 20 }
       - run: node scripts/csp-hash.mjs && git diff --exit-code index.html
       - run: npm test
+      - run: npm install
+      - run: npm run test:dom

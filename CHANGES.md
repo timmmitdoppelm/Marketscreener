@@ -1,3 +1,14 @@
+## 2026-12-14 – Review-Fixes
+
+- Samstag galt im Daten-Workflow bis 20:00 ET als Handelstag. Session-Check liegt jetzt in `scripts/market-session.mjs` (gleicher Kalender wie die Seite) und schließt den ganzen Samstag.
+- Tagesreferenz und Score-Historie nutzen das New-York-Datum, nicht UTC.
+- ETF-Breadth steckt in der Breadth-Komponente (55/45) und wird nicht noch einmal in den Regime-Score gemittelt.
+- RS-Rang ist als Perzentil aus 60 % 3M + 40 % 1M beschriftet, nicht mehr als „RS 1M“. Momentum- und Korrekturfilter wenden 1M-Performance und RS-Rang zusammen an.
+- VIX-Anstieg ist rot. Pre-Market-Hinweis außerhalb der Pre-Market-Session. Uhr zeigt Berlin neben der ET-Session.
+- Handy: Button-Gruppen umbrechen, Navigation und Tabellen sprengen die Breite nicht mehr.
+- Passwort-Text sagt, dass das Tor kein echter Schutz ist. Doppelklick auf Entsperren startet die App nur einmal.
+- DOM-Tests entsperren das Tor, sonst lief der Rechner nie.
+
 ## 2026-12-14 – ETF-Breadth + Score-Historie
 
 - `config.example.json`: `etfThemes`, `regimeEtfs`

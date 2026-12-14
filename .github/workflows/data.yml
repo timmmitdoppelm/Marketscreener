@@ -15,46 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
       - name: US-Session (New York) prüfen
         id: sess
-        run: |
-          python3 - <<'PY'
-          import os
-          from datetime import datetime
-          try:
-              from zoneinfo import ZoneInfo
-          except ImportError:
-              import subprocess, sys
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "tzdata", "-q"])
-              from zoneinfo import ZoneInfo
-          HOL = {"2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-04-02","2027-05-31","2027-06-19","2027-07-05","2027-09-06","2027-11-25","2027-12-24"}
-          now = datetime.now(ZoneInfo("America/New_York"))
-          ymd = now.strftime("%Y-%m-%d")
-          wd = now.weekday()  # 0=Mon .. 6=Sun
-          mins = now.hour * 60 + now.minute
-          # 23/5: aktiv So 21:00 ET – Fr 20:00 ET (Python: Sun=6)
-          # weekday(): Mon=0 ... Sun=6
-          if ymd in HOL:
-              trading = False
-          elif wd == 5 and mins >= 20 * 60:  # Saturday
-              trading = False
-          elif wd == 4 and mins >= 20 * 60:  # Friday after 20:00
-              trading = False
-          elif wd == 6 and mins < 21 * 60:  # Sunday before 21:00
-              trading = False
-          else:
-              trading = True
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"trading={'true' if trading else 'false'}\n")
-              f.write(f"ny_date={ymd}\n")
-          print(f"NY {ymd} weekday={wd} mins={mins} trading_23_5={trading}")
-          PY
+        run: node scripts/market-session.mjs
       - name: Hinweis Nicht-Handelstag
         if: ${{ steps.sess.outputs.trading == 'false' && github.event_name == 'schedule' }}
         run: echo "Schedule an Nicht-Handelstag – Build wird übersprungen."
-      - uses: actions/setup-node@v4
-        if: ${{ steps.sess.outputs.trading == 'true' || github.event_name == 'workflow_dispatch' }}
-        with: { node-version: 20 }
       - name: Build data.json
         if: ${{ steps.sess.outputs.trading == 'true' || github.event_name == 'workflow_dispatch' }}
         run: node scripts/build-data.mjs
