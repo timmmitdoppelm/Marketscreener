@@ -152,26 +152,22 @@
 
   async function fetchYahoo(symbol) {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=10d`;
-    const proxies = [url, `https://corsproxy.io/?${encodeURIComponent(url)}`, `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`];
-    for (const u of proxies) {
-      try {
-        const r = await fetch(u, { signal: AbortSignal.timeout(8000) });
-        if (!r.ok) continue;
-        const j = await r.json();
-        const res = j?.chart?.result?.[0];
-        if (!res) continue;
-        const meta = res.meta || {};
-        const closes = res.indicators?.quote?.[0]?.close || [];
-        const valid = closes.filter((c) => c != null);
-        const last = meta.regularMarketPrice ?? valid[valid.length - 1];
-        const prev = valid.length >= 2 ? valid[valid.length - 2] : meta.chartPreviousClose;
-        const weekAgo = valid.length >= 6 ? valid[valid.length - 6] : valid[0];
-        const d1 = prev ? ((last - prev) / prev) * 100 : meta.regularMarketChangePercent ?? null;
-        const w1 = weekAgo ? ((last - weekAgo) / weekAgo) * 100 : null;
-        return { price: last, d1, w1, ok: true, src: "yahoo" };
-      } catch (_) {}
-    }
-    return { ok: false };
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return { ok: false };
+      const j = await r.json();
+      const res = j?.chart?.result?.[0];
+      if (!res) return { ok: false };
+      const meta = res.meta || {};
+      const closes = res.indicators?.quote?.[0]?.close || [];
+      const valid = closes.filter((c) => c != null);
+      const last = meta.regularMarketPrice ?? valid[valid.length - 1];
+      const prev = valid.length >= 2 ? valid[valid.length - 2] : meta.chartPreviousClose;
+      const weekAgo = valid.length >= 6 ? valid[valid.length - 6] : valid[0];
+      const d1 = prev ? ((last - prev) / prev) * 100 : meta.regularMarketChangePercent ?? null;
+      const w1 = weekAgo ? ((last - weekAgo) / weekAgo) * 100 : null;
+      return { price: last, d1, w1, ok: true, src: "yahoo" };
+    } catch { return { ok: false }; }
   }
 
   async function fetchQuote(symbol) {
@@ -497,7 +493,7 @@
     c.width = w * dpr; c.height = ht * dpr; ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, ht);
     $("#regimeHistHint").textContent = hs.length < 2
       ? (hs.length === 1 ? "Erst ein Handelstag in der Historie – die Linie wächst mit jedem Datenlauf." : "Verlauf entsteht, sobald mehrere Tage in data.json gespeichert sind.")
-      : "Verlauf (grün = Regime, gelb = Index Health, letzte " + hs.length + " Tage)";
+      : "Verlauf (grün = Regime, gelb = Index Health, letzte " + hs.length + " Tage). Nachgerechnete Tage nutzen das heutige Universum, nicht ein archiviertes.";
     if (hs.length === 1) {
       ctx.fillStyle = "#6ee7b7"; ctx.beginPath();
       ctx.arc(12, ht - 4 - (hs[0].regime || 0) / 100 * (ht - 8), 3.5, 0, Math.PI * 2); ctx.fill();
@@ -904,6 +900,11 @@
     try { localStorage.setItem("pulse_watch", JSON.stringify(list)); } catch (_) {}
   }
   let wlRun = 0;
+  function lookupUniverse(sym) {
+    const hit = UNIVERSE.find((x) => x && x.ticker === sym);
+    if (!hit || hit.price == null) return null;
+    return { ok: true, price: hit.price, d1: hit.d1, w1: hit.w1, src: "data.json" };
+  }
   async function renderWatchlist() {
     const run = ++wlRun;
     const list = getWatchlist().filter((t) => /^[A-Z0-9.=^-]{1,12}$/.test(t));
@@ -915,14 +916,16 @@
     }
     tbody.innerHTML = list.map((t) => `<tr data-sym="${t}"><td><strong>${t}</strong></td><td>…</td><td>—</td><td><button class="btn watch-del" data-sym="${t}" style="padding:2px 8px">✕</button></td></tr>`).join("");
     for (const t of list) {
-      const q = await fetchQuote(t);
+      const local = lookupUniverse(t);
+      const q = local || await fetchYahoo(t);
       if (run !== wlRun) return;
       const row = tbody.querySelector(`tr[data-sym="${t}"]`);
       if (!row) continue;
       row.children[1].textContent = q.ok ? fmtPrice(q.price) : "—";
+      row.children[1].title = q.ok ? (q.src === "data.json" ? "Stand aus data.json" : "Yahoo, direkt") : "Nicht im Datenlauf. Yahoo blockt den Browser oft.";
       row.children[2].textContent = q.ok ? fmtPct(q.d1) : "—";
       row.children[2].className = pctClass(q.d1);
-      await new Promise((r) => setTimeout(r, 80));
+      if (!local) await new Promise((r) => setTimeout(r, 80));
     }
   }
 
@@ -1076,45 +1079,22 @@
     });
   }
 
-  // ── TradingView free widget ──────────────────────────────
+  // ── TradingView iframe, ohne Fremdskript im Elterndokument ─
   function loadTradingViewInto(containerId, symbol) {
     const host = document.getElementById(containerId);
     if (!host) return;
-    host.innerHTML = "";
-    const boot = () => {
-      try {
-        // eslint-disable-next-line no-undef
-        new TradingView.widget({
-          container_id: containerId,
-          symbol: symbol || "NASDAQ:QQQ",
-          interval: "D",
-          timezone: "America/New_York",
-          theme: "dark",
-          style: "1",
-          locale: "de",
-          toolbar_bg: "#121214",
-          enable_publishing: false,
-          hide_top_toolbar: false,
-          hide_legend: false,
-          save_image: false,
-          studies: ["MASimple@tv-basicstudies", "MAExp@tv-basicstudies"],
-          height: 480,
-          width: "100%",
-          overrides: {
-            "paneProperties.background": "#0a0a0b",
-            "paneProperties.backgroundType": "solid"
-          }
-        });
-      } catch (e) {
-        host.innerHTML = '<p class="hint" style="padding:20px">TradingView konnte nicht geladen werden.</p>';
-      }
-    };
-    tvLoad().then(boot).catch(() => { host.innerHTML = '<p class="hint" style="padding:20px">TradingView konnte nicht geladen werden.</p>'; });
-  }
-  let tvP = null;
-  function tvLoad() {
-    if (window.TradingView) return Promise.resolve();
-    return tvP || (tvP = new Promise((res, rej) => { const el = document.createElement("script"); el.src = "https://s3.tradingview.com/tv.js"; el.onload = res; el.onerror = rej; document.head.appendChild(el); }));
+    const sym = String(symbol || "NASDAQ:QQQ").trim();
+    const q = new URLSearchParams({
+      symbol: sym, interval: "D", theme: "dark", style: "1", locale: "de",
+      timezone: "America/New_York", hide_side_toolbar: "1", allow_symbol_change: "1", withdateranges: "1"
+    });
+    host.replaceChildren();
+    const frame = document.createElement("iframe");
+    frame.title = "TradingView " + sym;
+    frame.src = "https://s.tradingview.com/widgetembed/?" + q.toString();
+    frame.style.cssText = "width:100%;height:100%;border:0;";
+    frame.loading = "lazy";
+    host.appendChild(frame);
   }
   function loadTradingView(symbol) { loadTradingViewInto("mlTvChart", symbol); }
 
@@ -1391,13 +1371,14 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     }
     b.className = "status-banner " + cls; b.textContent = txt;
   }
-  let STATIC_Q = null, DEMO = true, META = {};
+  let STATIC_Q = null, DEMO = true, META = {}, UNIVERSE = [];
   function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
   const clean = (v) => (typeof v === "string" ? v.replace(/[<>`]/g, "") : Array.isArray(v) ? v.map(clean) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
   async function loadStaticData() {
     try {
       const r = await fetch("data.json", { cache: "no-cache" }); if (!r.ok) throw new Error("no data.json");
       const j = clean(await r.json()); META = j.meta || {}; DEMO = !!META.demo || !j.regime; DATASTATE = DEMO ? "demo" : "live";
+      UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) { ["changes", "history", "regime", "health", "narratives", "opportunities", "screener"].forEach((k) => { if (j[k]) DATA[k] = j[k]; }); STATIC_Q = j.quotes || null; MARTIN = j.martin || null; EARN = j.earnings || null; }
     } catch (_) { DEMO = true; DATASTATE = "missing"; }
     { const oh = $("#overview .section-header"); if (oh && !DEMO && META.generated) { const hrs = (Date.now() - new Date(META.generated)) / 36e5, b = document.createElement("span"); b.className = "badge " + (hrs > staleHoursLimit() ? "offline" : "live"); b.style.margin = "0 0 0 8px"; b.textContent = "Daten: vor " + (hrs < 1 ? Math.round(hrs * 60) + " Min." : hrs < 48 ? Math.round(hrs) + " Std." : Math.round(hrs / 24) + " Tagen"); oh.insertBefore(b, oh.querySelector(".section-desc")); } }

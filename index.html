@@ -6,7 +6,7 @@
 <title>Pulse Dashboard</title>
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://s3.tradingview.com https://s.tradingview.com; style-src 'self' 'sha256-IXUKMl0FAZ54D+SrwSUuH5kTSetz5M0dLoK4qvw3Tio='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://corsproxy.io https://api.allorigins.win; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-IXUKMl0FAZ54D+SrwSUuH5kTSetz5M0dLoK4qvw3Tio='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -535,6 +535,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
             <tbody></tbody>
           </table>
         </div>
+        <p class="hint" style="margin-top:8px">Ticker aus dem Datenlauf nutzen den Stand in data.json. Ticker außerhalb fragt der Browser direkt bei Yahoo – das scheitert oft an CORS, dann bleibt die Zelle leer.</p>
       </div>
       <div class="card">
         <h3>Expectancy-Rechner</h3>
@@ -720,7 +721,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
         <div id="mlTvChart" style="height:100%"></div>
       </div>
-      <p class="hint" style="margin-top:8px">Quelle: TradingView · nur Visualisierung · keine automatischen Signale</p>
+      <p class="hint" style="margin-top:8px">Quelle: TradingView-iframe · Indikatoren im Widget selbst · keine automatischen Signale</p>
     </div>
 
     <div class="card">
@@ -874,7 +875,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
         <div id="qqTvChart" style="height:100%"></div>
       </div>
-      <p class="hint" style="margin-top:8px">Quelle: TradingView · Visualisierung · keine automatischen Signale</p>
+      <p class="hint" style="margin-top:8px">Quelle: TradingView-iframe · Indikatoren im Widget selbst · keine automatischen Signale</p>
     </div>
 
     <div class="card">
@@ -1048,7 +1049,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
         <div id="gcrTvChart" style="height:100%"></div>
       </div>
-      <p class="hint" style="margin-top:8px">Quelle: TradingView · Visualisierung · keine Garantien</p>
+      <p class="hint" style="margin-top:8px">Quelle: TradingView-iframe · Indikatoren im Widget selbst · keine Garantien</p>
     </div>
 
     <div class="card">
@@ -1107,8 +1108,8 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
       <p>Angaben gemäß § 5 DDG: <mark>[Vor- und Nachname]</mark>, <mark>[Straße Nr.]</mark>, <mark>[PLZ Ort]</mark>, E-Mail: <mark>[E-Mail-Adresse]</mark>. Haftungshinweis: Inhalte dienen ausschließlich der Information und sind keine Anlageberatung oder -empfehlung. Kursdaten ohne Gewähr.</p></details>
     <details class="legal"><summary>Datenschutz (Vorlage – bitte prüfen lassen)</summary>
       <p><strong>Hosting:</strong> GitHub Pages (GitHub Inc.). Beim Aufruf verarbeitet der Hoster technisch notwendig deine IP-Adresse (Server-Logfiles).</p>
-      <p><strong>Drittanbieter-Abrufe durch deinen Browser:</strong> TradingView (Chart-Widgets, tv.js), CoinGecko (Krypto-Kurse), alternative.me (Fear &amp; Greed). Optional und nur bei Nutzung: Finnhub (eigener API-Key), Yahoo Finance sowie die Proxy-Dienste corsproxy.io / allorigins.win (Watchlist). Dabei wird jeweils deine IP-Adresse übermittelt.</p>
-      <p><strong>Lokale Speicherung:</strong> Watchlist, Rechner-Einstellungen, Checklisten, Journal und optional der Finnhub-Key liegen ausschließlich im localStorage deines Browsers und werden nicht an den Betreiber übertragen. Ein Service Worker cached die Seite für den Offline-Betrieb. Das Dashboard setzt selbst keine Cookies; Drittanbieter-Widgets können eigene setzen.</p>
+      <p><strong>Drittanbieter-Abrufe durch deinen Browser:</strong> TradingView (Chart als iframe auf s.tradingview.com, ohne Skript im Elterndokument), CoinGecko (Krypto-Kurse), alternative.me (Fear &amp; Greed). Optional und nur bei Nutzung: Finnhub (eigener API-Key). Watchlist-Kurse aus dem Universum kommen aus data.json und lösen keinen Browser-Abruf aus. Ein Ticker außerhalb des Universums wird direkt bei Yahoo Finance abgefragt, ohne Proxy. Dabei wird jeweils deine IP-Adresse übermittelt.</p>
+      <p><strong>Lokale Speicherung:</strong> Watchlist, Rechner-Einstellungen, Checklisten, Journal und optional der Finnhub-Key liegen ausschließlich im localStorage deines Browsers und werden nicht an den Betreiber übertragen. Das Passwort-Häkchen liegt nur in sessionStorage dieses Tabs und wird beim Schließen des Tabs verworfen. Ein Service Worker speichert die Seitendateien lokal, damit die Ansicht offline weitergeht; dabei werden keine zusätzlichen personenbezogenen Daten an den Betreiber geschickt. Das Dashboard setzt selbst keine Cookies; das TradingView-iframe kann eigene setzen.</p>
       <p><strong>Rechte:</strong> Auskunft, Berichtigung, Löschung, Beschwerde bei einer Aufsichtsbehörde – Kontakt siehe Impressum.</p></details>
   </footer>
 </div>

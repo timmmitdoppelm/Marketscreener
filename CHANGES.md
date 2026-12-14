@@ -1,3 +1,11 @@
+## 2026-12-14 – Historie, Charts, Watchlist
+
+- Score-Historie: die letzten ~90 Handelstage werden aus den 1-Jahres-Kerzen nachgerechnet. Schon veröffentlichte Tage bleiben stehen, der heutige Punkt ist der Live-Score. Earnings und Pre-Market werden nicht zurückgerechnet. Die Kurve nutzt das heutige Universum, nicht archivierte Snapshots.
+- TradingView läuft als iframe auf s.tradingview.com. Das Elterndokument lädt kein tv.js mehr. `script-src` ist nur noch `'self'`. Indikatoren stellt man im Widget ein.
+- Watchlist: Ticker aus dem Universum lesen Kurs, 1T% und 1W% aus `data.json`. Nur Ticker außerhalb fragen Yahoo direkt. corsproxy.io und allorigins.win sind raus.
+- Datenschutz nennt sessionStorage für das Passwort-Häkchen, den Service Worker und das iframe. Impressum bleibt Platzhalter, bis Name, Straße, PLZ/Ort und E-Mail da sind.
+- Service Worker `pulse-v6`.
+
 ## 2026-12-14 – Review-Fixes
 
 - Samstag galt im Daten-Workflow bis 20:00 ET als Handelstag. Session-Check liegt jetzt in `scripts/market-session.mjs` (gleicher Kalender wie die Seite) und schließt den ganzen Samstag.

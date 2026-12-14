@@ -23,6 +23,15 @@ if (!isExtendedWeek(new Date("2026-12-17T20:30:00-05:00"))) fail("Pause Do 20:30
 for (const k of ["narratives", "opportunities", "screener"]) if (!Array.isArray(d[k])) fail(k + " kein Array");
 if (!d.martin || !d.martin.etfs.length || !d.martin.mega.length) fail("martin-Board leer");
 if (typeof d.meta.partial !== "boolean") fail("meta.partial fehlt");
+if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: " + (d.history && d.history.length));
+{
+  const dates = d.history.map((h) => h.date);
+  if (dates.some((x) => !/^\d{4}-\d{2}-\d{2}$/.test(x))) fail("history-Datum ungültig");
+  if (dates.some((x, i) => i && x <= dates[i - 1])) fail("history nicht streng sortiert");
+  if (dates.at(-1) !== nyYmd()) fail("letzter history-Punkt ist nicht heute (NY): " + dates.at(-1));
+  if (d.history.some((h) => !Number.isFinite(h.regime) || h.regime < 0 || h.regime > 100)) fail("history regime außerhalb 0–100");
+}
+if (!Array.isArray(d.universe) || !d.universe.length || d.universe.some((u) => u.price == null || u.d1 == null)) fail("universe-Kurse fehlen");
 const html = fs.readFileSync("index.html", "utf8"), app = fs.readFileSync("app.js", "utf8");
 {
   const holJs = [...app.match(/const HOL = \[([\s\S]*?)\];/)[1].matchAll(/"(\d{4}-\d{2}-\d{2})"/g)].map((m) => m[1]);
@@ -35,6 +44,8 @@ const css = html.match(/<style>([\s\S]*?)<\/style>/)[1], hash = "sha256-" + cryp
 if (!html.includes(`'${hash}'`)) fail("CSP-Hash veraltet → node scripts/csp-hash.mjs");
 const csp = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
 if (/script-src[^;]*unsafe-inline/.test(csp) || /style-src 'self'[^;]*unsafe-inline/.test(csp)) fail("unsafe-inline in script-src/style-src");
+if (!csp.includes("script-src 'self';") || /script-src 'self' https/.test(csp)) fail("script-src muss nur self sein");
+if (/corsproxy|allorigins|tv\.js|s3\.tradingview/.test(app + "\n" + html)) fail("Proxy oder tv.js noch referenziert");
 for (const f of ["manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js"]) if (!fs.existsSync(f)) fail("Datei fehlt: " + f);
 // Fehlerpfad: zu kleines Universum → Exit ≠ 0, vorhandene data.json bleibt unverändert
 {
