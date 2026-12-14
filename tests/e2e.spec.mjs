@@ -1,5 +1,14 @@
-// OPTIONAL, ungetestet (benötigt echten Browser): npm i -D @playwright/test http-server && npx playwright install chromium && npm run test:e2e
+// Chromium: npm install && npx playwright install chromium && npm run test:e2e
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
+
+test.use({ serviceWorkers: "block", hasTouch: true });
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/https:\/\/(api\.coingecko\.com|api\.alternative\.me|query1\.finance\.yahoo\.com|s\.tradingview\.com)\//, (route) => route.abort());
+  await page.addInitScript(() => sessionStorage.setItem("pulse_gate_ok", "1"));
+});
+
 test("Seite lädt, Historie, Watchlist, Chart-iframe, keine CSP-Violations", async ({ page }) => {
   const leaked = [];
   page.on("request", (r) => {
@@ -16,8 +25,8 @@ test("Seite lädt, Historie, Watchlist, Chart-iframe, keine CSP-Violations", asy
   await page.goto("/");
   await expect(page.locator("#statusBanner")).toBeVisible();
   await expect(page.locator("#regimeHistHint")).toContainText(/letzte \d+ Tage/);
-  await expect(page.locator('#watchTable tr[data-sym="AAPL"] td').nth(1)).toHaveAttribute("title", "Stand aus data.json");
-  await expect(page.locator('#watchTable tr[data-sym="ZZZZ"] td').nth(1)).toHaveAttribute("title", /Yahoo|Nicht im Datenlauf/, { timeout: 15000 });
+  await expect(page.locator('#watchTable tr[data-sym="AAPL"] .watch-source')).toHaveText("Datenstand");
+  await expect(page.locator('#watchTable tr[data-sym="ZZZZ"] .watch-source')).toHaveText("Kein Kurs verfügbar");
   await page.click('#jumpNav a[href="#calculator"]').catch(() => {});
   await page.fill("#calcAccount", "10000"); await page.fill("#calcRisk", "100"); await page.fill("#calcEntry", "100"); await page.fill("#calcStop", "95");
   await expect(page.locator("#calcShares")).toHaveText("20");
@@ -27,8 +36,40 @@ test("Seite lädt, Historie, Watchlist, Chart-iframe, keine CSP-Violations", asy
   await page.setViewportSize({ width: 390, height: 800 });
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
+  expect(await page.locator("#watchAddBtn").evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
   const v = await page.evaluate(() => window.__v || []);
   expect(v, "CSP-Violations im Elterndokument").toEqual([]);
   expect(leaked, "Proxy oder TradingView-Skript").toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("Aktualisierung übernimmt neue Kurse und behält sie bei einem Fehler", async ({ page }) => {
+  const data = JSON.parse(readFileSync(new URL("../data.json", import.meta.url), "utf8"));
+  const updated = structuredClone(data);
+  updated.meta.generated = new Date(Date.parse(data.meta.generated) + 60_000).toISOString();
+  updated.universe.find((q) => q.ticker === "AAPL").price = 123.45;
+  let fetches = 0;
+  await page.route("**/data.json", (route) => {
+    fetches++;
+    if (fetches > 2) return route.fulfill({ status: 503, body: "Offline" });
+    return route.fulfill({ json: fetches === 1 ? data : updated });
+  });
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "Watchlist-Ticker" });
+  await input.fill("ungültig!");
+  await input.press("Enter");
+  await expect(page.locator("#watchFeedback")).toContainText("gültiges Kürzel");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await input.fill("AAPL");
+  await input.press("Enter");
+  await expect(page.locator("#watchFeedback")).toHaveText("AAPL hinzugefügt.");
+  const price = page.locator('#watchTable tr[data-sym="AAPL"] td').nth(1);
+  await page.locator("#refreshAllBtn").click();
+  await expect(price).toHaveText("123,45");
+  await expect(page.locator("#refreshFeedback")).toContainText("Neuer Datenstand");
+  await page.locator("#watchRefreshBtn").click();
+  await expect(page.locator("#watchFeedback")).toContainText("Der letzte Datenstand bleibt sichtbar");
+  await expect(price).toHaveText("123,45");
+  await expect(page.locator("#regime .snapshot-badge")).toHaveCount(1);
+  expect(fetches).toBe(3);
 });

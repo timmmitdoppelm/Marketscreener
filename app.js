@@ -295,7 +295,9 @@
     updateSessionClock();
   }
 
+  let marketRun = 0;
   async function loadMarketData() {
+    const run = ++marketRun, staticQuotes = STATIC_Q, snapshotTime = META.generated;
     const status = $("#statusBar");
     const badge = $("#dataBadge");
     status.textContent = "Lade Marktdaten…";
@@ -314,19 +316,21 @@
 
     try {
       const [us, global, cmdty, crypto] = await Promise.all([
-        STATIC_Q ? STATIC_Q.us : mapGroup(SYMBOLS.us), STATIC_Q ? STATIC_Q.global : mapGroup(SYMBOLS.global), STATIC_Q ? STATIC_Q.cmdty : mapGroup(SYMBOLS.cmdty), fetchCrypto()
+        staticQuotes ? staticQuotes.us : mapGroup(SYMBOLS.us), staticQuotes ? staticQuotes.global : mapGroup(SYMBOLS.global), staticQuotes ? staticQuotes.cmdty : mapGroup(SYMBOLS.cmdty), fetchCrypto()
       ]);
+      if (run !== marketRun) return;
       liveQuotes = { us, global, crypto, cmdty };
       const okCount = [...us, ...global, ...cmdty].filter((x) => x.price != null).length;
-      const src = STATIC_Q ? "data.json + CoinGecko" : getFinnhubKey() ? "Yahoo + Finnhub + CoinGecko" : "Yahoo + CoinGecko";
+      const src = staticQuotes ? "data.json + CoinGecko" : getFinnhubKey() ? "Yahoo + Finnhub + CoinGecko" : "Yahoo + CoinGecko";
       status.textContent = okCount > 0
-        ? `${src} · ${okCount} Symbole · ${new Date().toLocaleTimeString("de-DE")}`
+        ? `${src} · ${okCount} Symbole · ${staticQuotes ? "Datenstand " + berlinStamp(snapshotTime) : "Abruf " + berlinStamp(Date.now())}`
         : "Fallback-Daten (API nicht erreichbar)";
       const total = us.length + global.length + cmdty.length;
       if (okCount === 0) { badge.textContent = "FALLBACK"; }
       else if (okCount < total || !crypto.length) { badge.textContent = "TEILWEISE"; }
-      else { badge.className = "badge live"; badge.textContent = "LIVE"; }
+      else { badge.className = "badge live"; badge.textContent = staticQuotes ? "DATENSTAND" : "LIVE"; }
     } catch (e) {
+      if (run !== marketRun) return;
       status.textContent = "Fallback-Daten aktiv";
       badge.className = "badge offline";
       badge.textContent = "FALLBACK";
@@ -894,7 +898,7 @@
 
   // ── Watchlist (localStorage) ───────────────────────────────
   function getWatchlist() {
-    try { return JSON.parse(localStorage.getItem("pulse_watch") || "[]"); } catch { return []; }
+    try { const list = JSON.parse(localStorage.getItem("pulse_watch") || "[]"); return Array.isArray(list) ? list : []; } catch { return []; }
   }
   function setWatchlist(list) {
     try { localStorage.setItem("pulse_watch", JSON.stringify(list)); } catch (_) {}
@@ -907,26 +911,34 @@
   }
   async function renderWatchlist() {
     const run = ++wlRun;
-    const list = getWatchlist().filter((t) => /^[A-Z0-9.=^-]{1,12}$/.test(t));
+    const list = getWatchlist().filter((t) => typeof t === "string" && /^[A-Z0-9.=^-]{1,12}$/.test(t));
     const tbody = $("#watchTable tbody");
     if (!tbody) return;
     if (!list.length) {
       tbody.innerHTML = `<tr><td colspan="4" class="muted">Noch keine Ticker – z.B. AAPL, MSFT, NVDA</td></tr>`;
       return;
     }
-    tbody.innerHTML = list.map((t) => `<tr data-sym="${t}"><td><strong>${t}</strong></td><td>…</td><td>—</td><td><button class="btn watch-del" data-sym="${t}" style="padding:2px 8px">✕</button></td></tr>`).join("");
-    for (const t of list) {
-      const local = lookupUniverse(t);
-      const q = local || await fetchYahoo(t);
-      if (run !== wlRun) return;
-      const row = tbody.querySelector(`tr[data-sym="${t}"]`);
-      if (!row) continue;
+    tbody.innerHTML = list.map((t) => `<tr data-sym="${t}"><td><strong>${t}</strong><small class="watch-source muted">Lädt …</small></td><td>—</td><td>—</td><td><button class="btn watch-del" data-sym="${t}" aria-label="${t} entfernen">✕</button></td></tr>`).join("");
+    const show = (row, q) => {
+      const source = q.ok ? (q.src === "data.json" ? (DEMO ? "Demo-Daten" : "Datenstand") : "Yahoo direkt") : "Kein Kurs verfügbar";
+      row.querySelector(".watch-source").textContent = source;
       row.children[1].textContent = q.ok ? fmtPrice(q.price) : "—";
-      row.children[1].title = q.ok ? (q.src === "data.json" ? "Stand aus data.json" : "Yahoo, direkt") : "Nicht im Datenlauf. Yahoo blockt den Browser oft.";
       row.children[2].textContent = q.ok ? fmtPct(q.d1) : "—";
       row.children[2].className = pctClass(q.d1);
-      if (!local) await new Promise((r) => setTimeout(r, 80));
-    }
+    };
+    const pending = Array.from(tbody.rows).filter((row) => {
+      const local = lookupUniverse(row.dataset.sym);
+      if (local) show(row, local);
+      return !local;
+    });
+    const worker = async () => {
+      while (run === wlRun && pending.length) {
+        const row = pending.shift();
+        const q = await fetchYahoo(row.dataset.sym);
+        if (run === wlRun) show(row, q);
+      }
+    };
+    await Promise.all(pending.slice(0, 3).map(worker));
   }
 
   function calcExpectancy() {
@@ -1030,16 +1042,29 @@
     }
     $("#calcTicker")?.addEventListener("input", calcPosition);
     // Watchlist
+    const watchInput = $("#watchInput"), watchFeedback = $("#watchFeedback");
+    const watchMessage = (text, invalid = false) => {
+      watchFeedback.textContent = text;
+      watchFeedback.classList.toggle("neg", invalid);
+      watchInput.setAttribute("aria-invalid", String(invalid));
+    };
     $("#watchAddBtn")?.addEventListener("click", () => {
-      const t = ($("#watchInput")?.value || "").trim().toUpperCase();
-      if (!t || !/^[A-Z0-9.=^-]{1,12}$/.test(t)) return;
+      const t = watchInput.value.trim().toUpperCase();
+      if (!/^[A-Z0-9.=^-]{1,12}$/.test(t)) {
+        watchMessage("Gib ein gültiges Kürzel ein, z. B. AAPL oder BRK-B (max. 12 Zeichen).", true);
+        return;
+      }
       const list = getWatchlist();
-      if (!list.includes(t)) { list.push(t); setWatchlist(list); }
-      $("#watchInput").value = "";
+      if (list.includes(t)) { watchMessage(t + " steht bereits auf der Watchlist."); return; }
+      setWatchlist([...list, t]);
+      watchInput.value = "";
+      watchMessage(t + " hinzugefügt.");
       renderWatchlist();
+      renderEarnRadar();
     });
-    $("#watchInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") $("#watchAddBtn")?.click(); });
-    $("#watchRefreshBtn")?.addEventListener("click", () => renderWatchlist());
+    watchInput.addEventListener("input", () => watchMessage(""));
+    watchInput.addEventListener("keydown", (e) => { if (e.key === "Enter") $("#watchAddBtn")?.click(); });
+    $("#watchRefreshBtn")?.addEventListener("click", () => refreshSnapshot(watchFeedback));
 
     // Expectancy
     ["expWinrate","expAvgWin","expAvgLoss","expTrades"].forEach((id) => {
@@ -1060,7 +1085,7 @@
       if ($("#finnhubKey")) $("#finnhubKey").value = "";
       $("#apiStatus").textContent = "Key gelöscht – Yahoo + CoinGecko aktiv";
     });
-    $("#refreshAllBtn")?.addEventListener("click", () => { loadMarketData(); renderWatchlist(); });
+    $("#refreshAllBtn")?.addEventListener("click", () => refreshSnapshot($("#refreshFeedback")));
 
     // Playbooks (ML / QQ / GCR): Checkliste + TradingView-Chart + Custom-Symbol
     [{ p: "ml", chart: "mlTvChart", fix: (x) => x }, { p: "qq", chart: "qqTvChart", fix: (x) => x },
@@ -1072,8 +1097,10 @@
       upd();
       if (stEl && bs.length) { const rb = document.createElement("button"); rb.className = "btn"; rb.textContent = "Zurücksetzen"; rb.style.marginLeft = "10px"; rb.addEventListener("click", () => { bs.forEach((b) => (b.checked = false)); bs[0].dispatchEvent(new Event("change")); }); stEl.after(rb); }
       const btns = $$("#" + p + "ChartSyms .btn");
-      btns.forEach((btn) => btn.addEventListener("click", () => { btns.forEach((b) => b.classList.toggle("active", b === btn)); loadTradingViewInto(chart, btn.dataset.sym); }));
-      const go = () => { const v = ($("#" + p + "CustomSym")?.value || "").trim().toUpperCase(); if (!v) return; btns.forEach((b) => b.classList.remove("active")); loadTradingViewInto(chart, fix(v)); };
+      const select = (btn) => btns.forEach((b) => { b.classList.toggle("active", b === btn); b.setAttribute("aria-pressed", String(b === btn)); });
+      select(btns.find((b) => b.classList.contains("active")));
+      btns.forEach((btn) => btn.addEventListener("click", () => { select(btn); loadTradingViewInto(chart, btn.dataset.sym); }));
+      const go = () => { const v = ($("#" + p + "CustomSym")?.value || "").trim().toUpperCase(); if (!v) return; select(null); loadTradingViewInto(chart, fix(v)); };
       $("#" + p + "CustomSymBtn")?.addEventListener("click", go);
       $("#" + p + "CustomSym")?.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     });
@@ -1336,7 +1363,6 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       if (c) { e.preventDefault(); loadTradingViewInto("mlTvChart", c.dataset.chart); document.getElementById("mlTvChart").scrollIntoView({ behavior: "smooth", block: "center" }); }
       if (a) { const w = getWatchlist(); if (!w.includes(a.dataset.add)) { setWatchlist([...w, a.dataset.add]); renderWatchlist(); } toast(a.dataset.add + " auf der Watchlist"); }
     });
-    renderMartin();
   }
   let EARN = null;
   function earnInfo(t) {
@@ -1356,12 +1382,16 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       `<p class="hint" style="margin-top:8px">Quelle: Finnhub · Stand ${new Date(EARN.asOf).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })} · Termine können sich ändern; Stops schützen nicht vor Gaps über Earnings.</p>`;
   }
   let DATASTATE = "missing";
+  function berlinStamp(value) {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }) + " · Berlin" : "unbekannt";
+  }
   function updateBanner() {
     const b = $("#statusBanner"); if (!b) return; let cls = "warn", txt;
     if (DATASTATE === "missing") txt = "DEMO – keine data.json gefunden. Datei ins Repo-Root legen und die Action „update-data“ starten.";
     else if (DATASTATE === "demo") txt = "DEMO – Platzhalterdaten. Die Action „update-data“ ist noch nicht gelaufen.";
     else {
-      const hrs = (Date.now() - new Date(META.generated)) / 36e5, when = new Date(META.generated).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+      const hrs = (Date.now() - new Date(META.generated)) / 36e5, when = berlinStamp(META.generated);
       const lim = staleHoursLimit();
       const sessionNote = isUsExtendedWeek() ? "" : " · Wochenend-Lücke 23/5 (höhere Alters-Toleranz)";
       if (!Number.isFinite(hrs)) txt = "LIVE-Daten ohne gültigen Zeitstempel.";
@@ -1376,18 +1406,62 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
   const clean = (v) => (typeof v === "string" ? v.replace(/[<>`]/g, "") : Array.isArray(v) ? v.map(clean) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
   async function loadStaticData() {
     try {
-      const r = await fetch("data.json", { cache: "no-cache" }); if (!r.ok) throw new Error("no data.json");
-      const j = clean(await r.json()); META = j.meta || {}; DEMO = !!META.demo || !j.regime; DATASTATE = DEMO ? "demo" : "live";
+      const r = await fetch("data.json", { cache: "no-cache", signal: AbortSignal.timeout(8000) }); if (!r.ok) return false;
+      const j = clean(await r.json());
+      const demo = j?.meta?.demo === true;
+      if (!demo && (!Number.isFinite(Date.parse(j?.meta?.generated))
+        || !Array.isArray(j.regime?.components) || !j.regime.components.length || !j.health?.mas || !Array.isArray(j.health.series) || !Array.isArray(j.health.breadth)
+        || !["changes", "narratives", "opportunities", "screener"].every((k) => Array.isArray(j[k]))
+        || !["us", "global", "cmdty"].every((k) => Array.isArray(j.quotes?.[k])))) return false;
+      if (DATASTATE === "live" && (demo || Date.parse(j.meta.generated) < Date.parse(META.generated))) return false;
+      META = j.meta; DEMO = demo; DATASTATE = DEMO ? "demo" : "live";
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
-      if (!DEMO) { ["changes", "history", "regime", "health", "narratives", "opportunities", "screener"].forEach((k) => { if (j[k]) DATA[k] = j[k]; }); STATIC_Q = j.quotes || null; MARTIN = j.martin || null; EARN = j.earnings || null; }
-    } catch (_) { DEMO = true; DATASTATE = "missing"; }
-    { const oh = $("#overview .section-header"); if (oh && !DEMO && META.generated) { const hrs = (Date.now() - new Date(META.generated)) / 36e5, b = document.createElement("span"); b.className = "badge " + (hrs > staleHoursLimit() ? "offline" : "live"); b.style.margin = "0 0 0 8px"; b.textContent = "Daten: vor " + (hrs < 1 ? Math.round(hrs * 60) + " Min." : hrs < 48 ? Math.round(hrs) + " Std." : Math.round(hrs / 24) + " Tagen"); oh.insertBefore(b, oh.querySelector(".section-desc")); } }
-    ["regime", "health", "narratives", "opportunities", "screener"].forEach((id) => {
+      if (!DEMO) {
+        DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener };
+        STATIC_Q = j.quotes; MARTIN = j.martin || null; EARN = j.earnings || null;
+      }
+      return true;
+    } catch { return false; }
+  }
+  function renderSnapshot() {
+    updateBanner();
+    ["overview", "regime", "health", "narratives", "opportunities", "screener"].forEach((id) => {
       const h = $("#" + id + " .section-header"); if (!h) return;
-      const b = document.createElement("span"); b.className = "badge " + (DEMO ? "offline" : "live"); b.style.margin = "0 0 0 8px";
-      b.textContent = DEMO ? "DEMO-DATEN" : "Stand " + new Date(META.generated).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
-      h.insertBefore(b, h.querySelector(".section-desc"));
+      let b = h.querySelector(".snapshot-badge");
+      if (!b) {
+        b = document.createElement("span"); b.style.margin = "0 0 0 8px";
+        h.insertBefore(b, h.querySelector(".section-desc"));
+      }
+      b.className = "badge snapshot-badge " + (DEMO || META.partial || (Date.now() - Date.parse(META.generated)) / 36e5 > staleHoursLimit() ? "offline" : "live");
+      b.textContent = DEMO ? "DEMO-DATEN" : "Stand " + berlinStamp(META.generated);
     });
+    renderExecutive();
+    renderRegime();
+    renderHealth();
+    renderNarratives();
+    renderOpportunities();
+    renderScreener();
+    renderAnalyses();
+    renderMartin();
+    renderEarnRadar();
+  }
+  async function refreshSnapshot(feedback) {
+    const buttons = [$("#refreshAllBtn"), $("#watchRefreshBtn")];
+    if (buttons.some((b) => b.disabled)) return;
+    buttons.forEach((b) => { b.disabled = true; });
+    feedback.classList.remove("neg");
+    feedback.textContent = "Datenstand wird abgerufen …";
+    try {
+      const previous = META.generated;
+      const ok = await loadStaticData();
+      if (ok) { renderSnapshot(); calcPosition(); }
+      feedback.textContent = !ok && DATASTATE === "live" ? "Abruf fehlgeschlagen. Der letzte Datenstand bleibt sichtbar."
+        : !ok || DEMO ? "Kein veröffentlichter Marktdatenstand verfügbar."
+        : META.generated === previous ? "Kein neuerer Datenstand verfügbar."
+        : "Neuer Datenstand: " + berlinStamp(META.generated);
+      loadMarketData();
+      renderWatchlist();
+    } finally { buttons.forEach((b) => { b.disabled = false; }); }
   }
 
   // ── Auth gate (client-side; SHA-256, session) ──────────────
@@ -1445,28 +1519,20 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     setInterval(updateSessionClock, 30000);
     initScrollspy();
     await loadStaticData();
-    updateBanner(); setInterval(updateBanner, 300000);
-    renderExecutive();
-    renderRegime();
-    renderHealth();
-    renderNarratives();
-    renderOpportunities();
-    renderScreener();
-    renderAnalyses();
+    renderSnapshot(); setInterval(updateBanner, 300000);
     loadCalcPrefs();
     bindUI();
     $$("input[type=number]").forEach((i) => (i.inputMode = "decimal"));
-    $$("label").forEach((l) => { const i = l.parentElement.querySelector("input"); if (i && i.id) l.htmlFor = i.id; });
     $$(".btn-group").forEach((g) => g.setAttribute("role", "group"));
     calcPosition();
     calcExpectancy();
-    initJournal(); initSettings(); initMartin(); renderEarnRadar();
+    initJournal(); initSettings(); initMartin();
     renderWatchlist();
     if (getFinnhubKey()) $("#apiStatus").textContent = "Finnhub-Key aktiv (lokal gespeichert)";
     loadMarketData();
     [["mlTvChart", "NASDAQ:QQQ"], ["qqTvChart", "NASDAQ:QQQ"], ["gcrTvChart", "BINANCE:BTCUSDT"]].forEach(([id, sy]) => {
       const h = document.getElementById(id); if (!h) return;
-      new IntersectionObserver((en, ob) => { if (en[0].isIntersecting) { ob.disconnect(); loadTradingViewInto(id, sy); } }, { rootMargin: "300px" }).observe(h);
+      new IntersectionObserver((en, ob) => { if (en[0].isIntersecting) { ob.disconnect(); if (!h.querySelector("iframe")) loadTradingViewInto(id, sy); } }, { rootMargin: "300px" }).observe(h);
     });
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
     { let t; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(drawChart, 150); }); }

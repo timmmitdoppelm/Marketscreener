@@ -6,7 +6,7 @@
 <title>Pulse Dashboard</title>
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-IXUKMl0FAZ54D+SrwSUuH5kTSetz5M0dLoK4qvw3Tio='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-iw+psk1jGC9Qwfu+BE1T5PD+e5CG8FyYx3FXVbal5gM='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -25,7 +25,6 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 
 .jump-nav { position: sticky; top: 0; z-index: 100; display: flex; gap: 4px; padding: 0 24px; width: 100%; min-width: 0; height: var(--nav-h); background: rgba(10,10,11,.92); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); overflow-x: auto; align-items: center; }
 .jump-nav a { color: var(--text-muted); text-decoration: none; font-size: 12px; font-weight: 500; padding: 6px 12px; border-radius: 6px; white-space: nowrap; transition: .15s; }
-.jump-nav a:hover { color: var(--text); background: var(--bg-hover); }
 .jump-nav a.active { color: var(--accent); background: rgba(110,231,183,.08); }
 
 .container { max-width: 1280px; margin: 0 auto; padding: 32px 24px 80px; }
@@ -103,12 +102,25 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 .controls { display: flex; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; }
 .btn-group { display: flex; flex-wrap: wrap; max-width: 100%; gap: 3px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
 .btn { font-family: var(--font); font-size: 12px; font-weight: 600; color: var(--text-muted); background: transparent; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; transition: .15s; }
-.btn:hover { color: var(--text); background: var(--bg-hover); }
+.btn:disabled { opacity: .65; cursor: wait; }
 .btn.active { color: var(--bg); background: var(--accent); }
 .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
 .pill { font-size: 11px; font-weight: 600; color: var(--text-muted); background: var(--bg-card); border: 1px solid var(--border); padding: 5px 10px; border-radius: 20px; cursor: pointer; transition: .15s; }
-.pill:hover { border-color: var(--border-light); color: var(--text); }
 .pill.active { background: rgba(110,231,183,.12); border-color: var(--accent); color: var(--accent); }
+.watch-source { display: block; font-size: 11px; }
+.watch-del { padding: 2px 8px; }
+
+@media (hover: hover) {
+  .jump-nav a:not(.active):hover, .btn:not(.active):enabled:hover { color: var(--text); background: var(--bg-hover); }
+  .pill:not(.active):hover { border-color: var(--border-light); color: var(--text); }
+}
+@media (pointer: coarse) {
+  .btn, .pill, input:not([type=checkbox]), select { min-height: 44px; }
+  .watch-del { min-width: 44px; }
+  .jump-nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  label:has(> input[type=checkbox]) { min-height: 44px; align-content: center; }
+}
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: -2px; }
 
 .calc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .calc-row { margin-bottom: 14px; }
@@ -525,28 +537,29 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
       <div class="card">
         <h3>Watchlist <span class="muted" style="font-weight:400;text-transform:none">(localStorage)</span></h3>
         <div class="controls" style="margin-bottom:12px">
-          <input type="text" id="watchInput" placeholder="Ticker z.B. AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:140px;outline:none" />
+          <input type="text" id="watchInput" aria-label="Watchlist-Ticker" aria-describedby="watchFeedback" placeholder="Ticker z. B. AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:140px;outline:none" />
           <button class="btn active" id="watchAddBtn">Hinzufügen</button>
           <button class="btn" id="watchRefreshBtn">Kurse aktualisieren</button>
         </div>
+        <p id="watchFeedback" class="hint" role="status"></p>
         <div class="table-wrap">
           <table class="data-table" id="watchTable">
             <thead><tr><th>Ticker</th><th>Kurs</th><th>1T%</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-        <p class="hint" style="margin-top:8px">Ticker aus dem Datenlauf nutzen den Stand in data.json. Ticker außerhalb fragt der Browser direkt bei Yahoo – das scheitert oft an CORS, dann bleibt die Zelle leer.</p>
+        <p class="hint" style="margin-top:8px">„Datenstand“ bezeichnet den zuletzt veröffentlichten Kurs. Für andere Ticker fragt der Browser Yahoo direkt; wenn der Abruf nicht klappt, steht dort „Kein Kurs verfügbar“.</p>
       </div>
       <div class="card">
         <h3>Expectancy-Rechner</h3>
         <p class="hint" style="margin-bottom:12px">Erwartungswert pro Trade = (Win% × Avg Win) − (Loss% × Avg Loss)</p>
         <div class="calc-row two-col">
-          <div><label>Winrate %</label><input type="number" id="expWinrate" value="45" step="1" min="0" max="100" /></div>
-          <div><label>Avg R Win</label><input type="number" id="expAvgWin" value="2" step="0.1" /></div>
+          <div><label for="expWinrate">Winrate %</label><input type="number" id="expWinrate" value="45" step="1" min="0" max="100" /></div>
+          <div><label for="expAvgWin">Avg R Win</label><input type="number" id="expAvgWin" value="2" step="0.1" /></div>
         </div>
         <div class="calc-row two-col">
-          <div><label>Avg R Loss</label><input type="number" id="expAvgLoss" value="1" step="0.1" /></div>
-          <div><label>Trades / Monat</label><input type="number" id="expTrades" value="20" step="1" /></div>
+          <div><label for="expAvgLoss">Avg R Loss</label><input type="number" id="expAvgLoss" value="1" step="0.1" /></div>
+          <div><label for="expTrades">Trades / Monat</label><input type="number" id="expTrades" value="20" step="1" /></div>
         </div>
         <div class="result-grid" style="margin-top:8px">
           <div><div class="result-label">Expectancy (R)</div><div class="result-value sm" id="expResult">—</div></div>
@@ -562,15 +575,16 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
         Optional: <a href="https://finnhub.io" target="_blank" rel="noopener" style="color:var(--accent)">Finnhub</a> Free-Key (60 Calls/Min) für stabilere US-Quotes – wird nur lokal im Browser gespeichert.
       </p>
       <div class="controls">
-        <input type="password" id="finnhubKey" placeholder="Finnhub API Key (optional)" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:280px;max-width:100%;outline:none" autocomplete="off" />
+        <input type="password" id="finnhubKey" aria-label="Finnhub API-Schlüssel (optional)" placeholder="Finnhub API Key (optional)" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:280px;max-width:100%;outline:none" autocomplete="off" />
         <button class="btn active" id="saveKeyBtn">Key speichern</button>
         <button class="btn" id="clearKeyBtn">Key löschen</button>
-        <button class="btn" id="refreshAllBtn">Alle Daten neu laden</button>
+        <button class="btn" id="refreshAllBtn" aria-describedby="refreshFeedback">Alle Daten neu laden</button>
         <button class="btn" id="expBtn">Einstellungen exportieren</button>
         <button class="btn" id="impBtn">Importieren</button>
         <input type="file" id="impFile" accept="application/json" hidden />
         <label class="muted" style="font-size:12px"><input type="checkbox" id="expKey" /> Finnhub-Key mitexportieren</label>
       </div>
+      <p class="hint" id="refreshFeedback" role="status"></p>
       <p class="hint" id="apiStatus">Kein Finnhub-Key – Yahoo + CoinGecko aktiv</p>
     </div>
     <div class="card" style="margin-top:14px" id="earnRadar"></div>
@@ -667,8 +681,8 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
     <div class="card" style="margin-bottom:16px"><h3>Entwicklung im Jahresverlauf</h3><ul class="change-list" style="margin:0"><li><span class="tag">Jan</span><span>Risiko 0,3–0,4 % statt 0,5 %, Watchlists, schrittweiser Aufbau; Breakeven-Beispiele</span></li><li><span class="tag">Feb</span><span>Schwächerer Markt: bessere Rückläufe für Shorts; Breakeven noch üblich</span></li><li><span class="tag">Mär</span><span>Watchlist-Regeln; kein tägliches Textjournal mehr; engerer Stopstil passt zu ihm</span></li><li><span class="tag">Apr</span><span>Gewinnrückgabe und Drawdowns wichtiger; MSTR-Fall weicht von geplanter Verlustbegrenzung ab</span></li><li><span class="tag">Mai</span><span>Große Gewinner belasten; Teilverkäufe; Liquidität/Ausführung rücken nach vorn</span></li><li><span class="tag">Jun</span><span>Wochen-Entries getestet; offene Gewinne nur teils fürs Sizing; Plan vs. Ausführung getrennt</span></li><li><span class="tag">Jul</span><span>Schwache Leader + negatives Trade-Feedback → Shortversuche; frühe Versuche kosten Zuversicht</span></li><li><span class="tag">Aug</span><span>Großes Long-Engagement, ca. 20–25 % Drawdown; Alerts, gestaffelte Orders</span></li><li><span class="tag">Sep</span><span>Tag ohne neue Trades; Stops außerhalb der Regelzeit diskutiert</span></li></ul><p class="hint" style="margin-top:10px">Lesart laut Zusammenfassung: eher Anpassungen als ein unveränderliches Regelwerk.</p></div>
     <div class="card" style="margin-bottom:16px"><h3>Risikoangaben richtig lesen</h3>
 <p class="hint" style="margin-bottom:10px">Stopabstand, Positionsgröße und Kontorisiko sind verschiedene Dinge: Der geplante Verlust gilt nur, wenn der Stop wirklich dort ausführt. Ein Gap verändert das Bild (Beispiel aus der Zusammenfassung: 25 % Gewicht, 1 % Stop = 0,25 % Konto; 20 % Gap = 5 % Konto).</p>
-<div class="calc-row two-col"><div><label>Position (% vom Konto)</label><input type="number" id="rkPos" value="25" step="1" min="0" /></div><div><label>Stopabstand (%)</label><input type="number" id="rkStop" value="1" step="0.1" min="0" /></div></div>
-<div class="calc-row"><label>Gap gegen die Position (%)</label><input type="number" id="rkGap" value="20" step="1" min="0" /></div>
+<div class="calc-row two-col"><div><label for="rkPos">Position (% vom Konto)</label><input type="number" id="rkPos" value="25" step="1" min="0" /></div><div><label for="rkStop">Stopabstand (%)</label><input type="number" id="rkStop" value="1" step="0.1" min="0" /></div></div>
+<div class="calc-row"><label for="rkGap">Gap gegen die Position (%)</label><input type="number" id="rkGap" value="20" step="1" min="0" /></div>
 <p style="font-family:var(--mono);font-size:14px;margin-top:8px" id="rkOut"></p></div>
 
 
@@ -715,7 +729,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
           <button class="btn" data-sym="AMEX:SPY">SPY</button>
           <button class="btn" data-sym="AMEX:IWM">IWM</button>
         </div>
-        <input type="text" id="mlCustomSym" placeholder="z.B. NASDAQ:AAPL oder BINANCE:BTCUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:220px;max-width:100%;outline:none" />
+        <input type="text" id="mlCustomSym" aria-label="Symbol für den Martin-Luk-Chart" placeholder="z.B. NASDAQ:AAPL oder BINANCE:BTCUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:220px;max-width:100%;outline:none" />
         <button class="btn active" id="mlCustomSymBtn">Chart laden</button>
       </div>
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
@@ -869,7 +883,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
           <button class="btn" data-sym="NASDAQ:MSTR">MSTR</button>
           <button class="btn" data-sym="AMEX:SPY">SPY</button>
         </div>
-        <input type="text" id="qqCustomSym" placeholder="z.B. NASDAQ:AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:180px;max-width:100%;outline:none" />
+        <input type="text" id="qqCustomSym" aria-label="Symbol für den Qullamaggie-Chart" placeholder="z.B. NASDAQ:AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:180px;max-width:100%;outline:none" />
         <button class="btn active" id="qqCustomSymBtn">Chart laden</button>
       </div>
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
@@ -1043,7 +1057,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
           <button class="btn" data-sym="BINANCE:SOLUSDT">SOL</button>
           <button class="btn" data-sym="BINANCE:DOGEUSDT">DOGE</button>
         </div>
-        <input type="text" id="gcrCustomSym" placeholder="z.B. BINANCE:DOGEUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:200px;max-width:100%;outline:none" />
+        <input type="text" id="gcrCustomSym" aria-label="Symbol für den Krypto-Chart" placeholder="z.B. BINANCE:DOGEUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:200px;max-width:100%;outline:none" />
         <button class="btn active" id="gcrCustomSymBtn">Chart laden</button>
       </div>
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
@@ -1073,12 +1087,12 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
     <div class="section-header"><span class="section-num">12</span><h2>Trade-Journal</h2><span class="section-desc">lokal gespeichert (localStorage) · Export per CSV</span></div>
     <div class="tables-grid">
       <div class="card"><h3>Neuer Trade</h3>
-        <div class="calc-row two-col"><div><label>Datum</label><input type="date" id="jnDate" /></div><div><label>Ticker</label><input type="text" id="jnTicker" maxlength="12" placeholder="NVDA" /></div></div>
-        <div class="calc-row two-col"><div><label>Richtung</label><select id="jnDir"><option value="1">Long</option><option value="-1">Short</option></select></div>
-          <div><label>Setup</label><select id="jnSetup"><option>Breakout</option><option>Episodic Pivot</option><option>Parabolic Short</option><option>Pullback</option><option>Contrarian</option><option>Sonstiges</option></select></div></div>
-        <div class="calc-row two-col"><div><label>Entry</label><input type="number" id="jnEntry" step="0.01" /></div><div><label>Stop</label><input type="number" id="jnStop" step="0.01" /></div></div>
-        <div class="calc-row two-col"><div><label>Exit (leer = offen)</label><input type="number" id="jnExit" step="0.01" /></div><div><label>Stück</label><input type="number" id="jnQty" step="1" /></div></div>
-        <div class="calc-row"><label>Notiz</label><input type="text" id="jnNote" maxlength="140" /></div>
+        <div class="calc-row two-col"><div><label for="jnDate">Datum</label><input type="date" id="jnDate" /></div><div><label for="jnTicker">Ticker</label><input type="text" id="jnTicker" maxlength="12" placeholder="NVDA" /></div></div>
+        <div class="calc-row two-col"><div><label for="jnDir">Richtung</label><select id="jnDir"><option value="1">Long</option><option value="-1">Short</option></select></div>
+          <div><label for="jnSetup">Setup</label><select id="jnSetup"><option>Breakout</option><option>Episodic Pivot</option><option>Parabolic Short</option><option>Pullback</option><option>Contrarian</option><option>Sonstiges</option></select></div></div>
+        <div class="calc-row two-col"><div><label for="jnEntry">Entry</label><input type="number" id="jnEntry" step="0.01" /></div><div><label for="jnStop">Stop</label><input type="number" id="jnStop" step="0.01" /></div></div>
+        <div class="calc-row two-col"><div><label for="jnExit">Exit (leer = offen)</label><input type="number" id="jnExit" step="0.01" /></div><div><label for="jnQty">Stück</label><input type="number" id="jnQty" step="1" /></div></div>
+        <div class="calc-row"><label for="jnNote">Notiz</label><input type="text" id="jnNote" maxlength="140" /></div>
         <div class="controls"><button class="btn active" id="jnSave">Speichern</button><button class="btn btn-link" id="jnCancel" hidden>Abbrechen</button><button class="btn btn-link" id="jnFromCalc">Aus Rechner übernehmen</button></div>
         <p class="hint neg" id="jnMsg" role="status"></p>
       </div>

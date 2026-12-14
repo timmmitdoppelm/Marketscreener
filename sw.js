@@ -1,10 +1,23 @@
-const V = "pulse-v6", SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js"];
-self.addEventListener("install", (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
-self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== V).map((x) => caches.delete(x)))).then(() => clients.claim())));
+const V = "pulse-v7", SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js"];
+self.addEventListener("install", (e) => e.waitUntil((async () => {
+  const cache = await caches.open(V);
+  await cache.addAll(SHELL);
+  await cache.add(new Request("data.json", { cache: "no-cache" })).catch(() => {});
+  await self.skipWaiting();
+})()));
+self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => /^pulse-v\d+$/.test(x) && x !== V).map((x) => caches.delete(x)))).then(() => clients.claim())));
 // Network-first (frische data.json), Cache als Offline-Fallback
 self.addEventListener("fetch", (e) => {
   const r = e.request;
-  if (r.method !== "GET" || new URL(r.url).origin !== location.origin) return;
-  e.respondWith(fetch(r).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(V).then((c) => c.put(r, cp)); } return res; })
-    .catch(() => caches.match(r).then((m) => m || caches.match("./"))));
+  if (r.method !== "GET" || !r.url.startsWith(self.registration.scope)) return;
+  e.respondWith((async () => {
+    try {
+      const res = await fetch(r);
+      if (res.ok) { const copy = res.clone(); await caches.open(V).then((c) => c.put(r, copy)).catch(() => {}); }
+      return res;
+    } catch {
+      const cache = await caches.open(V);
+      return await cache.match(r) || (r.mode === "navigate" ? await cache.match("./") : null) || Response.error();
+    }
+  })());
 });
