@@ -770,6 +770,8 @@
   }
 
   function calcPosition() {
+    $$("#dirLong, #dirShort, [data-ccy], #stopSingle, #stopTwo")
+      .forEach((button) => button.setAttribute("aria-pressed", String(button.classList.contains("active"))));
     const inputs = {
       entry: $("#calcEntry").value, stop1: $("#calcStop").value, stop2: $("#calcStop2").value,
       risk: $("#calcRisk").value, account: $("#calcAccount").value

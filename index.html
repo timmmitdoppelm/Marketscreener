@@ -6,7 +6,7 @@
 <title>Pulse Dashboard</title>
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-iw+psk1jGC9Qwfu+BE1T5PD+e5CG8FyYx3FXVbal5gM='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-kXtkgq7U+jbmcF2OguCEsbuGw3WCUgJqY/z72Mhoz1Q='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -124,7 +124,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .calc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .calc-row { margin-bottom: 14px; }
-.calc-row label { display: block; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 5px; }
+.calc-row label, .calc-row .group-label { display: block; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 5px; }
 .calc-row.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .calc-row input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: var(--mono); font-size: 14px; padding: 9px 12px; outline: none; transition: border-color .15s; }
 .calc-row input:focus { border-color: var(--accent); }
@@ -444,11 +444,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <div class="section-header"><span class="section-num">07</span><h2>Traderechner</h2><span class="section-desc">Risikobasiert · 1- & 2-Stop-System</span></div>
     <div class="calc-grid">
       <div class="card calc-inputs">
-        <div class="calc-row"><label>Richtung</label>
-          <div class="btn-group"><button class="btn active" id="dirLong">▲ LONG</button><button class="btn" id="dirShort">▼ SHORT</button></div>
+        <div class="calc-row"><span class="group-label" id="calcDirectionLabel">Richtung</span>
+          <div class="btn-group" aria-labelledby="calcDirectionLabel"><button class="btn active" id="dirLong">▲ LONG</button><button class="btn" id="dirShort">▼ SHORT</button></div>
         </div>
-        <div class="calc-row"><label>Währung (nur Anzeige, keine Umrechnung)</label>
-          <div class="btn-group"><button class="btn active" data-ccy="USD">$ USD</button><button class="btn" data-ccy="EUR">€ EUR</button></div>
+        <div class="calc-row"><span class="group-label" id="calcCurrencyLabel">Währung (nur Anzeige, keine Umrechnung)</span>
+          <div class="btn-group" aria-labelledby="calcCurrencyLabel"><button class="btn active" data-ccy="USD">$ USD</button><button class="btn" data-ccy="EUR">€ EUR</button></div>
         </div>
         <div class="calc-row two-col">
           <div><label for="calcEntry">Entry</label><input type="number" id="calcEntry" value="150" step="0.01" /></div>
@@ -465,8 +465,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         </div>
         <div class="calc-row"><label for="calcTicker">Ticker (optional, für Earnings-Check)</label><input type="text" id="calcTicker" maxlength="12" placeholder="NVDA" /></div>
         <div class="calc-row"><label for="calcRiskPct">Risiko in % vom Konto (setzt Max. Risiko)</label><input type="number" id="calcRiskPct" step="0.05" min="0" /></div>
-        <div class="calc-row"><label>Stop-System</label>
-          <div class="btn-group">
+        <div class="calc-row"><span class="group-label" id="calcStopSystemLabel">Stop-System</span>
+          <div class="btn-group" aria-labelledby="calcStopSystemLabel">
             <button class="btn active" id="stopSingle">Single Stop</button>
             <button class="btn" id="stopTwo">2-Stop System</button>
           </div>
