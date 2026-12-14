@@ -1,3 +1,9 @@
+## 2026-12-14 – Deploy-Check & Session-Banner
+
+- `scripts/verify-pages.mjs` + Workflow `verify-pages`: prüft die öffentliche Pages-`data.json` (kein DEMO, Alter je nach US-Handelstag).
+- Banner: am Wochenende/Feiertag höhere Veraltet-Schwelle (80h statt 26h); Session-Text unterscheidet Feiertag/Wochenende.
+- `update-data`: Schedule-Builds an NY-Feiertagen überspringen; manuell (`workflow_dispatch`) weiterhin möglich.
+
 # Pulse Dashboard – Änderungsübersicht (Stand 05.12.2026)
 
 Zweck: Dokument zum Gegenprüfen (z. B. mit Cursor). Ausgangspunkt war die hochgeladene `pulse-dashboard.html` (~100 KB, 1759 Zeilen). Alle Aussagen unten wurden nur per Syntax-Check, Static-Checks und jsdom-Tests mit Zufallsdaten (`MOCK=1`) geprüft – **nicht** gegen Live-APIs oder in echten Browsern.

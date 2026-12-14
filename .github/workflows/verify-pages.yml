@@ -1,0 +1,26 @@
+name: verify-pages
+on:
+  workflow_dispatch:
+  schedule:
+    # Mo–Fr alle 2 Stunden (UTC) – grobe Abdeckung der US-Session
+    - cron: "15 12-23/2 * * 1-5"
+  workflow_run:
+    workflows: ["update-data"]
+    types: [completed]
+
+jobs:
+  check:
+    # Nach update-data nur prüfen, wenn der Build grün war
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Kurz warten (Pages/CDN)
+        if: ${{ github.event_name == 'workflow_run' }}
+        run: sleep 90
+      - name: Live data.json prüfen
+        run: node scripts/verify-pages.mjs
+        env:
+          PAGES_URL: https://timmmitdoppelm.github.io/Marketscreener

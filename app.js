@@ -204,13 +204,26 @@
     }
   }
 
-  const HOL = ["2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31","2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24"];
+  const HOL = ["2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-04-02","2027-05-31","2027-06-19","2027-07-05","2027-09-06","2027-11-25","2027-12-24"];
+  function nyParts(now = new Date()) {
+    return Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map((p) => [p.type, p.value]));
+  }
+  function isUsTradingDay(now = new Date()) {
+    const pt = nyParts(now);
+    const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[pt.weekday];
+    const ymd = `${pt.year}-${pt.month}-${pt.day}`;
+    return day >= 1 && day <= 5 && !HOL.includes(ymd);
+  }
+  /** Ab wann LIVE-Daten als „veraltet“ gelten: an Handelstagen enger, am Wochenende/Feiertag toleranter. */
+  function staleHoursLimit(now = new Date()) {
+    return isUsTradingDay(now) ? 26 : 80;
+  }
   function updateSessionClock() {
     const now = new Date();
-    const pt = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map((p) => [p.type, p.value]));
+    const pt = nyParts(now);
     const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[pt.weekday];
     const mins = +pt.hour * 60 + +pt.minute, ymd = `${pt.year}-${pt.month}-${pt.day}`;
-    let state = "Closed", detail = "Wochenende / Feiertag";
+    let state = "Closed", detail = HOL.includes(ymd) ? "US-Feiertag" : "Wochenende";
     if (day >= 1 && day <= 5 && !HOL.includes(ymd)) {
       if (mins >= 4 * 60 && mins < 9 * 60 + 30) { state = "Pre-Market"; detail = "04:00–09:30 ET"; }
       else if (mins >= 9 * 60 + 30 && mins < 16 * 60) { state = "OPEN"; detail = "09:30–16:00 ET"; }
@@ -1288,9 +1301,11 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     else if (DATASTATE === "demo") txt = "DEMO – Platzhalterdaten. Die Action „update-data“ ist noch nicht gelaufen.";
     else {
       const hrs = (Date.now() - new Date(META.generated)) / 36e5, when = new Date(META.generated).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+      const lim = staleHoursLimit();
+      const sessionNote = isUsTradingDay() ? "" : " · kein US-Handelstag (höhere Alters-Toleranz)";
       if (!Number.isFinite(hrs)) txt = "LIVE-Daten ohne gültigen Zeitstempel.";
-      else if (hrs > 26) txt = `LIVE-Daten, aber veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
-      else { cls = "ok"; txt = `LIVE · Stand ${when}`; }
+      else if (hrs > lim) txt = `LIVE-Daten, aber veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
+      else { cls = "ok"; txt = `LIVE · Stand ${when}${sessionNote}`; }
       if (META.partial) { cls = "warn"; txt += ` · Teilweise Daten (${META.failed ?? "?"} Abrufe fehlgeschlagen)`; }
     }
     b.className = "status-banner " + cls; b.textContent = txt;
@@ -1304,7 +1319,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       const j = clean(await r.json()); META = j.meta || {}; DEMO = !!META.demo || !j.regime; DATASTATE = DEMO ? "demo" : "live";
       if (!DEMO) { ["changes", "history", "regime", "health", "narratives", "opportunities", "screener"].forEach((k) => { if (j[k]) DATA[k] = j[k]; }); STATIC_Q = j.quotes || null; MARTIN = j.martin || null; EARN = j.earnings || null; }
     } catch (_) { DEMO = true; DATASTATE = "missing"; }
-    { const oh = $("#overview .section-header"); if (oh && !DEMO && META.generated) { const hrs = (Date.now() - new Date(META.generated)) / 36e5, b = document.createElement("span"); b.className = "badge " + (hrs > 26 ? "offline" : "live"); b.style.margin = "0 0 0 8px"; b.textContent = "Daten: vor " + (hrs < 1 ? Math.round(hrs * 60) + " Min." : hrs < 48 ? Math.round(hrs) + " Std." : Math.round(hrs / 24) + " Tagen"); oh.insertBefore(b, oh.querySelector(".section-desc")); } }
+    { const oh = $("#overview .section-header"); if (oh && !DEMO && META.generated) { const hrs = (Date.now() - new Date(META.generated)) / 36e5, b = document.createElement("span"); b.className = "badge " + (hrs > staleHoursLimit() ? "offline" : "live"); b.style.margin = "0 0 0 8px"; b.textContent = "Daten: vor " + (hrs < 1 ? Math.round(hrs * 60) + " Min." : hrs < 48 ? Math.round(hrs) + " Std." : Math.round(hrs / 24) + " Tagen"); oh.insertBefore(b, oh.querySelector(".section-desc")); } }
     ["regime", "health", "narratives", "opportunities", "screener"].forEach((id) => {
       const h = $("#" + id + " .section-header"); if (!h) return;
       const b = document.createElement("span"); b.className = "badge " + (DEMO ? "offline" : "live"); b.style.margin = "0 0 0 8px";

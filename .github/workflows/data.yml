@@ -1,6 +1,10 @@
 name: update-data
 on:
-  schedule: [{ cron: "*/15 8-14 * * 1-5" }, { cron: "*/30 15-21 * * 1-5" }, { cron: "30 22 * * 1-5" }]
+  schedule:
+    # Nur Mo–Fr (UTC-Fenster deckt US-Session grob ab)
+    - cron: "*/15 8-14 * * 1-5"
+    - cron: "*/30 15-21 * * 1-5"
+    - cron: "30 22 * * 1-5"
   workflow_dispatch:
 permissions: { contents: write }
 concurrency: update-data
@@ -9,16 +13,45 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: US-Session (New York) prüfen
+        id: sess
+        run: |
+          python3 - <<'PY'
+          import os
+          from datetime import datetime
+          try:
+              from zoneinfo import ZoneInfo
+          except ImportError:
+              import subprocess, sys
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "tzdata", "-q"])
+              from zoneinfo import ZoneInfo
+          HOL = {"2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-04-02","2027-05-31","2027-06-19","2027-07-05","2027-09-06","2027-11-25","2027-12-24"}
+          now = datetime.now(ZoneInfo("America/New_York"))
+          ymd = now.strftime("%Y-%m-%d")
+          wd = now.weekday()
+          trading = (wd < 5) and (ymd not in HOL)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"trading={'true' if trading else 'false'}\n")
+              f.write(f"ny_date={ymd}\n")
+          print(f"NY {ymd} weekday={wd} trading={trading}")
+          PY
+      - name: Hinweis Nicht-Handelstag
+        if: ${{ steps.sess.outputs.trading == 'false' && github.event_name == 'schedule' }}
+        run: echo "Schedule an Nicht-Handelstag – Build wird übersprungen."
       - uses: actions/setup-node@v4
+        if: ${{ steps.sess.outputs.trading == 'true' || github.event_name == 'workflow_dispatch' }}
         with: { node-version: 20 }
-      - name: Build data.json (bricht bei Fehler/ungültigem Ergebnis ab, alter Stand bleibt)
+      - name: Build data.json
+        if: ${{ steps.sess.outputs.trading == 'true' || github.event_name == 'workflow_dispatch' }}
         run: node scripts/build-data.mjs
         env:
           FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
           TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}
       - name: Schema prüfen
+        if: ${{ steps.sess.outputs.trading == 'true' || github.event_name == 'workflow_dispatch' }}
         run: node scripts/validate-data.mjs data.json
       - name: Commit nur bei echter Änderung
+        if: ${{ steps.sess.outputs.trading == 'true' || github.event_name == 'workflow_dispatch' }}
         run: |
           git config user.name "pulse-bot" && git config user.email "bot@users.noreply.github.com"
           git add data.json

@@ -1,3 +1,3 @@
 { "name": "pulse-dashboard", "private": true, "type": "module",
-  "scripts": { "test": "node scripts/smoke.mjs", "test:dom": "node tests/dom-smoke.cjs", "csp": "node scripts/csp-hash.mjs", "test:e2e": "playwright test", "build:mock": "MOCK=1 OUT=/tmp/data.json node scripts/build-data.mjs" },
+  "scripts": { "test": "node scripts/smoke.mjs", "verify:pages": "node scripts/verify-pages.mjs", "test:dom": "node tests/dom-smoke.cjs", "csp": "node scripts/csp-hash.mjs", "test:e2e": "playwright test", "build:mock": "MOCK=1 OUT=/tmp/data.json node scripts/build-data.mjs" },
   "devDependencies": { "jsdom": "^24.0.0", "@playwright/test": "^1.45.0", "http-server": "^14.1.1" } }
