@@ -16,7 +16,9 @@ smoke checks; the mock build does not overwrite the checked-in snapshot.
 The Fragen button answers from the loaded snapshot and, when a Gemini key is
 saved in the browser, adds a short note from Gemini Flash-Lite. It asks with
 web search first. The free tier does not include Google Search grounding, so
-a rejection is answered again without search and the source line says so. Each part names its source. `chat.js`
+a rejection is answered again without search and the source line says so.
+If Gemini 3.5 Flash-Lite is unavailable, the chat tries Gemini 3.1 Flash-Lite
+and then the Flash-Lite alias. Each part names its source. `chat.js`
 loads on the first open and is not part of the service-worker precache.
 
 ## GitHub Pages pipeline

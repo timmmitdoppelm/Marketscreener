@@ -213,15 +213,25 @@ function clip(value) {
   return (dot > 400 ? cut.slice(0, dot + 1) : cut) + " …";
 }
 
-export const MODEL = "gemini-3.5-flash-lite";
-const MODEL_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
+export const MODELS = [
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
+  { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite" },
+  { id: "gemini-flash-lite-latest", label: "Gemini Flash-Lite" },
+];
+export const MODEL = MODELS[0].id;
 const GEMINI_KEY = /^[A-Za-z0-9._-]{20,200}$/;
 const MODEL_RULES = "Du ergänzt auf Deutsch in höchstens 90 Wörtern, was eine Websuche zur Frage hergibt. Die Datenstand-Fakten sind schon gezeigt und gelten. Widersprich ihnen nicht und erfinde keine Kaufzone. Keine Anlageberatung und keine HTML-Tags. Wenn die Suche nichts Belastbares findet, sag das in einem Satz.";
 const MODEL_ONLY_RULES = "Du ergänzt auf Deutsch in höchstens 90 Wörtern aus deinem Modellwissen, ohne eine Websuche. Die Datenstand-Fakten sind schon gezeigt und gelten. Widersprich ihnen nicht und erfinde keine Kaufzone. Sag in einem Satz, dass keine aktuelle Websuche vorliegt. Keine Anlageberatung und keine HTML-Tags.";
-const QUOTA_SOURCE = "Quelle: Gemini 3.5 Flash-Lite, ohne Websuche. In der kostenlosen Stufe ist die Google-Suche nicht enthalten. Keine Anlageberatung.";
 
-function webSource() {
-  return { type: "source", text: "Quelle: Internet · Gemini 3.5 Flash-Lite. Keine Anlageberatung." };
+function webSource(label) {
+  return { type: "source", text: "Quelle: Internet · " + label + ". Keine Anlageberatung." };
+}
+
+function plainSource(label, limit) {
+  const why = limit
+    ? "In der kostenlosen Stufe ist die Google-Suche nicht enthalten."
+    : "Die Websuche war gerade nicht erreichbar.";
+  return { type: "source", text: "Quelle: " + label + ", ohne Websuche. " + why + " Keine Anlageberatung." };
 }
 
 function httpsLink(uri, title) {
@@ -255,8 +265,12 @@ function readModel(payload, source) {
   return [text(answer ? clip(answer) : "Dazu gibt es keine kurze Ergänzung."), source(), ...links];
 }
 
-async function askModel({ cleanKey, question, dataText, signal, search }) {
-  const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(12000) : null;
+function stopped(error) {
+  return error?.name === "AbortError" || error?.code === "key";
+}
+
+async function askModel({ model, cleanKey, question, dataText, signal, search, limit }) {
+  const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(8000) : null;
   const limited = timeout && signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : (signal || timeout);
   const body = {
     systemInstruction: { parts: [{ text: search ? MODEL_RULES : MODEL_ONLY_RULES }] },
@@ -264,14 +278,14 @@ async function askModel({ cleanKey, question, dataText, signal, search }) {
     generationConfig: { maxOutputTokens: 700, temperature: 0.2 },
   };
   if (search) body.tools = [{ google_search: {} }];
-  const response = await fetch(MODEL_URL, {
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model.id + ":generateContent", {
     method: "POST",
     signal: limited,
     headers: { "Content-Type": "application/json", "x-goog-api-key": cleanKey },
     body: JSON.stringify(body),
   });
   if (!response.ok) throw modelError(response.status);
-  return readModel(await response.json(), search ? webSource : () => ({ type: "source", text: QUOTA_SOURCE }));
+  return readModel(await response.json(), () => (search ? webSource(model.label) : plainSource(model.label, limit)));
 }
 
 export async function internetAnswer({ question, dataText, key, signal, cache }) {
@@ -281,15 +295,30 @@ export async function internetAnswer({ question, dataText, key, signal, cache })
   }
   const cacheKey = question.trim().toLowerCase() + "\n" + dataText;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
-  let parts;
-  try {
-    parts = await askModel({ cleanKey, question, dataText, signal, search: true });
-  } catch (error) {
-    if (error?.code !== "limit") throw error;
-    parts = await askModel({ cleanKey, question, dataText, signal, search: false });
+  let allowSearch = true;
+  let last = null;
+  for (const model of MODELS) {
+    if (allowSearch) {
+      try {
+        const found = await askModel({ model, cleanKey, question, dataText, signal, search: true, limit: false });
+        cache.set(cacheKey, found);
+        return found;
+      } catch (error) {
+        if (stopped(error)) throw error;
+        if (error?.code === "limit") allowSearch = false;
+        last = error;
+      }
+    }
+    try {
+      const found = await askModel({ model, cleanKey, question, dataText, signal, search: false, limit: !allowSearch });
+      cache.set(cacheKey, found);
+      return found;
+    } catch (error) {
+      if (stopped(error)) throw error;
+      last = error;
+    }
   }
-  cache.set(cacheKey, parts);
-  return parts;
+  throw last;
 }
 
 function render(article, parts) {

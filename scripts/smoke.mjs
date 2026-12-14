@@ -113,7 +113,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v15")) fail("Service-Worker-Version ist nicht pulse-v15");
+if (!sw.includes("pulse-v16")) fail("Service-Worker-Version ist nicht pulse-v16");
 const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {
@@ -167,6 +167,20 @@ if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemi
     if (quotaCalls.join() !== "search,plain") fail("Abgelehnte Websuche muss ohne Suche erneut fragen");
     if (!limited.some((part) => part.text === "Modellhinweis ohne aktuelle Websuche.")) fail("Antwort ohne Websuche fehlt");
     if (!limited.some((part) => part.text && part.text.includes("kostenlosen Stufe"))) fail("Quelle muss die kostenlose Stufe nennen");
+    const switched = [];
+    globalThis.fetch = async (url, init) => {
+      const href = String(url);
+      const id = href.split("/models/")[1].split(":")[0];
+      const body = JSON.parse(init.body);
+      switched.push(id + (body.tools ? ":search" : ":plain"));
+      if (id === "gemini-3.5-flash-lite") return new Response("down", { status: body.tools ? 429 : 503 });
+      if (id === "gemini-3.1-flash-lite" && !body.tools) return Response.json({ candidates: [{ content: { parts: [{ text: "Antwort vom Ausweichmodell." }] } }] });
+      return new Response("down", { status: 503 });
+    };
+    const fallback = await internetAnswer({ question: "Ausfall", dataText: "Daten", key: dotted, signal: undefined, cache: new Map() });
+    if (switched.join() !== "gemini-3.5-flash-lite:search,gemini-3.5-flash-lite:plain,gemini-3.1-flash-lite:plain") fail("Ausfall muss das nächste günstige Modell fragen: " + switched.join());
+    if (!fallback.some((part) => part.text === "Antwort vom Ausweichmodell.")) fail("Antwort des Ausweichmodells fehlt");
+    if (!fallback.some((part) => part.text && part.text.includes("Gemini 3.1 Flash-Lite"))) fail("Quelle muss das Ausweichmodell nennen");
   } finally { globalThis.fetch = previous; }
 }
 // Fehlerpfad: zu kleines Universum → Exit ≠ 0, vorhandene data.json bleibt unverändert
