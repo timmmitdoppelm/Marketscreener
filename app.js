@@ -160,10 +160,11 @@
       if (!res) return { ok: false };
       const meta = res.meta || {};
       const closes = res.indicators?.quote?.[0]?.close || [];
-      const valid = closes.filter((c) => c != null);
+      const valid = closes.filter((c) => Number.isFinite(c) && c > 0);
       const last = meta.regularMarketPrice ?? valid[valid.length - 1];
+      if (!Number.isFinite(last) || last <= 0) return { ok: false };
       const prev = valid.length >= 2 ? valid[valid.length - 2] : meta.chartPreviousClose;
-      const weekAgo = valid.length >= 6 ? valid[valid.length - 6] : valid[0];
+      const weekAgo = valid.length >= 6 ? valid[valid.length - 6] : null;
       const d1 = prev ? ((last - prev) / prev) * 100 : meta.regularMarketChangePercent ?? null;
       const w1 = weekAgo ? ((last - weekAgo) / weekAgo) * 100 : null;
       return { price: last, d1, w1, ok: true, src: "yahoo" };

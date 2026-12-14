@@ -92,3 +92,20 @@ test("Offline bleibt der zuletzt gespeicherte Datenstand mit Hinweis sichtbar", 
     await expect(aapl.locator("td").nth(1)).not.toHaveText("—");
   } finally { await context.close(); }
 });
+
+test("Zwei Stops: Stückrundung hält das Budget ein und fehlende Stops blockieren", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#stopTwo").click();
+  for (const [id, value] of Object.entries({ calcEntry: "100", calcStop: "98", calcStop2: "90", calcStop1Pct: "50", calcRisk: "6" })) {
+    await page.locator("#" + id).fill(value);
+  }
+  await expect(page.locator("#calcShares")).toHaveText("0");
+  await expect(page.locator("#calcWarn")).toContainText("Risikobudget reicht nicht");
+  await page.locator("#calcRisk").fill("10");
+  await expect(page.locator("#calcShares")).toHaveText("1");
+  await expect(page.locator("#calcMaxLoss")).toHaveText("$10");
+  await expect(page.locator("#stopPlanTable tbody tr").first()).toContainText("0%");
+  await page.locator("#calcStop").fill("");
+  await expect(page.locator("#calcShares")).toHaveText("—");
+  await expect(page.locator("#calcWarn")).toContainText("Stop 1 fehlt");
+});

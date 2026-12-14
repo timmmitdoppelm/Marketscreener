@@ -1,3 +1,11 @@
+## 2026-12-14 – Rechner, Datenaktualisierung und Bedienung
+
+- Positionsrechner: prüft Pflichtfelder und Stop-Reihenfolge; die auf ganze Stücke verteilten Stops bleiben innerhalb des Risikobudgets. Der Plan zeigt die tatsächlichen Anteile und den geplanten Verlust.
+- Beide Aktualisieren-Buttons laden den veröffentlichten Datenstand erneut. Ein fehlgeschlagener Abruf verwirft den bestehenden Stand nicht; der Offline-Cache wird als solcher gekennzeichnet.
+- Die Score-Historie unterscheidet veröffentlichte und nachgerechnete Punkte. Historische Index-Health-Werte benötigen ausreichend SMA200-Vorlauf; fehlende Werte bleiben als Lücken sichtbar.
+- Watchlist-Rückmeldungen sind auch ohne Maus sichtbar. Eingabefelder haben eindeutige Labels, die wichtigsten Steuerelemente größere Touch-Ziele.
+- Der Datenlauf kann validierte Seiten-Artefakte direkt veröffentlichen und vergleicht anschließend die öffentliche `data.json` mit dem bereitgestellten Artefakt.
+
 ## 2026-12-14 – Historie, Charts, Watchlist
 
 - Score-Historie: die letzten ~90 Handelstage werden aus den 1-Jahres-Kerzen nachgerechnet. Schon veröffentlichte Tage bleiben stehen, der heutige Punkt ist der Live-Score. Earnings und Pre-Market werden nicht zurückgerechnet. Die Kurve nutzt das heutige Universum, nicht archivierte Snapshots.
