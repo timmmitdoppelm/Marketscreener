@@ -6,7 +6,7 @@
 <title>Pulse Dashboard</title>
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-j52D1Hb1dI0BECV1etcSh1Ii92VpND4zq9qVkx5GpPA='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-9gsPKT0XTslJ7pDJYLlEZy5Ax97rKQ3CT0AWsNZjxvk='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -95,6 +95,18 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 .health-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .health-grid .chart-card { grid-column: 1 / -1; }
 canvas { display: block; width: 100%; max-width: 100%; }
+.ov-summary, .ov-lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.ov-charts { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+.ov-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ov-card h3, .ov-charts h3, .ov-lists h3 { font-size: 13px; font-weight: 600; }
+.ov-hero { font-family: var(--mono); font-size: 40px; font-weight: 700; line-height: 1; margin-top: 12px; }
+.ov-hero small { display: block; margin-top: 6px; font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.ov-metrics { list-style: none; margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.ov-metrics li { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--text-muted); min-width: 0; }
+.ov-metrics b { font-family: var(--mono); font-weight: 600; }
+.ov-chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.ov-legend { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 11px; color: var(--text-muted); margin-top: 8px; }
+.ov-legend i { display: inline-block; width: 12px; height: 2px; margin-right: 5px; vertical-align: middle; }
 .health-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
 .health-score { font-family: var(--mono); font-size: 34px; font-weight: 700; }
 .health-state { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
@@ -171,7 +183,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 @media (max-width: 900px) {
   .exec-tiles { grid-template-columns: repeat(2, 1fr); }
-  .tables-grid, .regime-grid, .health-grid, .calc-grid { grid-template-columns: 1fr; }
+  .ov-summary, .ov-charts, .ov-lists, .tables-grid, .regime-grid, .health-grid, .calc-grid { grid-template-columns: 1fr; }
   .ma-grid { grid-template-columns: repeat(2, 1fr); }
   .rr-grid { grid-template-columns: repeat(3, 1fr); }
   .section-desc { display: none; }
@@ -342,7 +354,81 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <div class="section-header">
       <span class="section-num">01</span>
       <h2>Überblick</h2>
-      <span class="section-desc">Marktdaten · Was hat sich verändert?</span>
+      <span class="section-desc">Marktbild · Breite · Themen</span>
+    </div>
+    <div class="ov-summary">
+      <article class="card ov-card">
+        <h3>Momentum Regime</h3>
+        <div class="ov-hero"><span id="ovQqqWeek">—</span><small>QQQ · 1 Woche</small></div>
+        <ul class="ov-metrics">
+          <li><span>SPY · 1 Woche</span><b id="ovSpyWeek">—</b></li>
+          <li><span>QQQ · Abstand EMA20</span><b id="ovEma20">—</b></li>
+          <li><span>Regime · gegen Vortag</span><b id="ovRegimeDelta">—</b></li>
+        </ul>
+      </article>
+      <article class="card ov-card">
+        <h3>Aktien-Marktbreite</h3>
+        <div class="ov-hero"><span id="ovSma50">—</span><small id="ovSma50Label">Über SMA50</small></div>
+        <ul class="ov-metrics">
+          <li><span>Über SMA200</span><b id="ovSma200">—</b></li>
+          <li><span>Breite · 5 Tage</span><b id="ovBreadth5">—</b></li>
+          <li><span>Breite · 20 Tage</span><b id="ovBreadth20">—</b></li>
+        </ul>
+      </article>
+      <article class="card ov-card">
+        <h3>ETF-Marktbreite</h3>
+        <div class="ov-hero"><span id="ovEtfSma50">—</span><small>ETFs über SMA50</small></div>
+        <ul class="ov-metrics">
+          <li><span>Über EMA20</span><b id="ovEtfEma20">—</b></li>
+          <li><span>ETF-Breite · 5 Tage</span><b id="ovEtf5">—</b></li>
+          <li><span>ETF-Breite · 20 Tage</span><b id="ovEtf20">—</b></li>
+        </ul>
+      </article>
+    </div>
+    <div class="ov-charts">
+      <div class="card">
+        <div class="ov-chart-head">
+          <div>
+            <h3>QQQ · Tageskurse</h3>
+            <p class="hint" id="ovQqqNote" style="margin-top:2px">Schlusskurse aus dem letzten Datenstand, mit EMA10, EMA20 und SMA50.</p>
+          </div>
+          <div class="btn-group" id="qqqRanges" role="group" aria-label="Zeitraum der QQQ-Kurse">
+            <button class="btn" type="button" data-qqq-span="21">1M</button>
+            <button class="btn" type="button" data-qqq-span="63">3M</button>
+            <button class="btn active" type="button" data-qqq-span="120">6M</button>
+          </div>
+        </div>
+        <canvas id="qqqChart" height="280" role="img" aria-label="QQQ Schlusskurs mit EMA10, EMA20 und SMA50"></canvas>
+        <div class="ov-legend" aria-hidden="true"><span><i style="background:#e8e8ed"></i>Schluss</span><span><i style="background:#fbbf24"></i>EMA10</span><span><i style="background:#fb923c"></i>EMA20</span><span><i style="background:#f87171"></i>SMA50</span></div>
+      </div>
+      <div class="ov-side">
+        <div class="card">
+          <h3>Aktien-Breite</h3>
+          <p class="hint" id="ovBreadthNote" style="margin-top:2px">Tageswert des Breiten-Scores aus dem Aktienuniversum.</p>
+          <canvas id="breadthChart" height="120" role="img" aria-label="Verlauf der Aktien-Breite"></canvas>
+        </div>
+        <div class="card">
+          <h3>Breite-Impuls</h3>
+          <p class="hint" style="margin-top:2px">EMA19 minus EMA39 der täglichen Breitenänderung. Grün steigt die Breite schneller, rot lässt sie nach.</p>
+          <canvas id="impulseChart" height="120" role="img" aria-label="Impuls der Aktien-Breite"></canvas>
+        </div>
+      </div>
+    </div>
+    <div class="ov-lists">
+      <div class="card">
+        <h3>Marktbreite</h3>
+        <div class="table-wrap"><table class="data-table" id="ovBreadthTable"><thead><tr><th>Maß</th><th>Stand</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card">
+        <h3>Führende Themen</h3>
+        <p class="hint" style="margin-top:2px">Die fünf höchsten 1-Monats-Abstände gegen SPY.</p>
+        <div class="table-wrap"><table class="data-table" id="ovLeaders"><thead><tr><th>Thema</th><th>ETF</th><th>1M</th><th>5T</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card">
+        <h3>Aufholende Themen</h3>
+        <p class="hint" style="margin-top:2px">Themen, deren relative Stärke über fünf Tage gestiegen ist.</p>
+        <div class="table-wrap"><table class="data-table" id="ovCatchup"><thead><tr><th>Thema</th><th>ETF</th><th>RS-Rang 5T</th></tr></thead><tbody></tbody></table></div>
+      </div>
     </div>
     <div class="exec-tiles" id="execTiles">
       <div class="tile"><div class="tile-label">Market Regime</div><div class="tile-value" id="execRegimeValue">—</div><div class="tile-state" id="execRegimeState">—</div></div>

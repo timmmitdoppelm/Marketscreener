@@ -39,6 +39,17 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await expect(page.locator("#screenerTable tbody tr").first()).toBeVisible();
   await expect(page.locator("#sessionState")).not.toHaveText("—");
   expect(await fits(page)).toBe(true);
+    await expect(page.locator("#ovSma50")).not.toHaveText("—");
+    await expect(page.locator("#ovQqqWeek")).not.toHaveText("—");
+    await expect(page.locator("#ovSpyWeek")).not.toHaveText("—");
+  await expect(page.locator("#ovLeaders tbody tr").first()).toBeVisible();
+  await expect(page.locator("#ovCatchup tbody tr").first()).toBeVisible();
+  await expect.poll(() => page.locator("#qqqChart").evaluate((c) => c.width)).toBeGreaterThan(40);
+  await expect.poll(() => page.locator("#breadthChart").evaluate((c) => c.width)).toBeGreaterThan(40);
+  await expect.poll(() => page.locator("#impulseChart").evaluate((c) => c.width)).toBeGreaterThan(40);
+  await page.locator("#qqqRanges [data-qqq-span='21']").click();
+  await expect(page.locator("#qqqRanges [data-qqq-span='21']")).toHaveClass(/active/);
+  expect(await fits(page)).toBe(true);
 
   for (const id of ["regime", "health", "narratives", "opportunities", "screener", "calculator", "tools", "martin", "qulla", "gcr", "journal"]) {
     await page.locator(`#jumpNav a[href="#${id}"]`).click();
