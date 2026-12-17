@@ -211,6 +211,7 @@
   }
 
   // US 23/5 (ab 2026-12-06): So 21:00 ET → Fr 20:00 ET, Pause 20:00–21:00 ET (Mo–Do). Core 09:30–16:00 unverändert.
+  // HOL ist nur der Fallback, bevor data.json da ist. Danach gilt meta.holidays.
   let activeHol;
   const HOL = ["2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25","2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31","2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24","2028-01-17","2028-02-21","2028-04-14","2028-05-29","2028-06-19","2028-07-04","2028-09-04","2028-11-23","2028-12-25","2029-01-01","2029-01-15","2029-02-19","2029-03-30","2029-05-28","2029-06-19","2029-07-04","2029-09-03","2029-11-22","2029-12-25","2030-01-01","2030-01-21","2030-02-18","2030-04-19","2030-05-27","2030-06-19","2030-07-04","2030-09-02","2030-11-28","2030-12-25","2031-01-01","2031-01-20","2031-02-17","2031-04-11","2031-05-26","2031-06-19","2031-07-04","2031-09-01","2031-11-27","2031-12-25","2032-01-01","2032-01-19","2032-02-16","2032-03-26","2032-05-31","2032-06-18","2032-07-05","2032-09-06","2032-11-25","2032-12-24"];
   function nextNyYmd(ymd) {
@@ -372,9 +373,9 @@
       return `
       <tr>
         <td>${esc(r.name)}${r.asOf ? `<div class="muted" style="font-size:11px">${esc(r.asOf)}</div>` : ""}</td>
-        <td>${fmtPrice(r.price, /=X$/.test(r.symbol || "") ? 4 : undefined)}</td>
+        <td>${fmtPrice(r.price, /=X$/.test(r.symbol || "") ? 4 : undefined)}${r.overnight ? `<div class="muted" style="font-size:11px">Overnight ${fmtPct(r.overnight.change)}</div>` : ""}</td>
         <td class="${pctClass(r.d1, inv)}">${fmtPct(r.d1)}</td>
-        <td class="${pctClass(r.w1, inv)}">${r.w1 != null ? fmtPct(r.w1) : "—"}</td>
+        <td class="${pctClass(r.w1, inv)}">${r.w1 != null ? fmtPct(r.w1) : "—"}${r.through ? `<div class="muted" style="font-size:11px">bis ${esc(r.through)}</div>` : ""}</td>
       </tr>`;
     }).join("");
   }
@@ -616,7 +617,7 @@
     const mco = tape && Array.isArray(tape.mco) ? tape.mco : impulseOf(((DATA.history || []).map((h) => h.breadth)).filter((v) => Number.isFinite(v)));
     paintCanvas($("#impulseChart"), 120, (ctx, w, h) => {
       const nums = mco.filter((v) => Number.isFinite(v));
-      if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein McClellan.", 12, 28); return; }
+      if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Universum-McClellan.", 12, 28); return; }
       const left = 8, right = 8, top = 8, bottom = 8;
       const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
       const max = Math.max(...nums.map((v) => Math.abs(v)), 1);
@@ -672,7 +673,10 @@
       const order = ["EMA10", "EMA20", "EMA21", "SMA50", "SMA200"];
       const rows = [...stocks].sort((a, b) => order.findIndex((key) => String(a.label).includes(key)) - order.findIndex((key) => String(b.label).includes(key))).map((b) => `<tr><td>Über ${esc(String(b.label || "").replace(/[>\s]+/g, " ").trim())}</td><td class="${!Number.isFinite(b.pct) ? "muted" : b.pct >= 60 ? "pos" : b.pct < 40 ? "neg" : ""}">${Number.isFinite(b.pct) ? b.pct.toFixed(1).replace(".", ",") + " %" : "—"}</td></tr>`);
       const signedCell = (value, digits) => `<td class="${pctClass(value)}">${value == null ? "—" : (value > 0 ? "+" : "") + Number(value).toFixed(digits).replace(".", ",")}</td>`;
-      rows.push(`<tr><td>McClellan</td>${signedCell(lastMco, 1)}</tr>`);
+      const universeCount = META.universe || (DATA.meta && DATA.meta.universe) || (DATA.scan || []).length || null;
+      const mcoNote = $("#ovMcoNote");
+      if (mcoNote) mcoNote.textContent = `EMA19 minus EMA39 aus steigenden minus fallenden Titeln. Universum-McClellan${universeCount ? " (" + universeCount + " Titel)" : ""}, nicht der NYSE-McClellan.`;
+      rows.push(`<tr><td>Universum-McClellan${universeCount ? " (" + universeCount + ")" : ""}</td>${signedCell(lastMco, 1)}</tr>`);
       rows.push(`<tr><td>High/Low · 20 Tage</td>${signedCell(lastHl, 0)}</tr>`);
       body.innerHTML = rows.join("");
     }
@@ -687,13 +691,13 @@
         const extra = month.get(row.symbol) || row;
         const five = move && Number.isFinite(move.momentum) ? move.momentum : null;
         const rs = move && Number.isFinite(move.rs) ? move.rs : null;
-        return `<tr><td>${esc(extra.theme || move.name || "—")}</td><td><strong>${esc(row.symbol)}</strong></td><td class="${pctClass(extra.rs1m)}">${fmtPct(extra.rs1m, 1)}</td><td>${rs == null ? "—" : rs}</td><td class="${pctClass(five)}">${five == null ? "—" : (five > 0 ? "+" : "") + five + " Pl."}</td></tr>`;
+        return `<tr><td>${esc(extra.theme || move.name || "—")}</td><td><strong>${esc(row.symbol)}</strong></td><td class="${pctClass(extra.rs1m)}">${fmtPct(extra.rs1m, 1)}</td><td>${rs == null ? "—" : rs}</td><td class="${pctClass(five)}">${fmtPlaces(five)}</td></tr>`;
       }).join("") : '<tr><td colspan="5" class="muted">Keine Themen-ETFs im Datenstand.</td></tr>';
     }
     const catchup = $("#ovCatchup tbody");
     if (catchup) {
       const rising = (((DATA.momentumMap || {}).points) || []).filter((p) => p.direction === "rising").sort((a, b) => (b.momentum || 0) - (a.momentum || 0)).slice(0, 5);
-      catchup.innerHTML = rising.length ? rising.map((p) => `<tr><td>${esc(p.name || "—")}</td><td><strong>${esc(p.symbol)}</strong></td><td class="${pctClass(p.momentum)}">${Number.isFinite(p.momentum) ? (p.momentum > 0 ? "+" : "") + p.momentum + " Pl." : "—"}</td></tr>`).join("") : '<tr><td colspan="3" class="muted">Kein Thema hat den RS-Rang über fünf Tage gesteigert.</td></tr>';
+      catchup.innerHTML = rising.length ? rising.map((p) => `<tr><td>${esc(p.name || "—")}</td><td><strong>${esc(p.symbol)}</strong></td><td class="${pctClass(p.momentum)}">${fmtPlaces(p.momentum)}</td></tr>`).join("") : '<tr><td colspan="3" class="muted">Kein Thema hat den Platz über fünf Tage gesteigert.</td></tr>';
     }
     const ranges = $("#qqqRanges");
     if (ranges && !ranges.dataset.bound) {
@@ -1113,13 +1117,15 @@
   };
   const MAP_DIR = { all: "Alle", rising: "Aufsteigend", falling: "Fallend", steady: "Unverändert", unknown: "Ohne Momentum" };
 
-  function mapAxis(values) {
-    const usable = values.filter((v) => Number.isFinite(v));
-    if (!usable.length || usable.every((v) => v === 0)) return { min: -5, max: 5, step: 2.5 };
-    const lo = Math.min(0, ...usable), hi = Math.max(0, ...usable), span = hi - lo, rough = span / 5;
-    const power = 10 ** Math.floor(Math.log10(rough));
-    const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough);
-    return { min: Math.floor((lo - span * 0.08) / step) * step, max: Math.ceil((hi + span * 0.08) / step) * step, step };
+  function mapDomain(domain) {
+    return domain && Number.isFinite(domain.min) && Number.isFinite(domain.max) && domain.step > 0 ? domain : { min: -5, max: 5, step: 2.5 };
+  }
+  function fmtPlaces(v) {
+    if (!Number.isFinite(v)) return "—";
+    const text = Number.isInteger(v) ? String(Math.abs(v)) : Math.abs(v).toFixed(1).replace(".", ",");
+    if (v > 0) return "+" + text;
+    if (v < 0) return "−" + text;
+    return "0";
   }
   function fmtPp(v) {
     if (!Number.isFinite(v)) return "—";
@@ -1134,7 +1140,7 @@
     if (!tip) return;
     const point = mapPoint(dot?.dataset?.mapId || mapSelected);
     tip.textContent = point
-      ? `${point.name} (${point.symbol}): 1M ${fmtPp(point.x)} PP, 3M ${fmtPp(point.y)} PP, RS ${point.rs ?? "—"}, 5T ${fmtPp(point.momentum)} Plätze`
+      ? `${point.name} (${point.symbol}): 1M ${fmtPp(point.x)} PP, 3M ${fmtPp(point.y)} PP, RS ${point.rs ?? "—"}, 5T ${fmtPlaces(point.momentum)} Plätze`
       : "Punkt berühren oder mit Tab auswählen. Ein Klick hält die Werte fest.";
   }
   function renderMomentumMap() {
@@ -1149,8 +1155,7 @@
     const visible = mapFilter === "all" ? all : all.filter((point) => point.direction === mapFilter);
     if (mapSelected && !visible.some((point) => point.symbol === mapSelected)) mapSelected = null;
     const W = 760, H = 480, L = 56, R = 16, T = 34, B = 42, pw = W - L - R, ph = H - T - B;
-    const coords = all.flatMap((point) => [point, ...(mapTrails ? point.trail || [] : [])]);
-    const xd = mapAxis(coords.map((point) => point.x)), yd = mapAxis(coords.map((point) => point.y));
+    const xd = mapDomain(DATA.momentumMap.xDomain), yd = mapDomain(DATA.momentumMap.yDomain);
     const sx = (v) => L + (v - xd.min) / (xd.max - xd.min) * pw;
     const sy = (v) => T + (yd.max - v) / (yd.max - yd.min) * ph;
     const zx = sx(0), zy = sy(0);
@@ -1234,7 +1239,7 @@
       if (box && box.checked !== mapTrails) box.checked = mapTrails;
     }
     const chosen = mapPoint(mapSelected);
-    canvas.innerHTML = `<p class="map-axis-note">↑ 3M vs. SPY · Prozentpunkte${DATA.momentumMap.asOf ? ` · Stand ${esc(DATA.momentumMap.asOf)}` : ""}</p><p class="hint map-scroll-hint">Auf schmalen Bildschirmen die Karte seitlich schieben.</p><div class="map-plot"><svg class="momentum-map-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="Momentum-Map, 1 Monat gegen 3 Monate gegenüber SPY"><defs>${markers}</defs>${rect("weakening", L, T, zx - L, zy - T)}${rect("leading", zx, T, W - R - zx, zy - T)}${rect("lagging", L, zy, zx - L, H - B - zy)}${rect("improving", zx, zy, W - R - zx, H - B - zy)}${ticks(xd, false)}${ticks(yd, true)}<line class="map-zero" x1="${zx}" x2="${zx}" y1="${T}" y2="${H - B}"/><line class="map-zero" x1="${L}" x2="${W - R}" y1="${zy}" y2="${zy}"/>${qlabel("weakening", L + 10, T + 16, "start")}${qlabel("leading", W - R - 10, T + 16, "end")}${qlabel("lagging", L + 10, H - B - 28, "start")}${qlabel("improving", W - R - 10, H - B - 28, "end")}${dots}<text class="map-axis-title" x="${W - R}" y="${H - 8}" text-anchor="end">1M vs. SPY · Prozentpunkte →</text></svg></div><p class="hint map-detail" id="momMapTip">${chosen ? esc(`${chosen.name} (${chosen.symbol}): 1M ${fmtPp(chosen.x)} PP, 3M ${fmtPp(chosen.y)} PP, RS ${chosen.rs ?? "—"}, 5T ${fmtPp(chosen.momentum)} Plätze`) : "Punkt berühren oder mit Tab auswählen. Ein Klick hält die Werte fest."}</p>`;
+    canvas.innerHTML = `<p class="map-axis-note">↑ 3M vs. SPY · Prozentpunkte${DATA.momentumMap.asOf ? ` · Stand ${esc(DATA.momentumMap.asOf)}` : ""}</p><p class="hint map-scroll-hint">Auf schmalen Bildschirmen die Karte seitlich schieben.</p><div class="map-plot"><svg class="momentum-map-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="Momentum-Map, 1 Monat gegen 3 Monate gegenüber SPY"><defs>${markers}</defs>${rect("weakening", L, T, zx - L, zy - T)}${rect("leading", zx, T, W - R - zx, zy - T)}${rect("lagging", L, zy, zx - L, H - B - zy)}${rect("improving", zx, zy, W - R - zx, H - B - zy)}${ticks(xd, false)}${ticks(yd, true)}<line class="map-zero" x1="${zx}" x2="${zx}" y1="${T}" y2="${H - B}"/><line class="map-zero" x1="${L}" x2="${W - R}" y1="${zy}" y2="${zy}"/>${qlabel("weakening", L + 10, T + 16, "start")}${qlabel("leading", W - R - 10, T + 16, "end")}${qlabel("lagging", L + 10, H - B - 28, "start")}${qlabel("improving", W - R - 10, H - B - 28, "end")}${dots}<text class="map-axis-title" x="${W - R}" y="${H - 8}" text-anchor="end">1M vs. SPY · Prozentpunkte →</text></svg></div><p class="hint map-detail" id="momMapTip">${chosen ? esc(`${chosen.name} (${chosen.symbol}): 1M ${fmtPp(chosen.x)} PP, 3M ${fmtPp(chosen.y)} PP, RS ${chosen.rs ?? "—"}, 5T ${fmtPlaces(chosen.momentum)} Plätze`) : "Punkt berühren oder mit Tab auswählen. Ein Klick hält die Werte fest."}</p>`;
     const plot = canvas.querySelector(".map-plot");
     if (plot && plot.scrollWidth > plot.clientWidth + 8) plot.scrollLeft = (plot.scrollWidth - plot.clientWidth) * 0.68;
   }
@@ -2247,7 +2252,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       if (Array.isArray(META.holidays) && META.holidays.length && META.holidays.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) activeHol = META.holidays;
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
-        DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], episodic: j.episodic || null, momentumMap: j.momentumMap || null };
+        DATA = { ...FALLBACK, meta: j.meta, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], episodic: j.episodic || null, momentumMap: j.momentumMap || null };
         STATIC_Q = j.quotes; MARTIN = j.martin || null; EARN = j.earnings || null;
       }
       return true;

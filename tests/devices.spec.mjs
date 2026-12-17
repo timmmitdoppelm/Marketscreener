@@ -44,7 +44,8 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
     await expect(page.locator("#ovSpyWeek")).not.toHaveText("—");
     await expect(page.locator("#ovRsp")).not.toHaveText("—");
     await expect(page.locator("#ovBreadthTable")).toContainText("EMA21");
-    await expect(page.locator("#ovBreadthTable")).toContainText("McClellan");
+    await expect(page.locator("#ovBreadthTable")).toContainText("Universum-McClellan");
+    await expect(page.locator("#ovMcoNote")).toContainText("nicht der NYSE-McClellan");
     await expect(page.locator("#ovLegSma200")).not.toHaveText("");
   await expect(page.locator("#ovLeaders tbody tr").first()).toBeVisible();
   await expect(page.locator("#ovCatchup tbody tr").first()).toBeVisible();

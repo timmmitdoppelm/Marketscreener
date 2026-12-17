@@ -1,7 +1,9 @@
 // Momentum-Map: Themen-ETFs als 1M- und 3M-Rendite gegen SPY, in Prozentpunkten.
-// Der 5-Tage-Pfeil braucht sechs aufeinanderfolgende SPY-Sitzungen. Das Momentum
-// ist die Änderung des RS-Rangs in dieser Gruppe über dieselben fünf Sitzungen.
+// Das ist keine Relative-Rotation-Grafik. Der 5-Tage-Pfeil braucht sechs
+// aufeinanderfolgende SPY-Sitzungen. momentum ist die Änderung des Platzes
+// in dieser Gruppe (1 = stärkster), nicht die Differenz der RS-Perzentile.
 import { ret, rankRs } from "./indicators.mjs";
+import { nextYmd, nyseHolidays } from "./market-session.mjs";
 
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -43,12 +45,55 @@ function closesUntil(rows, date) {
   return closes;
 }
 
+function hasBar(rows, date) {
+  return (rows || []).some((row) => row && row.d === date && row.c > 0);
+}
+
+export function consecutiveSessions(dates, holidays = nyseHolidays()) {
+  if (!Array.isArray(dates) || dates.length < 2) return false;
+  const closed = holidays instanceof Set ? holidays : new Set(holidays || []);
+  for (let i = 1; i < dates.length; i++) {
+    if (!(dates[i] > dates[i - 1])) return false;
+    let cursor = nextYmd(dates[i - 1]);
+    let sessions = 0;
+    let guard = 0;
+    while (cursor <= dates[i] && guard < 12) {
+      const day = new Date(cursor + "T00:00:00Z").getUTCDay();
+      if (day !== 0 && day !== 6 && !closed.has(cursor)) sessions += 1;
+      if (cursor === dates[i]) break;
+      cursor = nextYmd(cursor);
+      guard += 1;
+    }
+    if (sessions !== 1) return false;
+  }
+  return true;
+}
+
 function rel(rows, date) {
+  if (!hasBar(rows, date)) return null;
   const closes = closesUntil(rows, date);
   const r21 = ret(closes, 21);
   const r63 = ret(closes, 63);
   if (r21 == null || r63 == null) return null;
   return { r21, r63 };
+}
+
+function placesOf(items, date) {
+  const rows = items.map((item) => {
+    const point = item.trail.find((entry) => entry.date === date);
+    return { t: item.symbol, perf: point ? point.perf : null };
+  }).filter((row) => finite(row.perf));
+  rows.sort((a, b) => b.perf - a.perf || a.t.localeCompare(b.t));
+  const out = new Map();
+  let i = 0;
+  while (i < rows.length) {
+    let j = i + 1;
+    while (j < rows.length && rows[j].perf === rows[i].perf) j++;
+    const place = (i + 1 + j) / 2;
+    for (let k = i; k < j; k++) out.set(rows[k].t, place);
+    i = j;
+  }
+  return out;
 }
 
 export function buildMomentumMap(series, spyRows) {
@@ -88,14 +133,15 @@ export function buildMomentumMap(series, spyRows) {
     return new Map(rows.map((row) => [row.t, row.rs]));
   };
   const nowRank = ranks(end);
-  const thenRank = ranks(start);
-  const complete = ends.length === 6;
+  const nowPlace = placesOf(items, end);
+  const thenPlace = placesOf(items, start);
+  const complete = ends.length === 6 && consecutiveSessions(ends);
   const points = items.map((item) => {
     const last = item.trail.at(-1);
     const opened = item.trail.find((entry) => entry.date === start);
     const trailOk = complete && item.trail.length === 6 && item.trail[0].date === start && item.trail.at(-1).date === end;
-    const momentum = trailOk && opened && finite(nowRank.get(item.symbol)) && finite(thenRank.get(item.symbol))
-      ? nowRank.get(item.symbol) - thenRank.get(item.symbol)
+    const momentum = trailOk && opened && finite(nowPlace.get(item.symbol)) && finite(thenPlace.get(item.symbol))
+      ? thenPlace.get(item.symbol) - nowPlace.get(item.symbol)
       : null;
     return {
       symbol: item.symbol,
@@ -109,5 +155,7 @@ export function buildMomentumMap(series, spyRows) {
       trail: trailOk ? item.trail.map(({ date, x, y }) => ({ date, x, y })) : []
     };
   }).sort((a, b) => a.symbol.localeCompare(b.symbol, "de"));
-  return { benchmark: "SPY", lookback: 5, asOf: end, points };
+  const xs = points.flatMap((point) => [point.x, ...(point.trail || []).map((step) => step.x)]);
+  const ys = points.flatMap((point) => [point.y, ...(point.trail || []).map((step) => step.y)]);
+  return { benchmark: "SPY", lookback: 5, asOf: end, xDomain: axisDomain(xs), yDomain: axisDomain(ys), points };
 }

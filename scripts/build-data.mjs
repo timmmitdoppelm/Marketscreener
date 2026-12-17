@@ -7,6 +7,8 @@ import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
+import { BASIS_LIMIT, FUTURES, dropsOpenCashBar, futureQuoteReturns } from "./quote-returns.mjs";
+import { buildTape } from "./tape.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
 const CFG = fs.existsSync("config.json") ? JSON.parse(fs.readFileSync("config.json", "utf8")) : {};
@@ -96,12 +98,6 @@ async function candlesTwelve(sym, outputsize = 252) {
   return null;
 }
 
-const US_CASH_INDEX = new Set(["^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX"]);
-function dropsOpenCashBar(sym) {
-  if (sym.includes("=")) return false;
-  if (sym.startsWith("^")) return US_CASH_INDEX.has(sym);
-  return true;
-}
 function settleBars(rows, sym) {
   if (MOCK || rows.length < 2 || !dropsOpenCashBar(sym)) return rows;
   if (rows.at(-1).d === nyYmd() && !cashSessionClosed()) return rows.slice(0, -1);
@@ -304,17 +300,6 @@ const spy = E.find((u) => u.t === "SPY");
 const etfs = E.map((u) => ({ ...row(u), name: u.name, rel: spy ? r2(u.r21 - spy.r21) : null }));
 const martin = { etfs, mega, leader, themeCount, potent, premarket, premktAt: new Date().toISOString() };
 
-function returnBetween(rows, fromDate, toDate) {
-  let base = null, end = null;
-  for (const row of rows) {
-    if (row.d <= fromDate) base = row;
-    if (row.d <= toDate) end = row;
-  }
-  if (!base || !end || base.d === end.d || !(base.c > 0) || !(end.c > 0)) return null;
-  return (end.c / base.c - 1) * 100;
-}
-const FUTURES = { "ES=F": "^GSPC", "NQ=F": "^IXIC" };
-const BASIS_LIMIT = 1.5;
 const quotes = {};
 for (const [g, list] of Object.entries(QUOTES)) {
   const loaded = await pool(list, async ([symbol, name]) => ({ name, symbol, rows: (await candles(symbol))?.rows || null }), 3);
@@ -322,20 +307,19 @@ for (const [g, list] of Object.entries(QUOTES)) {
   quotes[g] = loaded.map((item) => {
     if (!item.rows) return { name: item.name, symbol: item.symbol, price: null, d1: null, w1: null, asOf: null };
     const closes = item.rows.map((row) => row.c);
-    let d1 = ret(closes, 1), w1 = ret(closes, 5);
-    const index = bySym.get(FUTURES[item.symbol]);
-    if (index && index.length > 5) {
-      const end = index.at(-1).d;
-      const indexDay = returnBetween(index, index.at(-2).d, end);
-      const indexWeek = returnBetween(index, index.at(-6).d, end);
-      const futureDay = returnBetween(item.rows, index.at(-2).d, end);
-      const futureWeek = returnBetween(item.rows, index.at(-6).d, end);
-      if (futureDay != null && indexDay != null && Math.abs(futureDay - indexDay) > BASIS_LIMIT) d1 = null;
-      if (futureWeek != null && indexWeek != null && Math.abs(futureWeek - indexWeek) > BASIS_LIMIT) w1 = null;
+    let d1 = ret(closes, 1), w1 = ret(closes, 5), through = null, overnight = null;
+    const aligned = FUTURES[item.symbol] ? futureQuoteReturns(item.rows, bySym.get(FUTURES[item.symbol])) : null;
+    if (aligned) {
+      d1 = aligned.d1;
+      w1 = aligned.w1;
+      through = aligned.through;
+      if (aligned.d1 != null && aligned.indexDay != null && Math.abs(aligned.d1 - aligned.indexDay) > BASIS_LIMIT) d1 = null;
+      if (aligned.w1 != null && aligned.indexWeek != null && Math.abs(aligned.w1 - aligned.indexWeek) > BASIS_LIMIT) w1 = null;
+      if (aligned.overnight) overnight = { price: r2(aligned.overnight.price, 4), change: r2(aligned.overnight.change, 2), asOf: aligned.overnight.asOf };
     }
     const last = item.rows.at(-1);
     const asOf = dropsOpenCashBar(item.symbol) ? last.d : (last.utc || last.d);
-    return { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf };
+    return { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
   });
 }
 
@@ -465,102 +449,6 @@ if (top) changes.push({ tag: "THEMA", text: `Stärkstes Thema: ${top.name} (Stre
 const pf = prev.screener ? screener.filter((s) => !prev.screener.some((p) => p.ticker === s.ticker)).map((s) => s.ticker) : [];
 if (pf.length) changes.push({ tag: "SCREENER", text: `Neu im Screener: ${pf.slice(0, 6).join(", ")}` });
 
-function rolling(values, n, kind) {
-  const out = new Array(values.length).fill(null);
-  if (kind === "sma") {
-    let sum = 0;
-    for (let i = 0; i < values.length; i++) {
-      sum += values[i];
-      if (i >= n) sum -= values[i - n];
-      if (i >= n - 1) out[i] = sum / n;
-    }
-    return out;
-  }
-  if (values.length < n) return out;
-  const k = 2 / (n + 1);
-  let seed = 0;
-  for (let i = 0; i < n; i++) seed += values[i];
-  let value = seed / n;
-  out[n - 1] = value;
-  for (let i = n; i < values.length; i++) {
-    value = values[i] * k + value * (1 - k);
-    out[i] = value;
-  }
-  return out;
-}
-function tracks(rows) {
-  const closes = rows.map((row) => row.c);
-  const ema10 = rolling(closes, 10, "ema"), ema20 = rolling(closes, 20, "ema"), ema21 = rolling(closes, 21, "ema");
-  const sma50 = rolling(closes, 50, "sma"), sma200 = rolling(closes, 200, "sma");
-  const map = new Map();
-  for (let i = 0; i < rows.length; i++) {
-    const prior = i >= 20 ? rows.slice(i - 20, i) : null;
-    const hi = prior ? Math.max(...prior.map((row) => row.h)) : null;
-    const lo = prior ? Math.min(...prior.map((row) => row.l)) : null;
-    map.set(rows[i].d, {
-      c: rows[i].c, prev: i ? rows[i - 1].c : null,
-      ema10: ema10[i], ema20: ema20[i], ema21: ema21[i], sma50: sma50[i], sma200: sma200[i],
-      nh: hi != null && rows[i].h > hi, nl: lo != null && rows[i].l < lo
-    });
-  }
-  return map;
-}
-function share(maps, date, key) {
-  let known = 0, pass = 0;
-  for (const map of maps) {
-    const row = map.get(date);
-    if (!row || !Number.isFinite(row[key])) continue;
-    known += 1;
-    if (row.c > row[key]) pass += 1;
-  }
-  return known ? Math.round(pass / known * 100) : null;
-}
-function buildTape(stocks, etfs, dates) {
-  const stockMaps = stocks.map((series) => {
-    const map = tracks(series.rows);
-    const longer = longRows.get(series.t);
-    if (!longer) return map;
-    const extra = tracks(longer);
-    for (const [day, row] of map) {
-      const fromLong = extra.get(day);
-      if (fromLong && fromLong.sma200 != null) row.sma200 = fromLong.sma200;
-    }
-    return map;
-  });
-  const etfMaps = etfs.map((series) => tracks(series.rows));
-  const nets = dates.map((date) => {
-    let adv = 0, dec = 0, highs = 0, lows = 0, participants = 0;
-    for (const map of stockMaps) {
-      const row = map.get(date);
-      if (!row) continue;
-      if (Number.isFinite(row.prev)) {
-        participants += 1;
-        if (row.c > row.prev) adv += 1;
-        else if (row.c < row.prev) dec += 1;
-      }
-      if (row.nh) highs += 1;
-      if (row.nl) lows += 1;
-    }
-    return { net: adv - dec, hl: participants ? highs - lows : null };
-  });
-  const fast = rolling(nets.map((row) => row.net), 19, "ema");
-  const slow = rolling(nets.map((row) => row.net), 39, "ema");
-  const tape = { dates: [], ema10: [], ema20: [], ema21: [], sma50: [], sma200: [], mco: [], hl: [], etfSma50: [], etfEma20: [], etfCount: [] };
-  dates.forEach((date, i) => {
-    tape.dates.push(date);
-    tape.ema10.push(share(stockMaps, date, "ema10"));
-    tape.ema20.push(share(stockMaps, date, "ema20"));
-    tape.ema21.push(share(stockMaps, date, "ema21"));
-    tape.sma50.push(share(stockMaps, date, "sma50"));
-    tape.sma200.push(share(stockMaps, date, "sma200"));
-    tape.mco.push(fast[i] == null || slow[i] == null ? null : r2(fast[i] - slow[i], 1));
-    tape.hl.push(nets[i].hl);
-    tape.etfSma50.push(share(etfMaps, date, "sma50"));
-    tape.etfEma20.push(share(etfMaps, date, "ema20"));
-    tape.etfCount.push(etfMaps.reduce((n, map) => n + (map.get(date) && Number.isFinite(map.get(date).sma50) ? 1 : 0), 0));
-  });
-  return tape;
-}
 const tapeDates = qqq.rows.map((row) => row.d).slice(-160);
 const qqqLong = MOCK ? null : await candlesYahoo("QQQ", "2y");
 if (qqqLong && qqqLong.rows.length > ((longRows.get("QQQ") || []).length)) longRows.set("QQQ", qqqLong.rows);
@@ -587,7 +475,7 @@ const chart = {
   c: chartRows.map((row) => r2(row.c, 2)),
   v: chartRows.map((row) => Math.round(row.v || 0))
 };
-const tape = buildTape(stockSeries, etfSeries, tapeDates);
+const tape = buildTape(stockSeries, etfSeries, tapeDates, longRows);
 const prevTape = prev.health && prev.health.tape;
 if (prevTape && Array.isArray(prevTape.dates) && Array.isArray(prevTape.sma200)) {
   const prevAt = new Map(prevTape.dates.map((day, i) => [day, i]));
@@ -600,6 +488,8 @@ if (prevTape && Array.isArray(prevTape.dates) && Array.isArray(prevTape.sma200))
 const out = ({
   meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
+  // universe: Kurs und 1T/1W für Aktien und ETFs. scan: Setup-Felder nur für Aktien.
+  // Die Namen überschneiden sich, die Felder nicht. Eine Liste würde ETFs mit leeren Setup-Spalten oder die Kursliste mit Screener-Feldern vermischen.
   universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => ({ ticker: u.t, name: u.name, price: r2(u.close, 2), d1: r2(u.r1, 2), w1: r2(u.r5, 2) })),
   regime: {
     score, state, delta: score - dayRef.score, dayRef, components: comps,

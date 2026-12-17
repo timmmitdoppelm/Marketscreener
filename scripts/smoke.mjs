@@ -3,9 +3,11 @@ import { execFileSync } from "node:child_process"; import fs from "node:fs"; imp
 import assert from "node:assert/strict";
 import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
-import { HOL, isExtendedWeek, nyYmd, nyseHolidays } from "./market-session.mjs";
+import { HOL, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
 import { ema, ret, rankRs, coveredPct } from "./indicators.mjs";
-import { axisDomain, buildMomentumMap, quadrant } from "./momentum-map.mjs";
+import { axisDomain, buildMomentumMap, consecutiveSessions, quadrant } from "./momentum-map.mjs";
+import { BASIS_LIMIT, dropsOpenCashBar, futureQuoteReturns } from "./quote-returns.mjs";
+import { buildTape } from "./tape.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-smoke-")), tmp = path.join(tempDir, "data.json");
@@ -17,19 +19,67 @@ try {
 const errs = validate(d); if (errs.length) fail("Schema: " + errs.join("; "));
 if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y) || !p.quadrant)) fail("Momentum-Map fehlt im MOCK-Datenstand");
 {
-  const day = (i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
-  const bars = (closes) => closes.map((c, i) => ({ d: day(i), c }));
+  const closed = new Set(nyseHolidays());
+  const sessions = (n, start = "2026-01-05") => {
+    const out = [];
+    let cursor = start;
+    while (out.length < n) {
+      const day = new Date(cursor + "T00:00:00Z").getUTCDay();
+      if (day !== 0 && day !== 6 && !closed.has(cursor)) out.push(cursor);
+      cursor = nextYmd(cursor);
+    }
+    return out;
+  };
+  const dates = sessions(80);
+  const bars = (closes, used = dates) => closes.map((c, i) => ({ d: used[i], c, h: c, l: c }));
   const spy = bars(Array.from({ length: 80 }, () => 100));
   const steady = bars(Array.from({ length: 80 }, (_, i) => 100 * 1.002 ** i));
   const jumper = bars(Array.from({ length: 80 }, (_, i) => i < 74 ? 100 : 100 * 1.03 ** (i - 73)));
   const map = buildMomentumMap([{ symbol: "STEADY", name: "Stetig", rows: steady }, { symbol: "JUMP", name: "Sprung", rows: jumper }], spy);
   const a = map.points.find((p) => p.symbol === "STEADY");
   const b = map.points.find((p) => p.symbol === "JUMP");
+  if (!consecutiveSessions(dates.slice(-6))) fail("Test-Sitzungen sind nicht aufeinanderfolgend");
   if (!a || !b || a.trail.length !== 6 || b.trail.length !== 6) fail("Momentum-Map ohne 5-Tage-Spur");
   if (a.quadrant !== "leading" || quadrant(1, 1) !== "leading" || quadrant(1, -1) !== "improving" || quadrant(-1, 1) !== "weakening" || quadrant(-1, -1) !== "lagging") fail("Quadranten der Momentum-Map");
-  if (b.direction !== "rising" || !(b.momentum > 0) || !(a.momentum < 0)) fail("RS-Änderung über 5 Sitzungen: " + JSON.stringify({ a: a.momentum, b: b.momentum }));
+  if (b.direction !== "rising" || !(b.momentum > 0) || !(a.momentum < 0)) fail("Platzänderung über 5 Sitzungen: " + JSON.stringify({ a: a.momentum, b: b.momentum }));
+  if (Math.abs(b.momentum) > 2) fail("Platzänderung darf kein RS-Perzentil sein: " + b.momentum);
   const domain = axisDomain([0, 10]);
-  if (domain.min >= 0 || domain.max < 10 || !(domain.step > 0)) fail("Achse der Momentum-Map");
+  if (domain.min >= 0 || domain.max < 10 || !(domain.step > 0) || !map.xDomain || !(map.xDomain.step > 0)) fail("Achse der Momentum-Map");
+  const gapped = dates.filter((day) => day !== dates.at(-3));
+  const gapMap = buildMomentumMap([{ symbol: "STEADY", name: "Stetig", rows: steady }], bars(Array.from({ length: gapped.length }, () => 100), gapped));
+  const gapPoint = gapMap.points.find((point) => point.symbol === "STEADY");
+  if (!gapPoint || gapPoint.trail.length || gapPoint.momentum != null) fail("Lücke in den SPY-Sitzungen darf keinen 5-Tage-Pfeil zeichnen");
+  const missingMap = buildMomentumMap([{ symbol: "STEADY", rows: steady.filter((row) => row.d !== dates.at(-1)) }], spy);
+  if (missingMap.points.length) fail("Fehlende Schlusskerze darf nicht mit dem Vortag gefüllt werden");
+  const tiny = buildMomentumMap([{ symbol: "STEADY", rows: steady.slice(0, 1) }], spy.slice(0, 1));
+  if (tiny.points.length || tiny.asOf) fail("Eine Sitzung ergibt keine Map");
+}
+{
+  const dates = ["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12", "2026-03-13"];
+  const index = dates.map((day, i) => ({ d: day, c: i === dates.length - 1 ? 96 : 100 }));
+  const future = [...index, { d: "2026-03-16", c: 105, utc: "2026-03-16" }];
+  const aligned = futureQuoteReturns(future, index);
+  if (!aligned || aligned.through !== "2026-03-13" || Math.abs(aligned.w1 - aligned.indexWeek) > 0.01) fail("Future-Woche endet nicht am Indexdatum");
+  if (Math.abs(aligned.w1 - (96 / 100 - 1) * 100) > 0.01) fail("Future-Woche rechnet die Overnight-Kerze mit");
+  if (!aligned.overnight || Math.abs(aligned.overnight.change - (105 / 96 - 1) * 100) > 0.01) fail("Overnight-Move fehlt");
+  if (dropsOpenCashBar("BTC-USD") || dropsOpenCashBar("ES=F") || dropsOpenCashBar("^N225")) fail("Krypto, Future oder Auslandsindex darf die offene Kassa-Kerze nicht verwerfen");
+  if (!dropsOpenCashBar("AAPL") || !dropsOpenCashBar("^GSPC")) fail("US-Kassa muss die offene Kerze verwerfen");
+}
+{
+  const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+  const up = dates.map((day, i) => ({ d: day, o: 100 + i, h: 100 + i, l: 100 + i, c: 100 + i }));
+  const flat = dates.map((day) => ({ d: day, o: 50, h: 50, l: 50, c: 50 }));
+  const tape = buildTape([{ t: "UP", rows: up }, { t: "FLAT", rows: flat }], [], dates);
+  if (tape.hl[19] !== 0 || tape.hl[20] !== 1 || tape.hl.at(-1) !== 1) fail("20-Tage-Hoch/Tief: " + tape.hl.slice(18, 22).join(","));
+  const surge = Array.from({ length: 10 }, (_, n) => ({
+    t: "S" + n,
+    rows: dates.map((day, i) => {
+      const price = i < 31 ? 50 : 50 + (i - 30);
+      return { d: day, o: price, h: price, l: price, c: price };
+    })
+  }));
+  const wide = buildTape(surge, [], dates);
+  if (wide.mco[37] != null || !(wide.mco[38] > 1)) fail("Universum-McClellan nach dem Breiten-Schub: " + wide.mco[38]);
 }
 if (!Number.isFinite(d.regime.score)) fail("regime.score fehlt");
 {
@@ -141,6 +191,7 @@ const html = fs.readFileSync("index.html", "utf8"), app = fs.readFileSync("app.j
 {
   const holJs = [...app.match(/const HOL = \[([\s\S]*?)\];/)[1].matchAll(/"(\d{4}-\d{2}-\d{2})"/g)].map((m) => m[1]);
   if (holJs.join() !== [...HOL].join()) fail("Feiertage in app.js und scripts/market-session.mjs weichen ab");
+  if (!app.includes("activeHol = META.holidays")) fail("Die Seite muss meta.holidays lesen und die harte Liste nur als Fallback behalten");
 }
 if (/<script(?![^>]*\ssrc=)[^>]*>/.test(html)) fail("Inline-<script> in index.html (CSP)");
 if (/\son[a-z]+\s*=\s*"/.test(html)) fail("Inline-Eventhandler in index.html (CSP)");
@@ -159,7 +210,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v25")) fail("Service-Worker-Version ist nicht pulse-v25");
+if (!sw.includes("pulse-v26")) fail("Service-Worker-Version ist nicht pulse-v26");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });
@@ -192,6 +243,12 @@ const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {
   const live = JSON.parse(fs.readFileSync("data.json", "utf8"));
+  const es = (live.quotes.us || []).find((row) => row.symbol === "ES=F");
+  const spx = (live.quotes.us || []).find((row) => row.symbol === "^GSPC");
+  const nq = (live.quotes.us || []).find((row) => row.symbol === "NQ=F");
+  const ixic = (live.quotes.us || []).find((row) => row.symbol === "^IXIC");
+  if (!es || !spx || es.w1 == null || spx.w1 == null || es.through !== spx.asOf || Math.abs(es.w1 - spx.w1) > BASIS_LIMIT) fail("ES-Woche liegt nicht am S&P-Datum: " + JSON.stringify({ es: es && es.w1, spx: spx && spx.w1, through: es && es.through, asOf: spx && spx.asOf }));
+  if (!nq || !ixic || nq.w1 == null || ixic.w1 == null || nq.through !== ixic.asOf || Math.abs(nq.w1 - ixic.w1) > BASIS_LIMIT) fail("NQ-Woche liegt nicht am Nasdaq-Datum: " + JSON.stringify({ nq: nq && nq.w1, ixic: ixic && ixic.w1 }));
   const row = (live.screener || []).find((item) => item.atrExt <= 5 && Math.abs(item.distEma20) <= 3);
   if (!row) fail("Kein einstiegsnaher Screener-Titel");
   const mrna = localAnswer(live, "Hat " + row.ticker + " eine Kaufzone?");

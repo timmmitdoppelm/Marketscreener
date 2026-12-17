@@ -415,9 +415,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <div class="ov-legend" aria-hidden="true"><span><i style="background:#fbbf24"></i>EMA10</span><span><i style="background:#fb923c"></i>EMA21</span><span><i style="background:#60a5fa"></i>SMA50</span><span><i style="background:#a1a1aa"></i>SMA200</span></div>
         </div>
         <div class="card">
-          <h3>McClellan Oscillator</h3>
-          <p class="hint" style="margin-top:2px">EMA19 minus EMA39 aus steigenden minus fallenden Titeln des Universums. Grün ist die Breite im Aufwind.</p>
-          <canvas id="impulseChart" height="120" role="img" aria-label="McClellan Oscillator des Universums"></canvas>
+          <h3>Universum-McClellan</h3>
+          <p class="hint" id="ovMcoNote" style="margin-top:2px">EMA19 minus EMA39 aus steigenden minus fallenden Titeln. Universum-McClellan (72 Titel), nicht der NYSE-McClellan. Grün ist die Breite im Aufwind.</p>
+          <canvas id="impulseChart" height="120" role="img" aria-label="Universum-McClellan aus den Titeln dieser Seite"></canvas>
         </div>
       </div>
     </div>
@@ -429,12 +429,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="card">
         <h3>Führende Themen</h3>
         <p class="hint" style="margin-top:2px">Die fünf höchsten RS-Scores der Themen-ETFs, dazu der 1-Monats-Abstand gegen SPY.</p>
-        <div class="table-wrap"><table class="data-table" id="ovLeaders"><thead><tr><th>Thema</th><th>ETF</th><th>1M</th><th>RS</th><th>5T</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-wrap"><table class="data-table" id="ovLeaders"><thead><tr><th>Thema</th><th>ETF</th><th>1M</th><th>RS</th><th title="Platzänderung über fünf Sitzungen">5T</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card">
         <h3>Aufholende Themen</h3>
         <p class="hint" style="margin-top:2px">Themen, deren RS-Rang über fünf Tage gestiegen ist.</p>
-        <div class="table-wrap"><table class="data-table" id="ovCatchup"><thead><tr><th>Thema</th><th>ETF</th><th>RS-Rang 5T</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-wrap"><table class="data-table" id="ovCatchup"><thead><tr><th>Thema</th><th>ETF</th><th>Plätze 5T</th></tr></thead><tbody></tbody></table></div>
       </div>
     </div>
     <div class="exec-tiles" id="execTiles">
@@ -556,7 +556,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <div class="scr-panel" id="scrPanelMomentum" hidden>
       <div class="card mom-map" id="momMap">
         <h3>Momentum-Map · 1M vs. 3M</h3>
-        <p class="hint">Themen-ETFs gegen SPY, in Prozentpunkten. Rechts liegt der letzte Monat über dem S&amp;P, oben die letzten drei Monate. Aufsteigend heißt: der RS-Rang in dieser Gruppe ist über fünf Sitzungen gestiegen. Die Pfeile zeichnen genau diese fünf Sitzungen.</p>
+        <p class="hint">Themen-ETFs gegen SPY, in Prozentpunkten. Rechts liegt der letzte Monat über dem S&amp;P, oben die letzten drei Monate. Das ist keine Relative-Rotation-Grafik: die Achsen sind Rendite minus SPY, nicht RS-Ratio und RS-Momentum. Die Quadranten beschreiben nur diese beiden Fenster. Aufsteigend heißt: der Platz in dieser ETF-Gruppe ist über fünf aufeinanderfolgende Sitzungen gestiegen. Die Pfeile zeichnen genau diese fünf Sitzungen. Die Achse bleibt gleich, ob die Pfeile an sind oder nicht.</p>
         <div id="momMapBody"><p class="hint">Die Karte folgt mit dem Datenstand.</p></div>
       </div>
       <div class="card" style="margin-bottom:12px">

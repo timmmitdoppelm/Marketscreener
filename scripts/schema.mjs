@@ -17,7 +17,14 @@ export function validate(d) {
   if (r && r.rspVsSpy != null && typeof r.rspVsSpy !== "number") e.push("regime.rspVsSpy");
   for (const k of ["narratives", "opportunities", "screener"]) need(d, k, "array");
   if (d.scan != null && (!Array.isArray(d.scan) || d.scan.some((row) => !row || typeof row.ticker !== "string" || !Number.isFinite(row.close)))) e.push("scan: erwartet Titel mit Kurs");
-  const q = need(d, "quotes", "object"); for (const g of ["us", "global", "cmdty"]) need(q, g, "array", "quotes.");
+  const q = need(d, "quotes", "object"); for (const g of ["us", "global", "cmdty"]) {
+    const rows = need(q, g, "array", "quotes.");
+    if (!Array.isArray(rows)) continue;
+    rows.forEach((row, i) => {
+      if (row && row.overnight != null && (!is(row.overnight, "object") || !Number.isFinite(row.overnight.price) || !Number.isFinite(row.overnight.change))) e.push(`quotes.${g}[${i}].overnight`);
+      if (row && row.through != null && !/^\d{4}-\d{2}-\d{2}$/.test(row.through)) e.push(`quotes.${g}[${i}].through`);
+    });
+  }
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");
   if (is(d.narratives, "array") && !d.narratives.length) e.push("narratives leer");
   if (is(d.opportunities, "array") && !d.opportunities.length) e.push("opportunities leer");
@@ -44,7 +51,9 @@ export function validate(d) {
   if (d.universe != null && (!Array.isArray(d.universe) || d.universe.some((row) => !row || typeof row.ticker !== "string"))) e.push("universe: erwartet Titel mit ticker");
   if (d.momentumMap != null) {
     if (!is(d.momentumMap, "object") || !Array.isArray(d.momentumMap.points)) e.push("momentumMap.points");
-    else d.momentumMap.points.forEach((point, i) => {
+    if (d.momentumMap.xDomain != null && !(Number.isFinite(d.momentumMap.xDomain.min) && Number.isFinite(d.momentumMap.xDomain.max) && d.momentumMap.xDomain.step > 0)) e.push("momentumMap.xDomain");
+    if (d.momentumMap.yDomain != null && !(Number.isFinite(d.momentumMap.yDomain.min) && Number.isFinite(d.momentumMap.yDomain.max) && d.momentumMap.yDomain.step > 0)) e.push("momentumMap.yDomain");
+    if (Array.isArray(d.momentumMap.points)) d.momentumMap.points.forEach((point, i) => {
       if (!point || typeof point.symbol !== "string" || !Number.isFinite(point.x) || !Number.isFinite(point.y)) e.push(`momentumMap.points[${i}]`);
       if (point && point.trail != null && (!Array.isArray(point.trail) || point.trail.some((step) => !step || !Number.isFinite(step.x) || !Number.isFinite(step.y)))) e.push(`momentumMap.points[${i}].trail`);
     });
