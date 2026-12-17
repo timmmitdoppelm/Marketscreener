@@ -26,7 +26,7 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   const phone = testInfo.project.name !== "desktop";
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.addInitScript(() => sessionStorage.setItem("pulse_gate_ok", "1"));
+  await page.addInitScript(() => { try { sessionStorage.setItem("pulse_gate_ok", "1"); } catch (_) {} });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
   await page.goto("/");
   await expect(page.locator("#authGate")).toBeHidden();

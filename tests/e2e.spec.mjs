@@ -6,7 +6,7 @@ test.use({ serviceWorkers: "block", hasTouch: true });
 
 test.beforeEach(async ({ page }) => {
   await page.route(/https:\/\/(api\.coingecko\.com|api\.alternative\.me|query1\.finance\.yahoo\.com|s\.tradingview\.com)\//, (route) => route.abort());
-  await page.addInitScript(() => sessionStorage.setItem("pulse_gate_ok", "1"));
+  await page.addInitScript(() => { try { sessionStorage.setItem("pulse_gate_ok", "1"); } catch (_) {} });
 });
 
 test("Die Sektionsleiste folgt dem Bereich im Blick", async ({ page }) => {
@@ -187,8 +187,10 @@ test("Offline bleibt der zuletzt gespeicherte Datenstand mit Hinweis sichtbar", 
   try {
     const page = await context.newPage();
     await page.addInitScript(() => {
-      sessionStorage.setItem("pulse_gate_ok", "1");
-      localStorage.setItem("pulse_watch", '["AAPL"]');
+      try {
+        sessionStorage.setItem("pulse_gate_ok", "1");
+        localStorage.setItem("pulse_watch", '["AAPL"]');
+      } catch (_) {}
     });
     await page.goto("/");
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
