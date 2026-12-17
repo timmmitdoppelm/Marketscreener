@@ -239,6 +239,16 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
   await open.click();
   await expect.poll(() => chatFiles).toBe(1);
   await expect(page.locator("#chatLog .chat-msg.bot").first()).toContainText("Keine Anlageberatung");
+  const ticker = await page.locator("#screenerTable tbody tr").evaluateAll((rows) => {
+    const num = (value) => Number(String(value).replace("%", "").replace(/\./g, "").replace(",", ".").replace("+", "").replace("−", "-"));
+    for (const row of rows) {
+      const cells = [...row.children].map((cell) => cell.textContent.trim());
+      if (cells.length < 5) continue;
+      if (num(cells[3]) <= 5 && Math.abs(num(cells[4])) <= 3) return cells[0];
+    }
+    return "";
+  });
+  expect(ticker).toMatch(/^[A-Z.]{1,6}$/);
   const ask = async (question) => {
     const before = await page.locator("#chatLog .chat-msg.bot").count();
     await page.locator("#chatInput").fill(question);
@@ -249,13 +259,14 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
       web: page.locator("#chatLog .chat-msg.bot").nth(before + 1),
     };
   };
-  const offline = await ask("Hat MRNA eine Kaufzone?");
+  const offline = await ask("Hat " + ticker + " eine Kaufzone?");
   await expect(offline.data).toContainText("einstiegsnah");
-  await expect(offline.data).toContainText("Quelle: Datenstand 02 Regime · 05 Opportunities · 06 Screener");
+  await expect(offline.data).toContainText("02 Regime");
+  await expect(offline.data).toContainText("06 Screener");
   await expect(offline.web).toContainText("Gemini-Key");
   expect(modelCalls).toBe(0);
   await page.evaluate(() => localStorage.setItem("pulse_gemini", "AIzaTestKey0123456789abcd"));
-  const online = await ask("Hat MRNA eine Kaufzone?");
+  const online = await ask("Hat " + ticker + " eine Kaufzone?");
   await expect(online.data).toContainText("06 Screener");
   await expect(online.web).toContainText("Im Web gibt es dazu einen Hinweis.");
   await expect(online.web).toContainText("<img src=x onerror=alert(1)>");
@@ -263,7 +274,7 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
   await expect(online.web.locator("a")).toHaveAttribute("href", "https://example.com/markt");
   await expect(page.locator("#chatLog img")).toHaveCount(0);
   expect(modelCalls).toBe(1);
-  await ask("Hat MRNA eine Kaufzone?");
+  await ask("Hat " + ticker + " eine Kaufzone?");
   expect(modelCalls).toBe(1);
   const coin = await ask("Hat Bitcoin eine Kaufzone?");
   await expect(coin.data).toContainText("keinen passenden Titel");

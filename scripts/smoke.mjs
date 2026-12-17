@@ -140,11 +140,12 @@ const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {
   const live = JSON.parse(fs.readFileSync("data.json", "utf8"));
-  const row = (live.screener || []).find((item) => item.ticker === "MRNA");
-  if (!row) fail("MRNA fehlt im Screener");
-  const mrna = localAnswer(live, "Hat MRNA eine Kaufzone?");
-  if (!mrna || !mrna.includes("MRNA") || !mrna.includes("Quelle: Datenstand 02 Regime · 05 Opportunities · 06 Screener") || !mrna.includes("Keine Anlageberatung") || /[<>]/.test(mrna)) fail("MRNA-Antwort fehlt oder enthält HTML");
-  if (row.atrExt <= 5 && Math.abs(row.distEma20) <= 3 && !mrna.includes("einstiegsnah")) fail("MRNA sollte nach den Seitenregeln einstiegsnah sein");
+  const row = (live.screener || []).find((item) => item.atrExt <= 5 && Math.abs(item.distEma20) <= 3);
+  if (!row) fail("Kein einstiegsnaher Screener-Titel");
+  const mrna = localAnswer(live, "Hat " + row.ticker + " eine Kaufzone?");
+  if (!mrna || !mrna.includes(row.ticker) || !mrna.includes("einstiegsnah") || !mrna.includes("02 Regime") || !mrna.includes("06 Screener") || !mrna.includes("Keine Anlageberatung") || /[<>]/.test(mrna)) fail("Kaufzonen-Antwort fehlt oder enthält HTML: " + mrna);
+  const opp = (live.opportunities || []).find((item) => item.ticker === row.ticker);
+  if (opp && (opp.quality || (opp.structure || []).length) && !mrna.includes("05 Opportunities")) fail("Opportunities-Quelle fehlt");
   const regime = localAnswer(live, "Wie ist das Regime?");
   if (!regime || !regime.includes(String(live.regime.state)) || !regime.includes(String(live.regime.score))) fail("Regime-Antwort fehlt");
   const rule = localAnswer(live, "Was ist eine Kaufzone?");
