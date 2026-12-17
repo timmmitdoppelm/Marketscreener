@@ -6,7 +6,7 @@
 <title>Pulse Dashboard</title>
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-EjgV6M1ZDpl536quAP7NbgIfhhFIh1CZvRtI2KSzteU='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-j52D1Hb1dI0BECV1etcSh1Ii92VpND4zq9qVkx5GpPA='; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -23,7 +23,7 @@
 html { scroll-behavior: smooth; scroll-padding-top: calc(var(--nav-h) + 16px); }
 body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.5; min-height: 100vh; -webkit-font-smoothing: antialiased; }
 
-.jump-bar { position: fixed; top: 0; left: 0; z-index: 100; display: flex; align-items: center; width: 100%; height: var(--nav-h); background: #0a0a0b; border-bottom: 1px solid var(--border); }
+.jump-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 100; display: flex; align-items: center; width: auto; max-width: 100%; height: var(--nav-h); overflow: hidden; background: #0a0a0b; border-bottom: 1px solid var(--border); }
 #appShell { padding-top: var(--nav-h); }
 .jump-nav { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; gap: 4px; padding: 0 12px; overflow-x: auto; align-items: center; scrollbar-width: none; background: transparent; border: 0; touch-action: pan-x pan-y; }
 .jump-nav::-webkit-scrollbar { display: none; }
@@ -94,6 +94,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
 
 .health-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .health-grid .chart-card { grid-column: 1 / -1; }
+canvas { display: block; width: 100%; max-width: 100%; }
 .health-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
 .health-score { font-family: var(--mono); font-size: 34px; font-weight: 700; }
 .health-state { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
@@ -128,6 +129,8 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); line
   .jump-bar { background: var(--bg); }
   .jump-nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; }
   label:has(> input[type=checkbox]) { min-height: 44px; align-content: center; }
+  input:not([type=checkbox]):not([type=file]), select, textarea,
+  .auth-card input[type=password], .calc-row input, .calc-row select { font-size: 16px; }
 }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: -2px; }
 
@@ -278,6 +281,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .map-point:focus{outline:none}
 .map-point:focus .map-dot{stroke:#fff;stroke-width:2}
 .map-detail{margin:8px 0 0;min-height:1.2em}
+@media (pointer: coarse) {
+  input:not([type=checkbox]):not([type=file]), select, textarea,
+  .auth-card input[type=password], .calc-row input, .calc-row select { font-size: 16px; }
+}
 
 </style>
 </head>
@@ -635,7 +642,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="card">
         <h3>Watchlist <span class="muted" style="font-weight:400;text-transform:none">(localStorage)</span></h3>
         <div class="controls" style="margin-bottom:12px">
-          <input type="text" id="watchInput" aria-label="Watchlist-Ticker" aria-describedby="watchFeedback" placeholder="Ticker z. B. AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:140px;outline:none" />
+          <input type="text" id="watchInput" aria-label="Watchlist-Ticker" aria-describedby="watchFeedback" placeholder="Ticker z. B. AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);padding:8px 12px;width:140px;outline:none" />
           <button class="btn active" id="watchAddBtn">Hinzufügen</button>
           <button class="btn" id="watchRefreshBtn">Kurse aktualisieren</button>
         </div>
@@ -673,10 +680,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         Optional: <a href="https://finnhub.io" target="_blank" rel="noopener" style="color:var(--accent)">Finnhub</a> Free-Key (60 Calls/Min) für stabilere US-Quotes. Für Internet-Antworten im Chat: ein <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent)">Gemini</a>-Key aus AI Studio, auch mit Punkt (Flash-Lite, Websuche). In der kostenlosen Stufe ist die Google-Suche nicht enthalten. Dann antwortet das Modell ohne Websuche und kennzeichnet das. Beide Keys bleiben nur in diesem Browser.
       </p>
       <div class="controls">
-        <input type="password" id="finnhubKey" aria-label="Finnhub API-Schlüssel (optional)" placeholder="Finnhub API Key (optional)" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:280px;max-width:100%;outline:none" autocomplete="off" />
+        <input type="password" id="finnhubKey" aria-label="Finnhub API-Schlüssel (optional)" placeholder="Finnhub API Key (optional)" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);padding:8px 12px;width:280px;max-width:100%;outline:none" autocomplete="off" />
         <button class="btn active" id="saveKeyBtn">Finnhub speichern</button>
         <button class="btn" id="clearKeyBtn">Finnhub löschen</button>
-        <input type="password" id="geminiKey" aria-label="Gemini API-Schlüssel für den Chat" placeholder="Gemini API Key (Chat, Internet)" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:13px;padding:8px 12px;width:280px;max-width:100%;outline:none" autocomplete="off" />
+        <input type="password" id="geminiKey" aria-label="Gemini API-Schlüssel für den Chat" placeholder="Gemini API Key (Chat, Internet)" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);padding:8px 12px;width:280px;max-width:100%;outline:none" autocomplete="off" />
         <button class="btn active" id="saveGeminiBtn">Gemini speichern</button>
         <button class="btn" id="clearGeminiBtn">Gemini löschen</button>
         <button class="btn" id="refreshAllBtn" aria-describedby="refreshFeedback">Alle Daten neu laden</button>
@@ -830,7 +837,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <button class="btn" data-sym="AMEX:SPY">SPY</button>
           <button class="btn" data-sym="AMEX:IWM">IWM</button>
         </div>
-        <input type="text" id="mlCustomSym" aria-label="Symbol für den Martin-Luk-Chart" placeholder="z.B. NASDAQ:AAPL oder BINANCE:BTCUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:220px;max-width:100%;outline:none" />
+        <input type="text" id="mlCustomSym" aria-label="Symbol für den Martin-Luk-Chart" placeholder="z.B. NASDAQ:AAPL oder BINANCE:BTCUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);padding:6px 10px;width:220px;max-width:100%;outline:none" />
         <button class="btn active" id="mlCustomSymBtn">Chart laden</button>
       </div>
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
@@ -987,7 +994,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <button class="btn" data-sym="NASDAQ:MSTR">MSTR</button>
           <button class="btn" data-sym="AMEX:SPY">SPY</button>
         </div>
-        <input type="text" id="qqCustomSym" aria-label="Symbol für den Qullamaggie-Chart" placeholder="z.B. NASDAQ:AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:180px;max-width:100%;outline:none" />
+        <input type="text" id="qqCustomSym" aria-label="Symbol für den Qullamaggie-Chart" placeholder="z.B. NASDAQ:AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);padding:6px 10px;width:180px;max-width:100%;outline:none" />
         <button class="btn active" id="qqCustomSymBtn">Chart laden</button>
       </div>
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
@@ -1161,7 +1168,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <button class="btn" data-sym="BINANCE:SOLUSDT">SOL</button>
           <button class="btn" data-sym="BINANCE:DOGEUSDT">DOGE</button>
         </div>
-        <input type="text" id="gcrCustomSym" aria-label="Symbol für den Krypto-Chart" placeholder="z.B. BINANCE:DOGEUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;width:200px;max-width:100%;outline:none" />
+        <input type="text" id="gcrCustomSym" aria-label="Symbol für den Krypto-Chart" placeholder="z.B. BINANCE:DOGEUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);padding:6px 10px;width:200px;max-width:100%;outline:none" />
         <button class="btn active" id="gcrCustomSymBtn">Chart laden</button>
       </div>
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">

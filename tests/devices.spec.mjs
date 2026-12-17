@@ -1,0 +1,154 @@
+import { test, expect } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/https:\/\/(api\.coingecko\.com|api\.alternative\.me|query1\.finance\.yahoo\.com|s\.tradingview\.com)\//, (route) => route.abort());
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() !== "document") return route.fallback();
+    const response = await route.fetch();
+    const body = (await response.text()).replace(" upgrade-insecure-requests", "");
+    await route.fulfill({ response, body });
+  });
+});
+
+test("Das Tor blockiert die Seite ohne Freigabe", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await expect(page.locator("#authGate")).toBeVisible();
+  await expect(page.locator("#appShell")).toHaveClass(/auth-locked/);
+  await page.locator("#authBtn").click();
+  await expect(page.locator("#authErr")).toContainText("Passwort");
+  await expect(page.locator("#appShell")).toHaveClass(/auth-locked/);
+  expect(errors).toEqual([]);
+});
+
+test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
+  const phone = testInfo.project.name !== "desktop";
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => sessionStorage.setItem("pulse_gate_ok", "1"));
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+  await page.goto("/");
+  await expect(page.locator("#authGate")).toBeHidden();
+  await expect(page.locator("#execRegimeValue")).not.toHaveText("—", { timeout: 15000 });
+  await expect(page.locator("#tableUS tbody tr")).not.toHaveCount(0);
+  await expect(page.locator("#regimeScore")).not.toHaveText("—");
+  await expect(page.locator("#healthScore")).not.toHaveText("—");
+  await expect(page.locator("#narrativesTable tbody tr").first()).toBeVisible();
+  await expect(page.locator("#opportunitiesTable tbody tr").first()).toBeVisible();
+  await expect(page.locator("#screenerTable tbody tr").first()).toBeVisible();
+  await expect(page.locator("#sessionState")).not.toHaveText("—");
+  expect(await fits(page)).toBe(true);
+
+  for (const id of ["regime", "health", "narratives", "opportunities", "screener", "calculator", "tools", "martin", "qulla", "gcr", "journal"]) {
+    await page.locator(`#jumpNav a[href="#${id}"]`).click();
+    await expect.poll(() => page.evaluate(() => document.querySelector("#jumpNav a[aria-current='true']")?.getAttribute("href"))).toBe("#" + id);
+    const visible = await page.locator(`#jumpNav a[href="#${id}"]`).evaluate((el) => {
+      const bar = document.querySelector("#jumpBar").getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const name = el.querySelector("span").getBoundingClientRect();
+      return box.top >= bar.top - 1 && box.bottom <= bar.bottom + 2 && box.left >= -1 && box.right <= window.innerWidth + 1 && name.width > 8;
+    });
+    expect(visible, id).toBe(true);
+  }
+
+  await page.locator("#narrRanking [data-mode='thrust']").click();
+  await expect(page.locator("#narrRanking [data-mode='thrust']")).toHaveClass(/active/);
+  await page.locator("#narrRanking [data-mode='strength']").click();
+  const oppAll = await page.locator("#opportunitiesTable tbody tr").count();
+  await page.locator("#oppFilters [data-filter='leaders']").click();
+  await expect(page.locator("#oppFilters [data-filter='leaders']")).toHaveClass(/active/);
+  expect(await page.locator("#opportunitiesTable tbody tr").count()).toBeLessThanOrEqual(oppAll);
+
+  await page.locator("[data-scr-tab='momentum']").click();
+  await expect(page.locator("#scrPanelMomentum")).toBeVisible();
+  await expect(page.locator(".momentum-map-svg")).toBeVisible();
+  await page.locator("[data-map-filter='rising']").click();
+  await expect(page.locator(".map-point").first()).toBeVisible();
+  await page.locator("[data-map-id='SOXX']").evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await expect(page.locator("#momMapTip")).toContainText("Halbleiter");
+  await page.locator("#momMapTrails").setChecked(false);
+  await expect(page.locator(".map-trail")).toHaveCount(0);
+  await page.locator("#momPresetBtn").click();
+  await expect(page.locator("#momPerf")).toHaveValue("10");
+  expect(await fits(page)).toBe(true);
+
+  await page.locator("[data-scr-tab='correction']").click();
+  await page.locator("#corrSteps [data-step='3']").click();
+  await expect(page.locator("#corrStepBody")).not.toBeEmpty();
+  await page.locator("#corrPresetBtn").click();
+  await expect(page.locator(".toast").last()).toContainText("Preset");
+
+  await page.locator("[data-scr-tab='episodic']").click();
+  await expect(page.locator("#epTable")).toBeVisible();
+  await expect(page.locator("#epBacktest")).not.toHaveText("");
+  await page.locator("[data-scr-tab='strength']").click();
+  await page.locator("#copyTightBtn").click();
+  await expect(page.locator(".toast").last()).toContainText("Kopiert");
+
+  await page.locator("#calcEntry").fill("100");
+  await page.locator("#calcStop").fill("95");
+  await page.locator("#calcRisk").fill("100");
+  await page.locator("#calcAccount").fill("10000");
+  await expect(page.locator("#calcShares")).toHaveText("20");
+  await page.locator("#dirShort").click();
+  await expect(page.locator("#calcWarn")).toContainText("Stop");
+  await page.locator("#dirLong").click();
+  await page.locator("#stopTwo").click();
+  await page.locator("#calcStop2").fill("90");
+  await page.locator("#calcRisk").fill("100");
+  await expect(page.locator("#calcShares")).not.toHaveText("—");
+  await page.locator("#stopSingle").click();
+
+  await page.locator("#watchInput").fill("MSFT");
+  await page.locator("#watchAddBtn").click();
+  await expect(page.locator("#watchTable")).toContainText("MSFT");
+  await page.locator("#expWinrate").fill("50");
+  await expect(page.locator("#expResult")).toBeVisible();
+
+  await page.locator(".ml-check").first().click();
+  await expect(page.locator(".ml-check").first()).toBeChecked();
+  await page.reload();
+  await expect(page.locator(".ml-check").first()).toBeChecked();
+
+  await page.locator("#jnTicker").fill("NVDA");
+  await page.locator("#jnEntry").fill("100");
+  await page.locator("#jnStop").fill("90");
+  await page.locator("#jnQty").fill("5");
+  await page.locator("#jnSave").click();
+  await expect(page.locator("#jnTable")).toContainText("NVDA");
+  await expect(page.locator("#jnTrades")).not.toHaveText("—");
+
+  await page.locator("#chatOpen").click();
+  await expect(page.locator("#chatPanel")).toBeVisible();
+  await expect(page.locator("#chatLog")).toContainText("Keine Anlageberatung");
+  const chatFits = await page.locator("#chatPanel").evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const vv = window.visualViewport;
+    return box.height > 120 && box.left >= vv.offsetLeft - 1 && box.right <= vv.offsetLeft + vv.width + 1 && box.top >= -1 && box.bottom <= vv.offsetTop + vv.height + 1;
+  });
+  expect(chatFits).toBe(true);
+  await page.locator("#chatInput").fill("Hat MSFT eine Kaufzone?");
+  await page.locator("#chatForm button[type=submit]").click();
+  await expect(page.locator("#chatLog")).toContainText("Datenstand");
+  await page.locator("#chatClose").click();
+  await expect(page.locator("#chatPanel")).toBeHidden();
+
+  if (phone) {
+    const targets = await page.locator("#chatOpen, #watchAddBtn, #jnSave, [data-scr-tab='momentum'], #authBtn").evaluateAll((els) => els.filter((el) => el.id !== "authBtn").map((el) => ({ id: el.id || el.getAttribute("data-scr-tab"), h: el.getBoundingClientRect().height })));
+    for (const target of targets) expect(target.h, target.id).toBeGreaterThanOrEqual(44);
+    const fonts = await page.locator("input:not([type=checkbox]):not([type=file]), select").evaluateAll((els) => els.map((el) => ({ id: el.id || el.getAttribute("aria-label") || el.type, size: Number.parseFloat(getComputedStyle(el).fontSize) })));
+    for (const field of fonts) expect(field.size, field.id).toBeGreaterThanOrEqual(16);
+    await page.setViewportSize({ width: page.viewportSize().height, height: page.viewportSize().width });
+    expect(await fits(page)).toBe(true);
+    await expect(page.locator("#jumpNav a[aria-current='true'] span")).toBeVisible();
+  }
+
+  await page.locator("details.legal summary").first().click();
+  await expect(page.locator("details.legal").first()).toHaveJSProperty("open", true);
+  expect(errors).toEqual([]);
+});
+
+async function fits(page) {
+  return page.evaluate(() => document.documentElement.scrollWidth <= Math.ceil(window.visualViewport?.width || window.innerWidth) + 1);
+}

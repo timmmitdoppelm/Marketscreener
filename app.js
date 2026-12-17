@@ -1165,6 +1165,19 @@
   function initScrollspy() {
     const nav = $("#jumpNav");
     const links = $$(".jump-nav a");
+    nav?.addEventListener("click", (e) => {
+      const link = e.target.closest("a[href^='#']");
+      const target = link && $(link.getAttribute("href"));
+      if (!target) return;
+      e.preventDefault();
+      const root = document.documentElement;
+      const previous = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+      const navH = ($("#jumpBar") || nav).getBoundingClientRect().height;
+      window.scrollTo(0, Math.max(0, target.getBoundingClientRect().top + window.scrollY - navH - 8));
+      root.style.scrollBehavior = previous;
+      history.pushState(null, "", link.getAttribute("href"));
+    });
     const sections = links.map((a) => $(a.getAttribute("href"))).filter(Boolean);
     if (!nav || sections.length < 2) return;
     let current = "";
