@@ -34,6 +34,9 @@ if (isExtendedWeek(new Date("2027-03-26T19:00:00Z"))) fail("Karfreitag muss zu s
 if (!isExtendedWeek(new Date("2027-04-02T19:00:00Z"))) fail("2. April 2027 ist ein normaler Freitag");
 if (isExtendedWeek(new Date("2027-01-18T03:30:00Z"))) fail("Sonntagabend vor MLK Monday muss zu sein");
 if (isExtendedWeek(new Date("2027-03-26T02:00:00Z"))) fail("Donnerstagabend vor Karfreitag muss zu sein");
+if (nyseHolidays().includes("2027-12-31")) fail("Neujahr an einem Samstag wird nicht auf den Freitag vorgezogen");
+if (!nyseHolidays().includes("2027-12-24")) fail("Weihnachten 2027 wird am Freitag beobachtet");
+if (!isExtendedWeek(new Date("2027-12-31T20:00:00Z"))) fail("31.12.2027 ist ein normaler Freitag");
 {
   const seed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   const expected = 11 * (2 / 11) + 5.5 * (9 / 11);
@@ -66,8 +69,8 @@ if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: "
   const legacy = { date: "2026-09-01", source: "backfill", regime: 51, health: null, state: "SELEKTIV", breadth: 46, etfBreadth: 37, topTheme: "Biotech", topThemeStr: 94 };
   const unknown = { ...legacy, date: "2026-09-02", health: 99 };
   delete unknown.source;
-  const knownLive = { ...legacy, date: "2026-09-03", source: "live" };
-  const complete = { ...legacy, date: "2026-09-04", health: 0 };
+  const knownLive = { ...legacy, date: "2026-09-03", source: "live", method: 2 };
+  const complete = { ...legacy, date: "2026-09-04", health: 0, method: 2 };
   const archived = { date: "2026-12-14", regime: 28, health: 11, state: "RISK OFF", breadth: 29, etfBreadth: 12, topTheme: "Biotech", topThemeStr: 88 };
   const seed = { history: [legacy, unknown, knownLive, complete, archived] };
   const run = (coverage, previous) => {
@@ -85,7 +88,10 @@ if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: "
     const full = run("full", seed);
     assert.equal(full.data.history.length, 90);
     assert.ok(!full.data.history.some((point) => point.date === "2026-12-15"), "Offene Sitzung bekommt keinen History-Punkt");
-    assert.deepEqual(full.on(legacy.date), { ...legacy, health: 100, healthBreadth: { sma50: 11, sma200: 11, total: 12 } });
+    assert.equal(full.on(legacy.date).method, 2, "Alte Live- und Backfill-Punkte werden einmal neu berechnet");
+    assert.equal(full.on(legacy.date).source, "backfill");
+    assert.equal(full.on(legacy.date).health, 100);
+    assert.notEqual(full.on(legacy.date).regime, legacy.regime);
     assert.deepEqual(full.on(unknown.date), unknown, "Unmarkierte Werte bleiben stehen");
     assert.deepEqual(full.on(knownLive.date), knownLive, "Keine Nachrechnung eines Live-Punkts, auch ohne Health");
     assert.deepEqual(full.on(complete.date), complete, "Keine Nachrechnung eines abgeschlossenen Backfills, auch bei Health 0");
@@ -96,7 +102,9 @@ if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: "
     assert.ok(!full.calls.includes("twelve S02 long"), "Gesättigter Yahoo-Warmup braucht keinen Fallback");
 
     const partial = run("partial", seed);
-    assert.deepEqual(partial.on(legacy.date), { ...legacy, health: null, healthBreadth: { sma50: 11, sma200: 8, total: 12 } });
+    assert.equal(partial.on(legacy.date).method, 2);
+    assert.equal(partial.on(legacy.date).health, null);
+    assert.deepEqual(partial.on(legacy.date).healthBreadth, { sma50: 11, sma200: 8, total: 12 });
     assert.ok(partial.calls.includes("twelve S10 long"));
     assert.deepEqual(partial.data.health, full.data.health, "Warmup ändert keine 1y-Live-Metrik");
     assert.deepEqual(partial.data.regime, full.data.regime);
@@ -132,7 +140,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v18")) fail("Service-Worker-Version ist nicht pulse-v18");
+if (!sw.includes("pulse-v19")) fail("Service-Worker-Version ist nicht pulse-v19");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });
@@ -159,6 +167,8 @@ if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodi
   if (scanEpisodic([{ t: "TEST", rows: small }]).backtest.video.n !== 0) fail("Gap unter 10 % darf kein Trade sein");
 }
 if (!d.episodic || !d.episodic.backtest || !d.episodic.backtest.video) fail("MOCK-Datenlauf ohne Episodic-Backtest");
+if (!Array.isArray(d.meta.holidays) || d.meta.holidays.join() !== [...HOL].join()) fail("Feiertage im Datenstand weichen vom Generator ab");
+if (d.meta.method !== 2 || d.history.at(-1).method !== 2) fail("Datenstand ohne Berechnungsmethode");
 const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {

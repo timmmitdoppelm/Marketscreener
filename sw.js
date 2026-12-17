@@ -1,4 +1,4 @@
-const V = "pulse-v18", SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js"];
+const V = "pulse-v19", SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js"];
 self.addEventListener("install", (e) => e.waitUntil((async () => {
   const cache = await caches.open(V);
   await cache.addAll(SHELL);
@@ -19,19 +19,22 @@ self.addEventListener("fetch", (e) => {
   if (!data) {
     const cachedPromise = fromCache(r);
     const update = (async () => {
-      const cached = await cachedPromise;
-      const res = await fetch(r).catch(() => null);
-      if (!res || !res.ok) return;
-      if (cached && (r.mode === "navigate" || new URL(r.url).pathname.endsWith("/sw.js"))) {
-        const fresh = await res.clone().text();
-        const previous = await cached.clone().text();
-        if (fresh !== previous) {
-          const open = await self.clients.matchAll({ type: "window" });
-          open.forEach((client) => client.postMessage({ type: "pulse-update" }));
+      try {
+        const cached = await cachedPromise;
+        const res = await fetch(r).catch(() => null);
+        if (!res || !res.ok) return;
+        const path = new URL(r.url).pathname;
+        if (cached && (r.mode === "navigate" || path.endsWith("/app.js") || path.endsWith("/index.html"))) {
+          const fresh = await res.clone().text();
+          const previous = await cached.clone().text();
+          if (fresh !== previous) {
+            const open = await self.clients.matchAll({ type: "window" });
+            open.forEach((client) => client.postMessage({ type: "pulse-update" }));
+          }
         }
-      }
-      const cache = await caches.open(V);
-      await cache.put(r, res.clone());
+        const cache = await caches.open(V);
+        try { await cache.put(r, res.clone()); } catch { /* ein voller Cache darf die Antwort nicht verwerfen */ }
+      } catch { /* Hintergrund-Update bleibt folgenlos */ }
     })();
     e.waitUntil(update);
     e.respondWith((async () => (await cachedPromise) || (await update, await fromCache(r)) || Response.error())());
@@ -41,8 +44,10 @@ self.addEventListener("fetch", (e) => {
   e.waitUntil((async () => {
     const got = await network;
     if (!got || !got.res.ok) return;
-    const cache = await caches.open(V);
-    await cache.put(r, got.copy);
+    try {
+      const cache = await caches.open(V);
+      await cache.put(r, got.copy);
+    } catch { /* Offline-Kopie ist optional */ }
   })());
   e.respondWith((async () => {
     const got = await network;

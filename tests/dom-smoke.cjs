@@ -129,6 +129,10 @@ async function boot(data, savedCalculator) {
   const bad = { pulse: 1, data: { pulse_journal: '[1,"x"]', pulse_watch: '["<b>X</b>"]', pulse_finnhub: 'abc"><x>', pulse_calc: "{}", pulse_chk_ml: '{"0":true}', pulse_evil: "1" } };
   const si = p.d.getElementById("impFile"); Object.defineProperty(si, "files", { value: [{ text: async () => JSON.stringify(bad) }], configurable: true }); si.dispatchEvent(new p.w.Event("change")); await wait(200);
   ok(/2 Einträge importiert, 4 abgelehnt/.test([...p.d.querySelectorAll(".toast")].pop().textContent), "Settings-Import: Whitelist");
+  const mixed = { pulse: 1, data: { pulse_journal: JSON.stringify([{ id: 5, date: "2026-01-05", ticker: "AAPL", dir: 1, setup: "Breakout", entry: 100, stop: 95, exit: 110, qty: 12.5, note: "teil" }, { id: "x", date: "nope" }]) } };
+  Object.defineProperty(si, "files", { value: [{ text: async () => JSON.stringify(mixed) }], configurable: true }); si.dispatchEvent(new p.w.Event("change")); await wait(200);
+  const kept = JSON.parse(p.w.localStorage.getItem("pulse_journal"));
+  ok(Array.isArray(kept) && kept.length === 1 && kept[0].qty === 12.5, "Journal-Import behält Bruchstück und verwirft nur den kaputten Eintrag");
   // ---- XSS
   const x = live(), P = "<img src=x onerror=window.__pwn=1>"; x.narratives[0].name = P; x.quotes.us[0].name = P; x.opportunities[0].name = P; x.opportunities[0].quality = 'Leader"><img src=x onerror=window.__pwn=1>';
   x.screener[0].ticker = P; x.martin.leader[0].ticker = P; x.martin.leader[0].theme = P; x.changes[0].text = P; x.regime.components[0].name = P; x.regime.state = P;

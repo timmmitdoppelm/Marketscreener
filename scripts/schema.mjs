@@ -17,6 +17,7 @@ export function validate(d) {
     const p = `history[${i}].`;
     if (!is(point, "object")) { e.push(`${p}erwartet Objekt`); return; }
     if (point.source != null && !["live", "backfill"].includes(point.source)) e.push(`${p}source: unbekannte Herkunft`);
+    if (point.method != null && (!Number.isInteger(point.method) || point.method < 1)) e.push(`${p}method: erwartet positive Ganzzahl`);
     if ((point.source != null && point.health === undefined) ||
         (point.health != null && (!Number.isFinite(point.health) || point.health < 0 || point.health > 100))) {
       e.push(`${p}health: erwartet null oder Zahl von 0 bis 100`);
@@ -29,6 +30,7 @@ export function validate(d) {
     }
   });
   if (is(d.martin, "object")) for (const k of ["leader", "potent", "premarket", "mega", "etfs"]) if (!Array.isArray(d.martin[k])) e.push(`martin.${k}: erwartet array`);
+  if (d.meta && d.meta.holidays != null && (!Array.isArray(d.meta.holidays) || d.meta.holidays.some((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day)))) e.push("meta.holidays: erwartet Datumsliste");
   if (d.universe != null && (!Array.isArray(d.universe) || d.universe.some((row) => !row || typeof row.ticker !== "string"))) e.push("universe: erwartet Titel mit ticker");
   if (d.episodic != null) {
     const backtest = d.episodic.backtest;

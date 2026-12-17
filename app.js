@@ -211,7 +211,8 @@
   }
 
   // US 23/5 (ab 2026-12-06): So 21:00 ET → Fr 20:00 ET, Pause 20:00–21:00 ET (Mo–Do). Core 09:30–16:00 unverändert.
-  const HOL = ["2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25","2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31","2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24","2027-12-31","2028-01-17","2028-02-21","2028-04-14","2028-05-29","2028-06-19","2028-07-04","2028-09-04","2028-11-23","2028-12-25","2029-01-01","2029-01-15","2029-02-19","2029-03-30","2029-05-28","2029-06-19","2029-07-04","2029-09-03","2029-11-22","2029-12-25","2030-01-01","2030-01-21","2030-02-18","2030-04-19","2030-05-27","2030-06-19","2030-07-04","2030-09-02","2030-11-28","2030-12-25","2031-01-01","2031-01-20","2031-02-17","2031-04-11","2031-05-26","2031-06-19","2031-07-04","2031-09-01","2031-11-27","2031-12-25","2032-01-01","2032-01-19","2032-02-16","2032-03-26","2032-05-31","2032-06-18","2032-07-05","2032-09-06","2032-11-25","2032-12-24"];
+  let activeHol;
+  const HOL = ["2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25","2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31","2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24","2028-01-17","2028-02-21","2028-04-14","2028-05-29","2028-06-19","2028-07-04","2028-09-04","2028-11-23","2028-12-25","2029-01-01","2029-01-15","2029-02-19","2029-03-30","2029-05-28","2029-06-19","2029-07-04","2029-09-03","2029-11-22","2029-12-25","2030-01-01","2030-01-21","2030-02-18","2030-04-19","2030-05-27","2030-06-19","2030-07-04","2030-09-02","2030-11-28","2030-12-25","2031-01-01","2031-01-20","2031-02-17","2031-04-11","2031-05-26","2031-06-19","2031-07-04","2031-09-01","2031-11-27","2031-12-25","2032-01-01","2032-01-19","2032-02-16","2032-03-26","2032-05-31","2032-06-18","2032-07-05","2032-09-06","2032-11-25","2032-12-24"];
   function nextNyYmd(ymd) {
     const [year, month, day] = ymd.split("-").map(Number);
     return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
@@ -227,8 +228,12 @@
     return { pt, day, mins, ymd };
   }
   /** Kalender-Feiertag (volle US-Börsenschließung). */
+  activeHol = HOL;
+  function isHolidayYmd(ymd) {
+    return activeHol.includes(ymd);
+  }
   function isUsHoliday(now = new Date()) {
-    return HOL.includes(nyDowMins(now).ymd);
+    return isHolidayYmd(nyDowMins(now).ymd);
   }
   /**
    * 23/5-Fenster aktiv? (nicht Wochenend-Lücke Fr 20:00–So 21:00, nicht Feiertag)
@@ -240,7 +245,7 @@
     if (day === 6) return false; // Samstag
     if (day === 5 && mins >= 20 * 60) return false; // Fr ab 20:00
     if (day === 0 && mins < 21 * 60) return false; // So vor 21:00
-    if (mins >= 20 * 60 && HOL.includes(nextNyYmd(ymd))) return false; // keine Overnight-Session in einen Feiertag
+    if (mins >= 20 * 60 && isHolidayYmd(nextNyYmd(ymd))) return false; // keine Overnight-Session in einen Feiertag
     return true;
   }
   /** Alias für Banner/Verify: erweiterte Handelswoche statt nur Mo–Fr Kalendertag. */
@@ -250,12 +255,12 @@
   /** Session-Phase für UI (23/5). */
   function usSessionPhase(now = new Date()) {
     const { day, mins, ymd } = nyDowMins(now);
-    if (HOL.includes(ymd)) return { state: "Closed", detail: "US-Feiertag", tone: "muted" };
+    if (isHolidayYmd(ymd)) return { state: "Closed", detail: "US-Feiertag", tone: "muted" };
     // Wochenend-Lücke
     if (day === 6 || (day === 5 && mins >= 20 * 60) || (day === 0 && mins < 21 * 60)) {
       return { state: "Closed", detail: "Wochenende (23/5: So 21:00–Fr 20:00 ET)", tone: "muted" };
     }
-    if (mins >= 20 * 60 && HOL.includes(nextNyYmd(ymd))) {
+    if (mins >= 20 * 60 && isHolidayYmd(nextNyYmd(ymd))) {
       return { state: "Closed", detail: "Vor einem US-Feiertag", tone: "muted" };
     }
     // Tägliche Maintenance-Pause Mo–Do 20:00–21:00
@@ -366,7 +371,7 @@
       const inv = r.symbol === "^VIX";
       return `
       <tr>
-        <td>${esc(r.name)}</td>
+        <td>${esc(r.name)}${r.asOf ? `<div class="muted" style="font-size:11px">${esc(r.asOf)}</div>` : ""}</td>
         <td>${fmtPrice(r.price, /=X$/.test(r.symbol || "") ? 4 : undefined)}</td>
         <td class="${pctClass(r.d1, inv)}">${fmtPct(r.d1)}</td>
         <td class="${pctClass(r.w1, inv)}">${r.w1 != null ? fmtPct(r.w1) : "—"}</td>
@@ -438,8 +443,8 @@
       ebb.innerHTML = eb.length ? eb.map((c) => `
         <div class="comp-row">
           <span>${esc(c.label)} (ETF)</span>
-          <div class="comp-bar"><div class="comp-bar-fill" style="width:${Math.max(0, Math.min(100, c.pct))}%"></div></div>
-          <span class="muted">${c.pct}%</span>
+          <div class="comp-bar"><div class="comp-bar-fill" style="width:${Number.isFinite(c.pct) ? Math.max(0, Math.min(100, c.pct)) : 0}%"></div></div>
+          <span class="muted">${Number.isFinite(c.pct) ? c.pct + "%" : "—"}</span>
         </div>`).join("") : '<p class="hint">Keine ETF-Breadth-Daten in data.json.</p>';
     }
     const eh = $("#etfBreadthHint");
@@ -460,7 +465,7 @@
     if (sht) {
       const history = DATA.history || [], hs = history.slice(-30).reverse();
       $("#scoreHistoryHint").textContent = history.length
-        ? `Tabelle: ${hs.length} von ${history.length} gespeicherten Datumspunkten (neueste zuerst). Live-Werte wurden am jeweiligen Tag veröffentlicht; nachgerechnete Werte nutzen das heutige Universum.`
+        ? `Tabelle: ${hs.length} von ${history.length} gespeicherten Datumspunkten (neueste zuerst). Live-Werte wurden am jeweiligen Tag veröffentlicht; nachgerechnete Werte nutzen das heutige Universum.${history.some((point) => point.method !== META.method) ? " Einzelne Punkte stammen aus einer älteren Berechnung." : ""}`
         : "Noch keine gespeicherten Datumspunkte.";
       const scoreText = (v) => Number.isFinite(v) ? v : "—";
       sht.innerHTML = hs.length ? hs.map((h) => `<tr>
@@ -673,12 +678,14 @@
     return `<div class="tile"><div class="tile-label">${label}</div><div class="tile-value" style="font-size:22px">${value}</div></div>`;
   }
   function epLine(stats, label) {
-    if (!stats || !stats.n) return `${label}: keine abgeschlossenen Trades.`;
+    const pending = stats && stats.open ? `, ${stats.open} noch offen und nicht in der Quote` : "";
+    if (!stats || !stats.n) return `${label}: keine abgeschlossenen Trades${pending}.`;
     const rate = stats.winRate == null ? "—" : String(stats.winRate).replace(".", ",") + " %";
     const per = stats.per10 == null ? "—" : (stats.per10 > 0 ? "+" : "") + String(stats.per10).replace(".", ",") + "R";
     const avg = stats.avgR == null ? "—" : (stats.avgR > 0 ? "+" : "") + String(stats.avgR).replace(".", ",") + "R";
-    const open = stats.avgMfe == null ? "" : `, bester Kurs im Schnitt ${(stats.avgMfe > 0 ? "+" : "") + String(stats.avgMfe).replace(".", ",")}R`;
-    return `${label}: ${stats.n} Trades, ${stats.wins} Gewinner, ${stats.losses} Verlierer, Trefferquote ${rate}, realisiert im Schnitt ${avg}${open}, auf 10 Trades ${per}.`;
+    const mfe = stats.avgMfe == null ? "" : `, bester Kurs im Schnitt ${(stats.avgMfe > 0 ? "+" : "") + String(stats.avgMfe).replace(".", ",")}R`;
+    const thin = stats.n < 8 ? " Zu wenige abgeschlossene Trades für eine belastbare Quote." : "";
+    return `${label}: ${stats.n} Trades, ${stats.wins} Gewinner, ${stats.losses} Verlierer, Trefferquote ${rate}, realisiert im Schnitt ${avg}${mfe}, auf 10 Trades ${per}${pending}.${thin}`;
   }
   function renderEpisodic() {
     const report = DATA.episodic;
@@ -1388,7 +1395,7 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date) || !/^[A-Z0-9.=^-]{1,12}$/.test(t.ticker) || !dir) return null;
     if (!(t.entry > 0) || !(t.stop > 0) || (dir === 1 ? t.stop >= t.entry : t.stop <= t.entry)) return null;
     if (t.exit != null && !(t.exit > 0)) return null;
-    if (t.qty != null && !(t.qty > 0 && Number.isInteger(t.qty))) return null;
+    if (t.qty != null && !(t.qty > 0)) return null;
     if (t.exit == null) delete t.exit; if (t.qty == null) delete t.qty;
     return t;
   }
@@ -1465,13 +1472,29 @@
     });
     window.addEventListener("resize", renderJournal); renderJournal();
   }
+  function journalRows(v) {
+    if (typeof v !== "string" || v.length > 2e5) return null;
+    let rows;
+    try { rows = JSON.parse(v); } catch { return null; }
+    if (!Array.isArray(rows)) return null;
+    const kept = [];
+    let dropped = 0;
+    for (const row of rows) {
+      if (!row || typeof row !== "object" || Array.isArray(row)) { dropped++; continue; }
+      const trade = sanitizeTrade(row);
+      const id = safeId(row.id);
+      if (!trade || !id) { dropped++; continue; }
+      kept.push({ ...trade, id });
+    }
+    return { rows: kept, dropped };
+  }
   function okImport(k, v) {
     if (v.length > 2e5) return false;
     try {
       if (k === "pulse_finnhub") return /^[A-Za-z0-9]{10,64}$/.test(v);
       if (k === "pulse_gemini") return /^[A-Za-z0-9._-]{20,200}$/.test(v);
       const j = JSON.parse(v);
-      if (k === "pulse_journal") return Array.isArray(j) && j.every((t) => sanitizeTrade(t) && safeId(t.id));
+      if (k === "pulse_journal") { const parsed = journalRows(v); return !!parsed && parsed.rows.length > 0; }
       if (k === "pulse_watch") return Array.isArray(j) && j.every((x) => /^[A-Z0-9.=^-]{1,12}$/.test(x));
       if (k === "pulse_calc" || k.startsWith("pulse_chk_")) return !!j && typeof j === "object" && !Array.isArray(j);
     } catch (_) {}
@@ -1487,7 +1510,19 @@
       const f = e.target.files[0]; if (!f) return;
       try { const j = JSON.parse(await f.text()); if (j.pulse !== 1) throw new Error("fmt"); let n = 0;
         let bad = 0;
-        for (const [k, v] of Object.entries(j.data || {})) { if (/^pulse_[a-z_]+$/.test(k) && typeof v === "string" && okImport(k, v)) { localStorage.setItem(k, v); n++; } else bad++; }
+        for (const [k, v] of Object.entries(j.data || {})) {
+          if (!/^pulse_[a-z_]+$/.test(k) || typeof v !== "string") { bad++; continue; }
+          if (k === "pulse_journal") {
+            const parsed = journalRows(v);
+            if (!parsed || !parsed.rows.length) { bad++; continue; }
+            localStorage.setItem(k, JSON.stringify(parsed.rows));
+            n++;
+            bad += parsed.dropped;
+            continue;
+          }
+          if (okImport(k, v)) { localStorage.setItem(k, v); n++; }
+          else bad++;
+        }
         toast(n + " Einträge importiert" + (bad ? ", " + bad + " abgelehnt" : "")); setTimeout(() => { try { location.reload(); } catch (_) {} }, 800);
       } catch (err) { toast(err && (err.name === "QuotaExceededError" || err.code === 22) ? "Speichern nicht möglich (Speicher voll)." : "Ungültige Datei"); }
     });
@@ -1641,6 +1676,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       if (DATASTATE === "live" && (demo || Date.parse(j.meta.generated) < Date.parse(META.generated))) return false;
       SNAPSHOT_OFFLINE = r.headers?.get("X-Pulse-Cache") === "offline";
       META = j.meta; DEMO = demo; DATASTATE = DEMO ? "demo" : "live";
+      if (Array.isArray(META.holidays) && META.holidays.length && META.holidays.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) activeHol = META.holidays;
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
         DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, episodic: j.episodic || null };

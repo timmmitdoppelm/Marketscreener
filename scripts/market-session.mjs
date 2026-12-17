@@ -21,11 +21,13 @@ function lastWeekday(year, month, weekday) {
   return ymdUTC(last);
 }
 
-function observed(year, month, day) {
+function observed(year, month, day, saturday = "friday") {
   const date = new Date(Date.UTC(year, month - 1, day));
   const weekday = date.getUTCDay();
-  if (weekday === 6) date.setUTCDate(date.getUTCDate() - 1);
-  else if (weekday === 0) date.setUTCDate(date.getUTCDate() + 1);
+  if (weekday === 6) {
+    if (saturday === "none") return null;
+    date.setUTCDate(date.getUTCDate() - 1);
+  } else if (weekday === 0) date.setUTCDate(date.getUTCDate() + 1);
   return ymdUTC(date);
 }
 
@@ -56,8 +58,10 @@ function goodFriday(year) {
 export function nyseHolidays(start = 2026, end = 2032) {
   const days = [];
   for (let year = start; year <= end; year++) {
+    // Neujahr an einem Samstag bleibt ohne Freitag davor. Weihnachten, 4. Juli und Juneteenth werden vorgezogen.
+    const newYear = observed(year, 1, 1, "none");
+    if (newYear) days.push(newYear);
     days.push(
-      observed(year, 1, 1),
       nthWeekday(year, 1, 1, 3),
       nthWeekday(year, 2, 1, 3),
       goodFriday(year),
@@ -107,11 +111,11 @@ export function isExtendedWeek(d = new Date()) {
   return true;
 }
 
-/** Die Tageskerze der Kassasitzung ist erst ab 16:00 ET abgeschlossen. */
+/** Die Tageskerze gilt erst 30 Minuten nach 16:00 ET als fertig, weil Schlussauktion und letzte Prints nachlaufen. */
 export function cashSessionClosed(d = new Date()) {
   const { ymd, day, mins } = nyParts(d);
   if (HOL.has(ymd) || day === 0 || day === 6) return true;
-  return mins >= 16 * 60;
+  return mins >= 16 * 60 + 30;
 }
 
 const isCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

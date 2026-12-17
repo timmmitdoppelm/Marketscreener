@@ -2,11 +2,11 @@
 // Test ohne Netz: MOCK=1 OUT=/tmp/data.json node scripts/build-data.mjs
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
-import { nyYmd, cashSessionClosed } from "./market-session.mjs";
+import { nyYmd, cashSessionClosed, nyseHolidays } from "./market-session.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
-const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1";
+const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
 const CFG = fs.existsSync("config.json") ? JSON.parse(fs.readFileSync("config.json", "utf8")) : {};
 const T = { avgVol: 5e5, dvLeader: 3e8, dvOther: 5e7, vol1w: 3.5, extAtr: 6, leaderRs: 70, screenRs: 60, ...(CFG.thresholds || {}) };
@@ -54,9 +54,13 @@ async function candlesYahoo(sym, range = "1y") {
     try {
       const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" } }); if (!r.ok) throw 0;
       const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
-      const rows = res.timestamp.map((ts, i) => ({ d: nyYmd(new Date(ts * 1000)), o: q.open?.[i] ?? q.close[i], c: q.close[i], h: q.high[i], l: q.low[i], v: q.volume[i] })).filter((x) => x.c != null && x.h != null && x.l != null);
+      const rows = res.timestamp.map((ts, i) => {
+        const at = new Date(ts * 1000);
+        // utc ist das Kalenderdatum der Börse bei Nikkei & Co.: Yahoo stempelt die Kerze auf 00:00 UTC, das in New York noch der Vortag ist.
+        return { d: nyYmd(at), utc: at.toISOString().slice(0, 10), o: q.open?.[i] ?? q.close[i], c: q.close[i], h: q.high[i], l: q.low[i], v: q.volume[i] };
+      }).filter((x) => x.c != null && x.h != null && x.l != null);
       if (rows.length < 30) throw 0;
-      return { rows: settleBars(rows), name: res.meta.shortName || sym };
+      return { rows: settleBars(rows, sym), name: res.meta.shortName || sym };
     } catch { await sleep(800 * (t + 1)); }
   }
   return null;
@@ -79,14 +83,20 @@ async function candlesTwelve(sym, outputsize = 252) {
       })).filter((x) => Number.isFinite(x.c) && Number.isFinite(x.h) && Number.isFinite(x.l));
       if (rows.length < 30) throw 0;
       await sleep(8000); // Free-Tier schonen
-      return { rows: settleBars(rows), name: (j.meta && j.meta.symbol) || sym };
+      return { rows: settleBars(rows, sym), name: (j.meta && j.meta.symbol) || sym };
     } catch { await sleep(2000 * (t + 1)); }
   }
   return null;
 }
 
-function settleBars(rows) {
-  if (MOCK || rows.length < 2) return rows;
+const US_CASH_INDEX = new Set(["^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX"]);
+function dropsOpenCashBar(sym) {
+  if (sym.includes("=")) return false;
+  if (sym.startsWith("^")) return US_CASH_INDEX.has(sym);
+  return true;
+}
+function settleBars(rows, sym) {
+  if (MOCK || rows.length < 2 || !dropsOpenCashBar(sym)) return rows;
   if (rows.at(-1).d === nyYmd() && !cashSessionClosed()) return rows.slice(0, -1);
   return rows;
 }
@@ -153,17 +163,20 @@ function scorePack(stocks, etfs) {
     const ranked = m.map((u) => u.rs).filter((v) => Number.isFinite(v));
     const strength = ranked.length ? Math.round(avg(ranked)) : 0;
     const thrust = r2(avg(m.map((u) => u.r21)));
-    return [{ name, strength, thrust, members: m.length, leaders: [...m].sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 3).map((u) => u.t), status: strength >= 60 && thrust > 0 ? "Active" : strength >= 45 && thrust > 0 ? "Emerging" : "Fading" }];
+    const alive = thrust != null && thrust > -2;
+    return [{ name, strength, thrust, members: m.length, leaders: [...m].sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 3).map((u) => u.t), status: strength >= 60 && thrust > 0 ? "Active" : strength >= 45 && alive ? "Emerging" : "Fading" }];
   });
   const stockLegs = [breadth[1].pct, breadth[2].pct].filter((n) => Number.isFinite(n));
-  const stockBreadthScore = stockLegs.length ? Math.round(stockLegs.reduce((s, n) => s + n, 0) / stockLegs.length) : 0;
-  const blendedBreadth = etfBreadthScore == null ? stockBreadthScore : Math.round(stockBreadthScore * 0.55 + etfBreadthScore * 0.45);
+  const stockBreadthScore = stockLegs.length ? Math.round(stockLegs.reduce((s, n) => s + n, 0) / stockLegs.length) : null;
+  const blendedBreadth = !Number.isFinite(stockBreadthScore) ? etfBreadthScore
+    : !Number.isFinite(etfBreadthScore) ? stockBreadthScore
+    : Math.round(stockBreadthScore * 0.55 + etfBreadthScore * 0.45);
   const comps = [
     { name: "Breadth", value: blendedBreadth },
     { name: "Momentum", value: pct(stocks, (u) => u.r21 > 0) },
-    { name: "Narratives", value: Math.round(pct(narratives, (n) => n.status !== "Fading")) },
+    { name: "Narratives", value: narratives.length ? Math.round(pct(narratives, (n) => n.status !== "Fading")) : null },
     ...(etfBreadthScore != null ? [{ name: "ETF-Breadth", value: etfBreadthScore }] : [])
-  ];
+  ].filter((c) => Number.isFinite(c.value));
   const scored = comps.filter((c) => c.name !== "ETF-Breadth");
   const score = Math.round(avg(scored.map((c) => c.value)));
   const state = [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]].find(([m]) => score >= m)[1];
@@ -194,7 +207,8 @@ async function pre(sym) {
 function finish(out) {
   const errs = validate(out); if (U.length < 10) errs.push(`Universum zu klein (${U.length})`);
   if (errs.length) { console.error("Validierung fehlgeschlagen – data.json bleibt unverändert:\n- " + errs.join("\n- ")); process.exit(1); }
-  const strip = (o) => JSON.stringify(o, (k, v) => (["generated", "asOf", "premktAt"].includes(k) ? undefined : v));
+  // generated, premktAt und Zeitstempel (asOf mit Uhrzeit) sind Laufzeit, kein neuer Datenstand. Ein Sitzungsdatum (asOf ohne Uhrzeit) zählt.
+  const strip = (o) => JSON.stringify(o, (k, v) => (k === "generated" || k === "premktAt" || (k === "asOf" && typeof v === "string" && v.includes("T")) ? undefined : v));
   if (prev.meta && !MOCK && strip(prev) === strip(out)) { console.log("Keine inhaltliche Änderung – nichts geschrieben."); return; }
   fs.writeFileSync(OUT + ".tmp", JSON.stringify(out)); fs.renameSync(OUT + ".tmp", OUT);
   console.log(`OK ${OUT}: ${U.length} Titel, Regime ${score} ${state}` + (fails ? ` | partial: ${fails} Abrufe fehlgeschlagen` : "") + ` | yahoo=${srcYahoo} twelve=${srcTwelve}`);
@@ -250,32 +264,38 @@ const spy = E.find((u) => u.t === "SPY");
 const etfs = E.map((u) => ({ ...row(u), name: u.name, rel: spy ? r2(u.r21 - spy.r21) : null }));
 const martin = { etfs, mega, leader, themeCount, potent, premarket, premktAt: new Date().toISOString() };
 
-function returnSince(rows, date) {
-  const last = rows.at(-1);
-  let base = null;
-  for (const row of rows) if (row.d <= date) base = row;
-  if (!base || !last || base.d === last.d || !(base.c > 0) || !(last.c > 0)) return null;
-  return (last.c / base.c - 1) * 100;
+function returnBetween(rows, fromDate, toDate) {
+  let base = null, end = null;
+  for (const row of rows) {
+    if (row.d <= fromDate) base = row;
+    if (row.d <= toDate) end = row;
+  }
+  if (!base || !end || base.d === end.d || !(base.c > 0) || !(end.c > 0)) return null;
+  return (end.c / base.c - 1) * 100;
 }
 const FUTURES = { "ES=F": "^GSPC", "NQ=F": "^IXIC" };
+const BASIS_LIMIT = 1.5;
 const quotes = {};
 for (const [g, list] of Object.entries(QUOTES)) {
   const loaded = await pool(list, async ([symbol, name]) => ({ name, symbol, rows: (await candles(symbol))?.rows || null }), 3);
   const bySym = new Map(loaded.filter((item) => item.rows).map((item) => [item.symbol, item.rows]));
   quotes[g] = loaded.map((item) => {
-    if (!item.rows) return { name: item.name, symbol: item.symbol, price: null, d1: null, w1: null };
+    if (!item.rows) return { name: item.name, symbol: item.symbol, price: null, d1: null, w1: null, asOf: null };
     const closes = item.rows.map((row) => row.c);
     let d1 = ret(closes, 1), w1 = ret(closes, 5);
     const index = bySym.get(FUTURES[item.symbol]);
     if (index && index.length > 5) {
-      const day = returnSince(item.rows, index[index.length - 2].d);
-      const week = returnSince(item.rows, index[index.length - 6].d);
-      const indexDay = returnSince(index, index[index.length - 2].d);
-      const indexWeek = returnSince(index, index[index.length - 6].d);
-      d1 = day != null && indexDay != null && Math.abs(day - indexDay) > 3 ? null : (day ?? d1);
-      w1 = week != null && indexWeek != null && Math.abs(week - indexWeek) > 3 ? null : (week ?? w1);
+      const end = index.at(-1).d;
+      const indexDay = returnBetween(index, index.at(-2).d, end);
+      const indexWeek = returnBetween(index, index.at(-6).d, end);
+      const futureDay = returnBetween(item.rows, index.at(-2).d, end);
+      const futureWeek = returnBetween(item.rows, index.at(-6).d, end);
+      if (futureDay != null && indexDay != null && Math.abs(futureDay - indexDay) > BASIS_LIMIT) d1 = null;
+      if (futureWeek != null && indexWeek != null && Math.abs(futureWeek - indexWeek) > BASIS_LIMIT) w1 = null;
     }
-    return { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2) };
+    const last = item.rows.at(-1);
+    const asOf = dropsOpenCashBar(item.symbol) ? last.d : (last.utc || last.d);
+    return { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf };
   });
 }
 
@@ -295,10 +315,10 @@ else if (fkey) {
 }
 const calendar = nyYmd();
 const sessionDate = qqq.rows.at(-1).d;
-const dayRef = prev.regime?.dayRef?.date === sessionDate ? prev.regime.dayRef : { date: sessionDate, score: prev.regime?.score ?? score };
 const histPoint = {
   date: sessionDate,
   source: "live",
+  method: METHOD,
   regime: score,
   health: hScore,
   state,
@@ -313,7 +333,9 @@ const pastDates = [...new Set([...qDates, ...stored.keys()])].sort().slice(-89);
 // Unmarkierter Altbestand bleibt unverändert. Nur explizite Backfills dürfen sich ändern.
 const datesToScore = pastDates.filter((d) => {
   const h = stored.get(d);
-  return qDates.has(d) && (!h || (h.source === "backfill" && h.health == null));
+  if (!qDates.has(d) || (h && h.source == null)) return false;
+  if (!h || h.method !== METHOD) return true;
+  return h.source === "backfill" && h.health == null;
 });
 
 // Warmup bleibt von den 1y-Live- und Regime-Metriken getrennt. Jede MA verwendet
@@ -378,7 +400,7 @@ function snapshot(date) {
   if (stocks.length < 10 || qRows.length <= 60) return null;
   const snap = scorePack(stocks, etfs);
   return {
-    date, source: "backfill", regime: snap.score, state: snap.state, ...historicalHealth(date),
+    date, source: "backfill", method: METHOD, regime: snap.score, state: snap.state, ...historicalHealth(date),
     breadth: snap.stockBreadthScore, etfBreadth: snap.etfBreadthScore,
     topTheme: snap.topNar ? snap.topNar.name : null, topThemeStr: snap.topNar ? snap.topNar.strength : null
   };
@@ -386,10 +408,13 @@ function snapshot(date) {
 const datesToScoreSet = new Set(datesToScore);
 const history = [...pastDates.map((date) => {
   const h = stored.get(date);
-  if (!h) return snapshot(date);
-  if (datesToScoreSet.has(date)) return { ...h, ...historicalHealth(date) };
-  return h;
+  if (h && h.source == null) return h;
+  if (h && h.method === METHOD) return datesToScoreSet.has(date) ? { ...h, ...historicalHealth(date), method: METHOD } : h;
+  if (!qDates.has(date)) return h || null;
+  return snapshot(date) || h || null;
 }).filter(Boolean), histPoint].sort((a, b) => a.date.localeCompare(b.date));
+const priorPoint = [...history].reverse().find((point) => point.date < sessionDate && point.method === METHOD && Number.isFinite(point.regime));
+const dayRef = priorPoint ? { date: priorPoint.date, score: priorPoint.regime } : { date: sessionDate, score };
 const changes = [];
 if (prev.regime && prev.regime.state !== state) changes.push({ tag: "REGIME", text: `Markt-Regime: ${prev.regime.state} → ${state}` });
 if (prev.health && prev.health.state !== hState) changes.push({ tag: "QQQ", text: `QQQ-Health: ${prev.health.state} → ${hState}` });
@@ -399,7 +424,7 @@ const pf = prev.screener ? screener.filter((s) => !prev.screener.some((p) => p.t
 if (pf.length) changes.push({ tag: "SCREENER", text: `Neu im Screener: ${pf.slice(0, 6).join(", ")}` });
 
 const out = ({
-  meta: { generated: new Date().toISOString(), demo: MOCK, source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
+  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
   universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => ({ ticker: u.t, name: u.name, price: r2(u.close, 2), d1: r2(u.r1, 2), w1: r2(u.r5, 2) })),
   regime: {

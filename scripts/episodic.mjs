@@ -29,12 +29,14 @@ function earningsNear(earnings, ticker, date) {
 }
 
 function summarize(trades) {
+  const open = trades.filter((trade) => !Number.isFinite(trade.r)).length;
   trades = trades.filter((trade) => Number.isFinite(trade.r));
   const wins = trades.filter((trade) => trade.r > 0);
   const losses = trades.filter((trade) => trade.r <= 0);
   const avgR = mean(trades.map((trade) => trade.r));
   return {
     n: trades.length,
+    open,
     wins: wins.length,
     losses: losses.length,
     winRate: trades.length ? round(wins.length / trades.length * 100, 1) : null,
