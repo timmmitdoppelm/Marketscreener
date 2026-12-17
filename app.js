@@ -778,7 +778,7 @@
   function showMapTip(dot) {
     const tip = $("#momMapTip");
     if (!tip) return;
-    const point = dot ? mapPoint(dot.dataset.mapId) : null;
+    const point = mapPoint(dot?.dataset?.mapId || mapSelected);
     tip.textContent = point
       ? `${point.name} (${point.symbol}): 1M ${fmtPp(point.x)} PP, 3M ${fmtPp(point.y)} PP, RS ${point.rs ?? "—"}, 5T ${fmtPp(point.momentum)} Plätze`
       : "Punkt berühren oder mit Tab auswählen. Ein Klick hält die Werte fest.";
@@ -850,13 +850,38 @@
       return `<g class="map-point${point.symbol === mapSelected ? " selected" : ""}" data-map-id="${esc(point.symbol)}" tabindex="0" role="button" aria-label="${esc(point.name)} ${esc(point.symbol)}, 1M ${fmtPp(point.x)} Prozentpunkte, 3M ${fmtPp(point.y)} Prozentpunkte">${trailOf(point)}<circle class="map-hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/><circle class="map-dot ${esc(point.direction || "unknown")}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5"/>${text}</g>`;
     }).join("");
     const markers = ["rising", "falling", "steady"].map((color) => `<marker id="mom-arrow-${color}" viewBox="0 -4 9 8" refX="8" refY="0" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path class="map-arrow ${color}" d="M0 -3.5L8 0L0 3.5Z"/></marker>`).join("");
-    const filters = Object.entries(MAP_DIR).filter(([key]) => key === "all" || all.some((point) => point.direction === key)).map(([key, label]) => {
+    const filterKeys = Object.entries(MAP_DIR).filter(([key]) => key === "all" || all.some((point) => point.direction === key)).map(([key]) => key);
+    const filterLabel = (key) => {
       const count = key === "all" ? all.length : all.filter((point) => point.direction === key).length;
-      return `<button type="button" class="pill${mapFilter === key ? " active" : ""}" data-map-filter="${key}" aria-pressed="${mapFilter === key}">${key === "all" ? "" : `<i class="map-key ${key}" aria-hidden="true"></i>`}${label} ${count}</button>`;
-    }).join("");
+      return `${key === "all" ? "" : `<i class="map-key ${key}" aria-hidden="true"></i>`}${MAP_DIR[key]} ${count}`;
+    };
+    let controls = host.querySelector("#momMapControls");
+    let canvas = host.querySelector("#momMapCanvas");
+    if (!controls || !canvas) {
+      host.innerHTML = `<div id="momMapControls"></div><div id="momMapCanvas"></div>`;
+      controls = host.querySelector("#momMapControls");
+      canvas = host.querySelector("#momMapCanvas");
+    }
+    const desired = filterKeys.join(",");
+    const current = [...controls.querySelectorAll("[data-map-filter]")].map((button) => button.dataset.mapFilter).join(",");
+    if (current !== desired || !controls.querySelector("#momMapTrails")) {
+      controls.innerHTML = `<div class="map-filters" role="group" aria-label="Momentum-Map filtern">${filterKeys.map((key) => {
+        const on = mapFilter === key;
+        return `<button type="button" class="pill${on ? " active" : ""}" data-map-filter="${key}" aria-pressed="${on}">${filterLabel(key)}</button>`;
+      }).join("")}<label class="map-trail-toggle"><input type="checkbox" id="momMapTrails"${mapTrails ? " checked" : ""}> Pfeile · 5T</label></div>`;
+    } else {
+      controls.querySelectorAll("[data-map-filter]").forEach((button) => {
+        const on = button.dataset.mapFilter === mapFilter;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
+        button.innerHTML = filterLabel(button.dataset.mapFilter);
+      });
+      const box = controls.querySelector("#momMapTrails");
+      if (box && box.checked !== mapTrails) box.checked = mapTrails;
+    }
     const chosen = mapPoint(mapSelected);
-    host.innerHTML = `<div class="map-filters" role="group" aria-label="Momentum-Map filtern">${filters}<label class="map-trail-toggle"><input type="checkbox" id="momMapTrails"${mapTrails ? " checked" : ""}> Pfeile · 5T</label></div><p class="map-axis-note">↑ 3M vs. SPY · Prozentpunkte${DATA.momentumMap.asOf ? ` · Stand ${esc(DATA.momentumMap.asOf)}` : ""}</p><p class="hint map-scroll-hint">Auf schmalen Bildschirmen die Karte seitlich schieben.</p><div class="map-plot"><svg class="momentum-map-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="Momentum-Map, 1 Monat gegen 3 Monate gegenüber SPY"><defs>${markers}</defs>${rect("weakening", L, T, zx - L, zy - T)}${rect("leading", zx, T, W - R - zx, zy - T)}${rect("lagging", L, zy, zx - L, H - B - zy)}${rect("improving", zx, zy, W - R - zx, H - B - zy)}${ticks(xd, false)}${ticks(yd, true)}<line class="map-zero" x1="${zx}" x2="${zx}" y1="${T}" y2="${H - B}"/><line class="map-zero" x1="${L}" x2="${W - R}" y1="${zy}" y2="${zy}"/>${qlabel("weakening", L + 10, T + 16, "start")}${qlabel("leading", W - R - 10, T + 16, "end")}${qlabel("lagging", L + 10, H - B - 28, "start")}${qlabel("improving", W - R - 10, H - B - 28, "end")}${dots}<text class="map-axis-title" x="${W - R}" y="${H - 8}" text-anchor="end">1M vs. SPY · Prozentpunkte →</text></svg></div><p class="hint map-detail" id="momMapTip">${chosen ? esc(`${chosen.name} (${chosen.symbol}): 1M ${fmtPp(chosen.x)} PP, 3M ${fmtPp(chosen.y)} PP, RS ${chosen.rs ?? "—"}, 5T ${fmtPp(chosen.momentum)} Plätze`)       : "Punkt berühren oder mit Tab auswählen. Ein Klick hält die Werte fest."}</p>`;
-    const plot = host.querySelector(".map-plot");
+    canvas.innerHTML = `<p class="map-axis-note">↑ 3M vs. SPY · Prozentpunkte${DATA.momentumMap.asOf ? ` · Stand ${esc(DATA.momentumMap.asOf)}` : ""}</p><p class="hint map-scroll-hint">Auf schmalen Bildschirmen die Karte seitlich schieben.</p><div class="map-plot"><svg class="momentum-map-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="Momentum-Map, 1 Monat gegen 3 Monate gegenüber SPY"><defs>${markers}</defs>${rect("weakening", L, T, zx - L, zy - T)}${rect("leading", zx, T, W - R - zx, zy - T)}${rect("lagging", L, zy, zx - L, H - B - zy)}${rect("improving", zx, zy, W - R - zx, H - B - zy)}${ticks(xd, false)}${ticks(yd, true)}<line class="map-zero" x1="${zx}" x2="${zx}" y1="${T}" y2="${H - B}"/><line class="map-zero" x1="${L}" x2="${W - R}" y1="${zy}" y2="${zy}"/>${qlabel("weakening", L + 10, T + 16, "start")}${qlabel("leading", W - R - 10, T + 16, "end")}${qlabel("lagging", L + 10, H - B - 28, "start")}${qlabel("improving", W - R - 10, H - B - 28, "end")}${dots}<text class="map-axis-title" x="${W - R}" y="${H - 8}" text-anchor="end">1M vs. SPY · Prozentpunkte →</text></svg></div><p class="hint map-detail" id="momMapTip">${chosen ? esc(`${chosen.name} (${chosen.symbol}): 1M ${fmtPp(chosen.x)} PP, 3M ${fmtPp(chosen.y)} PP, RS ${chosen.rs ?? "—"}, 5T ${fmtPp(chosen.momentum)} Plätze`) : "Punkt berühren oder mit Tab auswählen. Ein Klick hält die Werte fest."}</p>`;
+    const plot = canvas.querySelector(".map-plot");
     if (plot && plot.scrollWidth > plot.clientWidth + 8) plot.scrollLeft = (plot.scrollWidth - plot.clientWidth) * 0.68;
   }
 
@@ -1292,21 +1317,31 @@
       const s = e.target.closest(".scr-step");
       if (s) setCorrStep(Number(s.dataset.step));
     });
+    const mapTarget = (e) => (e.target instanceof Element ? e.target : e.target?.parentElement) || null;
     $("#momMap")?.addEventListener("click", (e) => {
-      const filter = e.target.closest("[data-map-filter]");
+      const el = mapTarget(e);
+      if (!el) return;
+      const filter = el.closest("[data-map-filter]");
       if (filter) { mapFilter = filter.dataset.mapFilter; renderMomentumMap(); return; }
-      const dot = e.target.closest("[data-map-id]");
+      const dot = el.closest("[data-map-id]");
       if (dot) { mapSelected = mapSelected === dot.dataset.mapId ? null : dot.dataset.mapId; renderMomentumMap(); }
     });
     $("#momMap")?.addEventListener("change", (e) => {
       if (e.target.id === "momMapTrails") { mapTrails = e.target.checked; renderMomentumMap(); }
     });
-    $("#momMap")?.addEventListener("pointerover", (e) => showMapTip(e.target.closest("[data-map-id]")));
-    $("#momMap")?.addEventListener("focusin", (e) => showMapTip(e.target.closest("[data-map-id]")));
-    $("#momMap")?.addEventListener("pointerout", (e) => { if (e.target.closest("[data-map-id]") && !e.target.closest("[data-map-id]").contains(e.relatedTarget)) showMapTip(null); });
-    $("#momMap")?.addEventListener("focusout", (e) => { if (e.target.closest("[data-map-id]") && !e.target.closest("[data-map-id]").contains(e.relatedTarget)) showMapTip(null); });
+    $("#momMap")?.addEventListener("pointerover", (e) => { const el = mapTarget(e); if (el) showMapTip(el.closest("[data-map-id]")); });
+    $("#momMap")?.addEventListener("focusin", (e) => { const el = mapTarget(e); if (el) showMapTip(el.closest("[data-map-id]")); });
+    const releaseMapTip = (e) => {
+      const el = mapTarget(e);
+      const dot = el?.closest?.("[data-map-id]");
+      if (!dot || dot.contains(e.relatedTarget)) return;
+      showMapTip(null);
+    };
+    $("#momMap")?.addEventListener("pointerout", releaseMapTip);
+    $("#momMap")?.addEventListener("focusout", releaseMapTip);
     $("#momMap")?.addEventListener("keydown", (e) => {
-      const dot = e.target.closest("[data-map-id]");
+      const el = mapTarget(e);
+      const dot = el?.closest?.("[data-map-id]");
       if (dot && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); mapSelected = dot.dataset.mapId; renderMomentumMap(); }
     });
     $("#momApplyBtn")?.addEventListener("click", () => renderMomentum());

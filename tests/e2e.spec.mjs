@@ -301,7 +301,9 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
 
 test("Die Momentum-Map zeigt 1M gegen 3M", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  const dataReady = page.waitForResponse((r) => r.url().includes("/data.json") && r.ok());
   await page.goto("/#screener");
+  await dataReady;
   await page.locator("[data-scr-tab='momentum']").click();
   const panel = page.locator("#scrPanelMomentum");
   await expect(panel).toBeVisible();
@@ -318,6 +320,7 @@ test("Die Momentum-Map zeigt 1M gegen 3M", async ({ page }) => {
   await expect(panel.locator(".map-point")).toHaveCount(5);
   await panel.locator("[data-map-id='SOXX']").evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   await expect(panel.locator("#momMapTip")).toContainText("Halbleiter");
+  await expect(panel.locator("[data-map-id='SOXX']")).toHaveClass(/selected/);
   await page.setViewportSize({ width: 1280, height: 900 });
   await panel.locator(".map-plot").screenshot({ path: "test-results/mom-map.png" });
   await expect(panel.locator(".momentum-map-svg")).toBeVisible();
