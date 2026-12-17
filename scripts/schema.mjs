@@ -29,5 +29,11 @@ export function validate(d) {
     }
   });
   if (is(d.martin, "object")) for (const k of ["leader", "potent", "premarket", "mega", "etfs"]) if (!Array.isArray(d.martin[k])) e.push(`martin.${k}: erwartet array`);
+  if (d.universe != null && (!Array.isArray(d.universe) || d.universe.some((row) => !row || typeof row.ticker !== "string"))) e.push("universe: erwartet Titel mit ticker");
+  if (d.episodic != null) {
+    const backtest = d.episodic.backtest;
+    if (!is(d.episodic, "object") || !is(backtest, "object")) e.push("episodic.backtest fehlt");
+    else for (const key of ["video", "qulla"]) if (!backtest[key] || !Number.isInteger(backtest[key].n) || backtest[key].n < 0) e.push(`episodic.backtest.${key}.n`);
+  }
   return e;
 }

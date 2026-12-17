@@ -2,27 +2,14 @@
 // Test ohne Netz: MOCK=1 OUT=/tmp/data.json node scripts/build-data.mjs
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
-import { nyYmd } from "./market-session.mjs";
+import { nyYmd, cashSessionClosed } from "./market-session.mjs";
 import { scanEpisodic } from "./episodic.mjs";
+import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
+import { DEFAULT_THEMES } from "./themes.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1";
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
 const CFG = fs.existsSync("config.json") ? JSON.parse(fs.readFileSync("config.json", "utf8")) : {};
 const T = { avgVol: 5e5, dvLeader: 3e8, dvOther: 5e7, vol1w: 3.5, extAtr: 6, leaderRs: 70, screenRs: 60, ...(CFG.thresholds || {}) };
-const DEFAULT_THEMES = {
-  "Halbleiter": ["NVDA","AVGO","AMD","MU","AMAT","LRCX","KLAC","TSM","QCOM"],
-  "KI-Infrastruktur": ["ANET","SMCI","VRT","DELL","PLTR"],
-  "Cybersecurity": ["CRWD","PANW","ZS","FTNT","NET"],
-  "Software / SaaS": ["MSFT","ADBE","NOW","SNOW","DDOG","CRM","INTU"],
-  "Internet / Konsum": ["AMZN","META","NFLX","MELI","BKNG","UBER","SHOP"],
-  "Biotech": ["VRTX","REGN","GILD","AMGN","MRNA"],
-  "Energie / Solar": ["ENPH","FSLR","CEG","VST"],
-  "Krypto / Fintech": ["COIN","HOOD","MSTR","AFRM","SOFI","PYPL"],
-  "Raumfahrt / Quanten": ["RKLB","IONQ","ASTS","RGTI","LUNR"],
-  "Nuklear / Versorger": ["OKLO","SMR","NNE","GEV"],
-  "Industrie / Defense": ["AXON","GE","RTX","LMT","HWM","TDG"],
-  "Medtech": ["ISRG","DXCM","PODD","TMDX"]
-};
-
 const THEMES = CFG.themes || DEFAULT_THEMES;
 // Themen-ETFs für Breadth/Regime (konfigurierbar)
 const DEFAULT_ETF_THEMES = {
@@ -69,7 +56,7 @@ async function candlesYahoo(sym, range = "1y") {
       const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
       const rows = res.timestamp.map((ts, i) => ({ d: nyYmd(new Date(ts * 1000)), o: q.open?.[i] ?? q.close[i], c: q.close[i], h: q.high[i], l: q.low[i], v: q.volume[i] })).filter((x) => x.c != null && x.h != null && x.l != null);
       if (rows.length < 30) throw 0;
-      return { rows, name: res.meta.shortName || sym };
+      return { rows: settleBars(rows), name: res.meta.shortName || sym };
     } catch { await sleep(800 * (t + 1)); }
   }
   return null;
@@ -92,13 +79,23 @@ async function candlesTwelve(sym, outputsize = 252) {
       })).filter((x) => Number.isFinite(x.c) && Number.isFinite(x.h) && Number.isFinite(x.l));
       if (rows.length < 30) throw 0;
       await sleep(8000); // Free-Tier schonen
-      return { rows, name: (j.meta && j.meta.symbol) || sym };
+      return { rows: settleBars(rows), name: (j.meta && j.meta.symbol) || sym };
     } catch { await sleep(2000 * (t + 1)); }
   }
   return null;
 }
 
+function settleBars(rows) {
+  if (MOCK || rows.length < 2) return rows;
+  if (rows.at(-1).d === nyYmd() && !cashSessionClosed()) return rows.slice(0, -1);
+  return rows;
+}
+const candleCache = new Map();
 async function candles(sym) {
+  if (!candleCache.has(sym)) candleCache.set(sym, loadCandles(sym));
+  return candleCache.get(sym);
+}
+async function loadCandles(sym) {
   if (MOCK) {
     let p = 50 + rnd() * 400; const rows = []; const anchor = Date.now();
     for (let i = 251; i >= 0; i--) {
@@ -121,36 +118,45 @@ async function candles(sym) {
 }
 async function pool(items, fn, n = 5) { const out = []; let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); await sleep(120); } })); return out; }
 
-const ema = (a, n) => { const k = 2 / (n + 1); return a.reduce((e, v, i) => (i ? v * k + e * (1 - k) : v)); };
-const sma = (a, n) => a.length >= n ? a.slice(-n).reduce((s, v) => s + v, 0) / n : null;
-const atr14 = (rows) => { let a = null; for (let i = 1; i < rows.length; i++) { const tr = Math.max(rows[i].h - rows[i].l, Math.abs(rows[i].h - rows[i - 1].c), Math.abs(rows[i].l - rows[i - 1].c)); a = a == null ? tr : (a * 13 + tr) / 14; } return a; };
-const ret = (c, n) => c.length > n ? (c.at(-1) / c.at(-1 - n) - 1) * 100 : 0;
-const r2 = (v, d = 1) => v == null ? null : +v.toFixed(d);
+const r2 = (v, d = 1) => v == null || !Number.isFinite(+v) ? null : +(+v).toFixed(d);
+const dist = (last, ma) => ma ? (last / ma - 1) * 100 : null;
 
 function stats(rows) {
   const c = rows.map((r) => r.c), last = c.at(-1), s50 = sma(c, 50), s200 = sma(c, 200), e10 = ema(c, 10), e20 = ema(c, 20), atr = atr14(rows);
-  return { close: last, ema10: e10, ema20: e20, sma50: s50, sma200: s200, atr, atrExt: s50 ? (last - s50) / atr : 0, dist10: (last / e10 - 1) * 100, dist20: (last / e20 - 1) * 100,
-    ema21: ema(c, 21), ema50: ema(c, 50), avgVol10: avg(rows.slice(-10).map((r) => r.v || 0)), dv5: avg(rows.slice(-5).map((r) => r.c * (r.v || 0))), vol1w: avg(rows.slice(-5).map((r) => (r.h - r.l) / r.l * 100)), hi52: Math.max(...rows.map((r) => r.h)), r1: ret(c, 1), r5: ret(c, 5), r21: ret(c, 21), perf: 0.6 * ret(c, 63) + 0.4 * ret(c, 21), fresh: s50 != null && last > s50 && c.slice(-15, -3).some((v) => v < s50) };
+  const r63 = ret(c, 63), r21 = ret(c, 21);
+  return { close: last, ema10: e10, ema20: e20, sma50: s50, sma200: s200, atr, atrExt: s50 != null && atr > 0 ? (last - s50) / atr : null, dist10: dist(last, e10), dist20: dist(last, e20),
+    ema21: ema(c, 21), ema50: ema(c, 50), avgVol10: avg(rows.slice(-10).map((r) => r.v || 0)), dv5: avg(rows.slice(-5).map((r) => r.c * (r.v || 0))), vol1w: avg(rows.slice(-5).map((r) => (r.h - r.l) / r.l * 100)), hi52: Math.max(...rows.map((r) => r.h)), r1: ret(c, 1), r5: ret(c, 5), r21, perf: r63 == null || r21 == null ? null : 0.6 * r63 + 0.4 * r21, fresh: s50 != null && last > s50 && c.slice(-15, -3).some((v) => v < s50) };
 }
 function rowsUntil(rows, date) {
   let n = rows.length;
   while (n > 0 && rows[n - 1].d > date) n--;
   return n === rows.length ? rows : rows.slice(0, n);
 }
-function rankRs(list) {
-  const sorted = [...list].sort((a, b) => a.perf - b.perf);
-  list.forEach((u) => { u.rs = Math.round((sorted.indexOf(u) + 1) / list.length * 100); });
-  return list;
-}
 function scorePack(stocks, etfs) {
-  const breadth = [["> EMA10", (u) => u.close > u.ema10], ["> EMA20", (u) => u.close > u.ema20], ["> SMA50", (u) => u.sma50 && u.close > u.sma50], ["> SMA200", (u) => u.sma200 && u.close > u.sma200]].map(([label, f]) => ({ label, pct: pct(stocks, f) }));
-  const etfBreadth = [["> EMA20", (e) => e.close > e.ema20], ["> SMA50", (e) => e.sma50 && e.close > e.sma50], ["> SMA200", (e) => e.sma200 && e.close > e.sma200]].map(([label, f]) => ({ label, pct: etfs.length ? pct(etfs, f) : 0 }));
-  const etfBreadthScore = etfs.length ? Math.round((etfBreadth[0].pct + etfBreadth[1].pct) / 2) : null;
-  const narratives = Object.entries(THEMES).map(([name]) => {
-    const m = stocks.filter((u) => u.theme === name); const strength = Math.round(avg(m.map((u) => u.rs))), thrust = r2(avg(m.map((u) => u.r21)));
-    return { name, strength, thrust, members: m.length, leaders: [...m].sort((a, b) => b.rs - a.rs).slice(0, 3).map((u) => u.t), status: strength >= 60 ? "Active" : strength >= 45 && thrust > 0 ? "Emerging" : "Fading" };
+  const leg = (label, known, pass, list) => ({ label, pct: coveredPct(list, known, pass) });
+  const breadth = [
+    leg("> EMA10", (u) => u.ema10 != null, (u) => u.close > u.ema10, stocks),
+    leg("> EMA20", (u) => u.ema20 != null, (u) => u.close > u.ema20, stocks),
+    leg("> SMA50", (u) => u.sma50 != null, (u) => u.close > u.sma50, stocks),
+    leg("> SMA200", (u) => u.sma200 != null, (u) => u.close > u.sma200, stocks)
+  ];
+  const etfBreadth = [
+    leg("> EMA20", (e) => e.ema20 != null, (e) => e.close > e.ema20, etfs),
+    leg("> SMA50", (e) => e.sma50 != null, (e) => e.close > e.sma50, etfs),
+    leg("> SMA200", (e) => e.sma200 != null, (e) => e.close > e.sma200, etfs)
+  ];
+  const etfLegs = [etfBreadth[0].pct, etfBreadth[1].pct].filter((n) => Number.isFinite(n));
+  const etfBreadthScore = etfs.length && etfLegs.length ? Math.round(etfLegs.reduce((s, n) => s + n, 0) / etfLegs.length) : null;
+  const narratives = Object.entries(THEMES).flatMap(([name]) => {
+    const m = stocks.filter((u) => u.theme === name);
+    if (!m.length) return [];
+    const ranked = m.map((u) => u.rs).filter((v) => Number.isFinite(v));
+    const strength = ranked.length ? Math.round(avg(ranked)) : 0;
+    const thrust = r2(avg(m.map((u) => u.r21)));
+    return [{ name, strength, thrust, members: m.length, leaders: [...m].sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 3).map((u) => u.t), status: strength >= 60 && thrust > 0 ? "Active" : strength >= 45 && thrust > 0 ? "Emerging" : "Fading" }];
   });
-  const stockBreadthScore = Math.round((breadth[1].pct + breadth[2].pct) / 2);
+  const stockLegs = [breadth[1].pct, breadth[2].pct].filter((n) => Number.isFinite(n));
+  const stockBreadthScore = stockLegs.length ? Math.round(stockLegs.reduce((s, n) => s + n, 0) / stockLegs.length) : 0;
   const blendedBreadth = etfBreadthScore == null ? stockBreadthScore : Math.round(stockBreadthScore * 0.55 + etfBreadthScore * 0.45);
   const comps = [
     { name: "Breadth", value: blendedBreadth },
@@ -165,11 +171,14 @@ function scorePack(stocks, etfs) {
   return { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, topNar };
 }
 function healthScore(Q, aboveSma200, sma50Breadth, sma200Breadth) {
-  const flags = [Q.close > Q.ema20, Q.close > Q.sma50, aboveSma200, Q.ema20 > Q.sma50, sma50Breadth / 100, sma200Breadth / 100];
+  const above = (ma) => ma != null && Q.close > ma;
+  const flags = [above(Q.ema20), above(Q.sma50), aboveSma200 === true, Q.ema20 != null && Q.sma50 != null && Q.ema20 > Q.sma50];
+  if (Number.isFinite(sma50Breadth)) flags.push(sma50Breadth / 100);
+  if (Number.isFinite(sma200Breadth)) flags.push(sma200Breadth / 100);
   return Math.round(avg(flags.map(Number)) * 100);
 }
 const pct = (arr, f) => arr.length ? Math.round(arr.filter(f).length / arr.length * 100) : 0;
-const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0;
+const avg = (a) => { const v = a.filter((x) => Number.isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; };
 
 // Pre-Market-Veränderung (letzter Pre-Market-Kurs vs. Vortagesschluss), Yahoo 5-Min-Kerzen inkl. Pre/Post
 async function pre(sym) {
@@ -194,7 +203,7 @@ const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, "utf8")) : {};
 const tickers = [...new Set([...Object.values(THEMES).flat(), ...MEGA])];
 const [qqq, ...res] = await pool(["QQQ", ...tickers], candles);
 if (!qqq) { console.error("QQQ nicht ladbar – data.json bleibt unverändert"); process.exit(1); }
-const stockSeries = tickers.map((t, i) => res[i] && res[i].rows.length > 60 ? { t, name: res[i].name, theme: Object.keys(THEMES).find((k) => THEMES[k].includes(t)) || "Mega Caps", rows: res[i].rows } : null).filter(Boolean);
+const stockSeries = tickers.map((t, i) => res[i] && res[i].rows.length > 63 ? { t, name: res[i].name, theme: Object.keys(THEMES).find((k) => THEMES[k].includes(t)) || "Mega Caps", rows: res[i].rows } : null).filter(Boolean);
 const U = rankRs(stockSeries.map((s) => ({ t: s.t, name: s.name, theme: s.theme, ...stats(s.rows) })));
 
 const Q = stats(qqq.rows), closes = qqq.rows.map((r) => r.c);
@@ -218,7 +227,7 @@ const { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, com
 const hScore = healthScore(Q, Q.sma200 != null && Q.close > Q.sma200, breadth[2].pct, breadth[3].pct);
 const hState = hScore >= 70 ? "STARK" : hScore >= 45 ? "NEUTRAL" : "SCHWACH";
 const modifiers = [Q.close < Q.ema20 && "UNTER EMA20", Q.atrExt >= 6 && "EXTENDED", Q.r5 > 0 && hScore < 55 && "ERHOLUNG"].filter(Boolean);
-const quality = (u) => u.rs >= T.leaderRs && u.close > u.sma50 ? "Leader" : u.rs < 40 ? "Laggard" : "Neutral";
+const quality = (u) => u.sma50 != null && u.rs >= T.leaderRs && u.close > u.sma50 ? "Leader" : u.rs != null && u.rs < 40 ? "Laggard" : "Neutral";
 const opportunities = [...U].sort((a, b) => b.rs - a.rs).slice(0, 40).map((u) => ({ ticker: u.t, name: u.name, rs: u.rs, thrust: r2(u.r5), quality: quality(u), narrative: u.theme,
   structure: [u.fresh && "Fresh", u.atrExt >= T.extAtr && "Extended", u.sma50 && u.close < u.ema20 && u.close > u.sma50 && "Reset", Math.abs(u.dist20) <= 1.5 && u.close > u.sma50 && u.ema10 > u.ema20 && "EMA20 Pullback"].filter(Boolean) }));
 const screener = U.filter((u) => u.rs >= T.screenRs && u.sma50 && u.close > u.sma50).sort((a, b) => b.rs - a.rs).slice(0, 25).map((u) => ({ ticker: u.t, close: r2(u.close, 2), rs1m: u.rs, atrExt: r2(u.atrExt), distEma20: r2(u.dist20), narrative: u.theme }));
@@ -235,17 +244,40 @@ const mega = MEGA.map((t) => U.find((u) => u.t === t)).filter(Boolean).map(row);
 // ETFs: Index- und Sektor-Überblick inkl. Relativstärke gegen SPY
 const ETFS = [["SPY","S&P 500","Index"],["QQQ","Nasdaq 100","Index"],["IWM","Russell 2000","Index"],["DIA","Dow Jones","Index"],["XLK","Technologie","Sektor"],["XLF","Finanzen","Sektor"],["XLE","Energie","Sektor"],["XLV","Gesundheit","Sektor"],["XLY","Zykl. Konsum","Sektor"],["XLP","Basiskonsum","Sektor"],["XLI","Industrie","Sektor"],["XLU","Versorger","Sektor"],["XLB","Grundstoffe","Sektor"],["XLRE","Immobilien","Sektor"],["XLC","Kommunikation","Sektor"],["SMH","Halbleiter","Sektor"]];
 const ed = await pool(ETFS, async ([t]) => candles(t), 4);
-const E = ETFS.map(([t, n, g], i) => (ed[i] && ed[i].rows.length > 60 ? { t, name: n, theme: g, ...stats(ed[i].rows) } : null)).filter(Boolean);
-const es = [...E].sort((a, b) => a.perf - b.perf); E.forEach((u) => (u.rs = Math.round((es.indexOf(u) + 1) / E.length * 100)));
+const E = ETFS.map(([t, n, g], i) => (ed[i] && ed[i].rows.length > 63 ? { t, name: n, theme: g, ...stats(ed[i].rows) } : null)).filter(Boolean);
+rankRs(E);
 const spy = E.find((u) => u.t === "SPY");
 const etfs = E.map((u) => ({ ...row(u), name: u.name, rel: spy ? r2(u.r21 - spy.r21) : null }));
 const martin = { etfs, mega, leader, themeCount, potent, premarket, premktAt: new Date().toISOString() };
 
+function returnSince(rows, date) {
+  const last = rows.at(-1);
+  let base = null;
+  for (const row of rows) if (row.d <= date) base = row;
+  if (!base || !last || base.d === last.d || !(base.c > 0) || !(last.c > 0)) return null;
+  return (last.c / base.c - 1) * 100;
+}
+const FUTURES = { "ES=F": "^GSPC", "NQ=F": "^IXIC" };
 const quotes = {};
-for (const [g, list] of Object.entries(QUOTES)) quotes[g] = await pool(list, async ([symbol, name]) => {
-  const d = await candles(symbol); if (!d) return { name, symbol, price: null, d1: null, w1: null };
-  const c = d.rows.map((r) => r.c); return { name, symbol, price: r2(c.at(-1), 4), d1: r2(ret(c, 1), 2), w1: r2(ret(c, 5), 2) };
-}, 3);
+for (const [g, list] of Object.entries(QUOTES)) {
+  const loaded = await pool(list, async ([symbol, name]) => ({ name, symbol, rows: (await candles(symbol))?.rows || null }), 3);
+  const bySym = new Map(loaded.filter((item) => item.rows).map((item) => [item.symbol, item.rows]));
+  quotes[g] = loaded.map((item) => {
+    if (!item.rows) return { name: item.name, symbol: item.symbol, price: null, d1: null, w1: null };
+    const closes = item.rows.map((row) => row.c);
+    let d1 = ret(closes, 1), w1 = ret(closes, 5);
+    const index = bySym.get(FUTURES[item.symbol]);
+    if (index && index.length > 5) {
+      const day = returnSince(item.rows, index[index.length - 2].d);
+      const week = returnSince(item.rows, index[index.length - 6].d);
+      const indexDay = returnSince(index, index[index.length - 2].d);
+      const indexWeek = returnSince(index, index[index.length - 6].d);
+      d1 = day != null && indexDay != null && Math.abs(day - indexDay) > 3 ? null : (day ?? d1);
+      w1 = week != null && indexWeek != null && Math.abs(week - indexWeek) > 3 ? null : (week ?? w1);
+    }
+    return { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2) };
+  });
+}
 
 // Earnings-Kalender (Finnhub, optional): Secret FINNHUB_KEY in der Action setzen; bei Fehler bleibt der alte Stand
 let earnings = prev.earnings || null;
@@ -261,10 +293,11 @@ else if (fkey) {
     earnings = { asOf: new Date().toISOString(), map };
   } catch (e) { console.warn("Earnings-Kalender nicht geladen:", e.message); }
 }
-const today = nyYmd();
-const dayRef = prev.regime?.dayRef?.date === today ? prev.regime.dayRef : { date: today, score: prev.regime?.score ?? score };
+const calendar = nyYmd();
+const sessionDate = qqq.rows.at(-1).d;
+const dayRef = prev.regime?.dayRef?.date === sessionDate ? prev.regime.dayRef : { date: sessionDate, score: prev.regime?.score ?? score };
 const histPoint = {
-  date: today,
+  date: sessionDate,
   source: "live",
   regime: score,
   health: hScore,
@@ -274,8 +307,8 @@ const histPoint = {
   topTheme: topNar ? topNar.name : null,
   topThemeStr: topNar ? topNar.strength : null
 };
-const stored = new Map((prev.history || []).filter((h) => h && h.date && h.date < today && h.regime != null).map((h) => [h.date, h]));
-const qDates = new Set(qqq.rows.map((bar) => bar.d).filter((d) => d && d < today));
+const stored = new Map((prev.history || []).filter((h) => h && h.date && h.date < calendar && h.date !== sessionDate && h.regime != null).map((h) => [h.date, h]));
+const qDates = new Set(qqq.rows.map((bar) => bar.d).filter((d) => d && d < sessionDate));
 const pastDates = [...new Set([...qDates, ...stored.keys()])].sort().slice(-89);
 // Unmarkierter Altbestand bleibt unverändert. Nur explizite Backfills dürfen sich ändern.
 const datesToScore = pastDates.filter((d) => {
@@ -333,7 +366,7 @@ function historicalHealth(date) {
 function snapshot(date) {
   const stocks = rankRs(stockSeries.map((s) => {
     const rows = rowsUntil(s.rows, date);
-    if (rows.length <= 60) return null;
+    if (rows.length <= 63) return null;
     return { t: s.t, name: s.name, theme: s.theme, ...stats(rows) };
   }).filter(Boolean));
   const etfs = etfSeries.map((s) => {
@@ -356,11 +389,12 @@ const history = [...pastDates.map((date) => {
   if (!h) return snapshot(date);
   if (datesToScoreSet.has(date)) return { ...h, ...historicalHealth(date) };
   return h;
-}).filter(Boolean), histPoint];
+}).filter(Boolean), histPoint].sort((a, b) => a.date.localeCompare(b.date));
 const changes = [];
 if (prev.regime && prev.regime.state !== state) changes.push({ tag: "REGIME", text: `Markt-Regime: ${prev.regime.state} → ${state}` });
 if (prev.health && prev.health.state !== hState) changes.push({ tag: "QQQ", text: `QQQ-Health: ${prev.health.state} → ${hState}` });
-const top = [...narratives].sort((a, b) => b.strength - a.strength)[0]; changes.push({ tag: "THEMA", text: `Stärkstes Thema: ${top.name} (Strength ${top.strength})` });
+const top = [...narratives].sort((a, b) => b.strength - a.strength)[0];
+if (top) changes.push({ tag: "THEMA", text: `Stärkstes Thema: ${top.name} (Strength ${top.strength})` });
 const pf = prev.screener ? screener.filter((s) => !prev.screener.some((p) => p.ticker === s.ticker)).map((s) => s.ticker) : [];
 if (pf.length) changes.push({ tag: "SCREENER", text: `Neu im Screener: ${pf.slice(0, 6).join(", ")}` });
 

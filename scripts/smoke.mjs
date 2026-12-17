@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process"; import fs from "node:fs"; imp
 import assert from "node:assert/strict";
 import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
-import { HOL, isExtendedWeek, nyYmd } from "./market-session.mjs";
+import { HOL, isExtendedWeek, nyYmd, nyseHolidays } from "./market-session.mjs";
+import { ema, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-smoke-")), tmp = path.join(tempDir, "data.json");
@@ -27,6 +28,22 @@ if (isExtendedWeek(new Date("2026-12-20T16:00:00Z"))) fail("Sonntagvormittag mus
 if (!isExtendedWeek(new Date("2026-12-21T02:30:00Z"))) fail("Sonntag 21:30 ET Overnight muss offen sein");
 if (isExtendedWeek(new Date("2026-12-25T15:00:00-05:00"))) fail("Weihnachten muss zu sein");
 if (!isExtendedWeek(new Date("2026-12-17T20:30:00-05:00"))) fail("Pause Do 20:30 ET bleibt Handelswoche");
+if (!nyseHolidays().includes("2027-03-26") || nyseHolidays().includes("2027-04-02")) fail("Karfreitag 2027 ist der 26.03.");
+if (!nyseHolidays().includes("2027-06-18") || nyseHolidays().includes("2027-06-19")) fail("Juneteenth 2027 wird am Freitag davor beobachtet");
+if (isExtendedWeek(new Date("2027-03-26T19:00:00Z"))) fail("Karfreitag muss zu sein");
+if (!isExtendedWeek(new Date("2027-04-02T19:00:00Z"))) fail("2. April 2027 ist ein normaler Freitag");
+if (isExtendedWeek(new Date("2027-01-18T03:30:00Z"))) fail("Sonntagabend vor MLK Monday muss zu sein");
+if (isExtendedWeek(new Date("2027-03-26T02:00:00Z"))) fail("Donnerstagabend vor Karfreitag muss zu sein");
+{
+  const seed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const expected = 11 * (2 / 11) + 5.5 * (9 / 11);
+  if (Math.abs(ema(seed, 10) - expected) > 1e-9) fail("EMA startet nicht mit dem SMA");
+  if (ema(seed, 12) !== null) fail("EMA ohne genug Kurse muss leer sein");
+  if (Math.abs(ret([100, 110], 1) - 10) > 1e-9 || ret([100], 1) !== null) fail("Rendite bei kurzer Historie");
+  const tied = rankRs([{ t: "B", perf: 1 }, { t: "A", perf: 1 }, { t: "C", perf: 3 }, { t: "D", perf: null }]);
+  if (tied.find((row) => row.t === "A").rs !== 50 || tied.find((row) => row.t === "C").rs !== 100 || tied.find((row) => row.t === "D").rs !== null) fail("RS-Rang bei Gleichstand");
+  if (coveredPct([{ ok: false }, { sma: 1, ok: true }, { sma: 1, ok: false }], (row) => row.sma != null, (row) => row.ok) !== 50) fail("Breadth zählt fehlende Durchschnitte mit");
+}
 for (const k of ["narratives", "opportunities", "screener"]) if (!Array.isArray(d[k])) fail(k + " kein Array");
 if (!d.martin || !d.martin.etfs.length || !d.martin.mega.length) fail("martin-Board leer");
 if (typeof d.meta.partial !== "boolean") fail("meta.partial fehlt");
@@ -67,6 +84,7 @@ if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: "
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ themes: { X: stocks }, mega: [], etfThemes: {}, regimeEtfs: [] }));
     const full = run("full", seed);
     assert.equal(full.data.history.length, 90);
+    assert.ok(!full.data.history.some((point) => point.date === "2026-12-15"), "Offene Sitzung bekommt keinen History-Punkt");
     assert.deepEqual(full.on(legacy.date), { ...legacy, health: 100, healthBreadth: { sma50: 11, sma200: 11, total: 12 } });
     assert.deepEqual(full.on(unknown.date), unknown, "Unmarkierte Werte bleiben stehen");
     assert.deepEqual(full.on(knownLive.date), knownLive, "Keine Nachrechnung eines Live-Punkts, auch ohne Health");
@@ -114,7 +132,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v17")) fail("Service-Worker-Version ist nicht pulse-v17");
+if (!sw.includes("pulse-v18")) fail("Service-Worker-Version ist nicht pulse-v18");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });
@@ -131,6 +149,11 @@ if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodi
   for (let i = 27; i < stopped.length; i++) stopped[i] = { d: stopped[i].d, ...flat(101) };
   const loss = scanEpisodic([{ t: "TEST", rows: stopped }]);
   if (loss.backtest.video.n !== 1 || loss.samples[0].r !== -1) fail("EP-Stop muss −1R sein");
+  const gapped = stopped.map((row) => ({ ...row }));
+  gapped[26] = { d: gapped[26].d, o: 100, h: 119, l: 99, c: 101, v: 1e6 };
+  const through = scanEpisodic([{ t: "TEST", rows: gapped }]);
+  if (!(through.samples[0] && through.samples[0].r < -1)) fail("Gap durch den Stop muss schlechter als −1R sein");
+  if (scanEpisodic([{ t: "TEST", rows: rows.slice(0, 30) }]).backtest.video.n !== 0) fail("Unvollständige Haltedauer darf kein geschlossener Trade sein");
   const small = rows.map((row) => ({ ...row }));
   small[25] = { ...small[25], o: 105 };
   if (scanEpisodic([{ t: "TEST", rows: small }]).backtest.video.n !== 0) fail("Gap unter 10 % darf kein Trade sein");

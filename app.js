@@ -211,7 +211,11 @@
   }
 
   // US 23/5 (ab 2026-12-06): So 21:00 ET → Fr 20:00 ET, Pause 20:00–21:00 ET (Mo–Do). Core 09:30–16:00 unverändert.
-  const HOL = ["2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-04-02","2027-05-31","2027-06-19","2027-07-05","2027-09-06","2027-11-25","2027-12-24"];
+  const HOL = ["2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25","2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25","2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31","2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24","2027-12-31","2028-01-17","2028-02-21","2028-04-14","2028-05-29","2028-06-19","2028-07-04","2028-09-04","2028-11-23","2028-12-25","2029-01-01","2029-01-15","2029-02-19","2029-03-30","2029-05-28","2029-06-19","2029-07-04","2029-09-03","2029-11-22","2029-12-25","2030-01-01","2030-01-21","2030-02-18","2030-04-19","2030-05-27","2030-06-19","2030-07-04","2030-09-02","2030-11-28","2030-12-25","2031-01-01","2031-01-20","2031-02-17","2031-04-11","2031-05-26","2031-06-19","2031-07-04","2031-09-01","2031-11-27","2031-12-25","2032-01-01","2032-01-19","2032-02-16","2032-03-26","2032-05-31","2032-06-18","2032-07-05","2032-09-06","2032-11-25","2032-12-24"];
+  function nextNyYmd(ymd) {
+    const [year, month, day] = ymd.split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  }
   function nyParts(now = new Date()) {
     return Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map((p) => [p.type, p.value]));
   }
@@ -232,10 +236,11 @@
    */
   function isUsExtendedWeek(now = new Date()) {
     if (isUsHoliday(now)) return false;
-    const { day, mins } = nyDowMins(now);
+    const { day, mins, ymd } = nyDowMins(now);
     if (day === 6) return false; // Samstag
     if (day === 5 && mins >= 20 * 60) return false; // Fr ab 20:00
     if (day === 0 && mins < 21 * 60) return false; // So vor 21:00
+    if (mins >= 20 * 60 && HOL.includes(nextNyYmd(ymd))) return false; // keine Overnight-Session in einen Feiertag
     return true;
   }
   /** Alias für Banner/Verify: erweiterte Handelswoche statt nur Mo–Fr Kalendertag. */
@@ -249,6 +254,9 @@
     // Wochenend-Lücke
     if (day === 6 || (day === 5 && mins >= 20 * 60) || (day === 0 && mins < 21 * 60)) {
       return { state: "Closed", detail: "Wochenende (23/5: So 21:00–Fr 20:00 ET)", tone: "muted" };
+    }
+    if (mins >= 20 * 60 && HOL.includes(nextNyYmd(ymd))) {
+      return { state: "Closed", detail: "Vor einem US-Feiertag", tone: "muted" };
     }
     // Tägliche Maintenance-Pause Mo–Do 20:00–21:00
     if (day >= 1 && day <= 4 && mins >= 20 * 60 && mins < 21 * 60) {
@@ -486,12 +494,15 @@
       <div class="ma-item"><div class="label">Dist SMA200</div><div class="value ${pctClass(distTo(ma.sma200))}">${fmtPct(distTo(ma.sma200),1)}</div></div>
       <div class="ma-item"><div class="label">ATR14</div><div class="value">${fmtPrice(ma.atr14)}</div></div>
       <div class="ma-item"><div class="label">ATR Ext.</div><div class="value">${ma.atrExtension?.toFixed(1) ?? "—"}</div></div>`;
-    $("#breadthBars").innerHTML = h.breadth.map((b) => `
+    $("#breadthBars").innerHTML = h.breadth.map((b) => {
+      const known = Number.isFinite(b.pct);
+      return `
       <div class="comp-row">
         <span>${esc(b.label)}</span>
-        <div class="comp-bar"><div class="comp-bar-fill" style="width:${b.pct}%"></div></div>
-        <span class="muted">${b.pct}%</span>
-      </div>`).join("");
+        <div class="comp-bar"><div class="comp-bar-fill" style="width:${known ? b.pct : 0}%"></div></div>
+        <span class="muted">${known ? b.pct + "%" : "—"}</span>
+      </div>`;
+    }).join("");
     drawChart();
   }
 
@@ -675,7 +686,7 @@
     const tb = $("#epTable tbody");
     if (tb) {
       tb.innerHTML = recent.map((row) => {
-        const notes = [row.fresh ? "frisch" : "", row.earnings ? "Zahlen ±3 Tage" : "", row.liquid ? "Volumen ≥ 2×" : "Volumen dünn", row.wide ? "Stop > 1,5× ADR" : "Stop im ADR-Band", row.base ? "Base" : "63 Tage schwach"].filter(Boolean).join(" · ");
+        const notes = [row.fresh ? "frisch" : "", row.earnings ? "Zahlen ±3 Tage" : "", row.liquid ? "Volumen ≥ 2×" : "Volumen dünn", row.wide ? "Stop > 1,5× ADR" : "Stop im ADR-Band", row.base ? "63 Tage nicht unter −25 %" : "63 Tage unter −25 %"].filter(Boolean).join(" · ");
         return `<tr>
           <td><strong>${esc(row.ticker)}</strong></td>
           <td>${esc(row.date || "")}</td>
@@ -709,7 +720,7 @@
       ? " " + report.backtest.longer.map((bucket) => epLine(bucket.qulla, `Dieselben Zusätze, geschlossen nach ${bucket.sessions} Sitzungen`)).join(" ")
       : "";
     const text = report
-      ? epLine(video, "Nur Gap ≥ 10 %, geschlossen nach 10 Sitzungen") + " " + epLine(qulla, "Zusätzlich Volumen ≥ 2×, Stop ≤ 1,5× ADR, keine 63-Tage-Schwäche unter −25 % und kein Markt-Tag, ebenfalls 10 Sitzungen") + longer + markets + " Das Video-Schema 7× −1R + 10R = +3R ist eine Illustration, kein Sollwert. Ein Trade, dessen Fill-Tag auch den Sell-Stop handelt, zählt als −1R."
+      ? epLine(video, "Nur Gap ≥ 10 %, geschlossen nach 10 Sitzungen") + " " + epLine(qulla, "Zusätzlich Volumen ≥ 2×, Stop ≤ 1,5× ADR, 63 Tage nicht unter −25 % und kein Markt-Tag, ebenfalls 10 Sitzungen") + longer + markets + " Das Video-Schema 7× −1R + 10R = +3R ist eine Illustration, kein Sollwert. Ein Gap durch den Sell-Stop wird zum Eröffnungskurs gebucht und kann schlechter als −1R sein. Trades ohne volle Haltedauer bleiben offen und zählen nicht mit. Mehrere Trades desselben Titels sind nicht unabhängig, und das Universum sind die Themen dieser Seite, nicht alle US-Aktien."
       : "Der Backtest steht hier, sobald der Datenlauf die Tagesreihen ausgewertet hat.";
     const box = $("#epBacktest");
     if (box) box.textContent = text;
@@ -1329,8 +1340,16 @@
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (id) => { const v = $("#" + id).value; return v === "" ? null : parseFloat(v); };
   const rTxt = (v) => (v > 0 ? "+" : "") + v.toFixed(2).replace(".", ",") + "R";
+  function safeId(value) {
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
   function jLoad() {
-    try { const a = JSON.parse(localStorage.getItem("pulse_journal") || "[]"); return Array.isArray(a) ? a.filter((t) => t && Number.isFinite(t.entry) && Number.isFinite(t.stop) && (t.dir === 1 || t.dir === -1) && /^[A-Za-z0-9.=^-]{1,12}$/.test(String(t.ticker))) : []; } catch { return []; }
+    try {
+      const a = JSON.parse(localStorage.getItem("pulse_journal") || "[]");
+      if (!Array.isArray(a)) return [];
+      return a.filter((t) => t && safeId(t.id) && Number.isFinite(t.entry) && Number.isFinite(t.stop) && (t.dir === 1 || t.dir === -1) && /^[A-Za-z0-9.=^-]{1,12}$/.test(String(t.ticker))).map((t) => ({ ...t, id: safeId(t.id) }));
+    } catch { return []; }
   }
   function jSave(a) { try { localStorage.setItem("pulse_journal", JSON.stringify(a)); } catch (_) { toast("Speichern nicht möglich (Speicher voll?)"); } }
   const jR = (t) => (Number.isFinite(t.exit) && t.entry !== t.stop ? t.dir * (t.exit - t.entry) / Math.abs(t.entry - t.stop) : null);
@@ -1344,7 +1363,7 @@
     set("jnAvg", rs.length ? `${aw.toFixed(2).replace(".", ",")}R / ${al.toFixed(2).replace(".", ",")}R` : "—"); set("jnExp", rs.length ? rTxt(exp) : "—");
     set("jnPF", sum(l) < 0 ? (sum(w) / -sum(l)).toFixed(2).replace(".", ",") : "—"); set("jnTotal", rs.length ? rTxt(sum(rs)) : "—");
     { const open = all.filter((t) => !Number.isFinite(t.exit) && t.qty > 0), risk = open.reduce((a, t) => a + Math.abs(t.entry - t.stop) * t.qty, 0), acct = parseFloat($("#calcAccount")?.value) || 0;
-      set("jnHeat", open.length ? `${Math.round(risk).toLocaleString("de-DE")} $` + (acct ? ` (${(risk / acct * 100).toFixed(2).replace(".", ",")} % vom Konto)` : "") : "—"); }
+      set("jnHeat", open.length ? `${Math.round(risk).toLocaleString("de-DE")} ${sym()} bis Stop` + (acct ? ` (${(risk / acct * 100).toFixed(2).replace(".", ",")} % vom Konto)` : "") : "—"); }
     { const lk = {}; if (MARTIN) ["leader", "potent", "premarket"].forEach((k) => (MARTIN[k] || []).forEach((r) => { if (r.theme) lk[r.ticker] = r.theme; })); (DATA.opportunities || []).forEach((r) => { if (r.narrative) lk[r.ticker] = r.narrative; });
       const g = {}; all.filter((t) => !Number.isFinite(t.exit)).forEach((t) => { const k = lk[t.ticker]; if (k) (g[k] = g[k] || []).push(t.ticker); });
       const m = Object.entries(g).filter(([, v]) => v.length >= 2);
@@ -1352,7 +1371,7 @@
     { const w = all.filter((t) => !Number.isFinite(t.exit)).map((t) => ({ t: t.ticker, e: earnInfo(t.ticker) })).filter((x) => x.e && x.e.days <= 7);
       $("#jnEarn").textContent = w.length ? "Earnings bei offenen Trades: " + w.map((x) => `${x.t} (${x.e.days === 0 ? "heute" : "in " + x.e.days + " T."})`).join(", ") : ""; }
     $("#jnToExp").dataset.v = JSON.stringify({ wr: wr * 100, aw, al });
-    $("#jnTable tbody").innerHTML = all.length ? all.map((t) => { const r = jR(t); return `<tr><td>${esc(t.date)}</td><td><strong>${esc(t.ticker)}</strong></td><td>${t.dir === 1 ? "L" : "S"}</td><td class="muted">${esc(t.setup)}</td><td>${fmtPrice(t.entry)}</td><td>${fmtPrice(t.stop)}</td><td>${Number.isFinite(t.exit) ? fmtPrice(t.exit) : '<button class="btn" data-act="close" data-id="' + t.id + '" style="padding:2px 8px">schließen</button>'}</td><td class="${r == null ? "muted" : pctClass(r)}">${r == null ? "offen" : rTxt(r)}</td><td class="muted">${esc(t.note)}</td><td><button class="btn" data-act="edit" data-id="${t.id}" style="padding:2px 8px" aria-label="Trade bearbeiten">✎</button> <button class="btn" data-act="del" data-id="${t.id}" style="padding:2px 8px" aria-label="Trade löschen">✕</button></td></tr>`; }).join("") : '<tr><td colspan="10" class="muted">Noch keine Trades.</td></tr>';
+    $("#jnTable tbody").innerHTML = all.length ? all.map((t) => { const r = jR(t); const id = safeId(t.id); return `<tr><td>${esc(t.date)}</td><td><strong>${esc(t.ticker)}</strong></td><td>${t.dir === 1 ? "L" : "S"}</td><td class="muted">${esc(t.setup)}</td><td>${fmtPrice(t.entry)}</td><td>${fmtPrice(t.stop)}</td><td>${Number.isFinite(t.exit) ? fmtPrice(t.exit) : '<button class="btn" data-act="close" data-id="' + id + '" style="padding:2px 8px">schließen</button>'}</td><td class="${r == null ? "muted" : pctClass(r)}">${r == null ? "offen" : rTxt(r)}</td><td class="muted">${esc(t.note)}</td><td><button class="btn" data-act="edit" data-id="${id}" style="padding:2px 8px" aria-label="Trade bearbeiten">✎</button> <button class="btn" data-act="del" data-id="${id}" style="padding:2px 8px" aria-label="Trade löschen">✕</button></td></tr>`; }).join("") : '<tr><td colspan="10" class="muted">Noch keine Trades.</td></tr>';
     const c = $("#jnChart"), ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, wd = c.getBoundingClientRect().width, h = 110;
     c.width = wd * dpr; c.height = h * dpr; ctx.scale(dpr, dpr); ctx.clearRect(0, 0, wd, h);
     const ch = [...all].reverse().map(jR).filter((r) => r != null); let cum = 0; const eq = [0, ...ch.map((r) => (cum += r))];
@@ -1436,7 +1455,11 @@
       calcExpectancy(); toast("Werte übernommen");
     });
     $("#jnCsv").addEventListener("click", () => {
-      const q = (v) => '"' + String(v ?? "").replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"';
+      const q = (v) => {
+        const raw = String(v ?? "");
+        const safe = /^-?\d+(\.\d+)?$/.test(raw) ? raw : raw.replace(/^[=+\-@\t\r]/, "'$&");
+        return '"' + safe.replace(/"/g, '""') + '"';
+      };
       const rows = jLoad().map((t) => [t.date, t.ticker, t.dir === 1 ? "Long" : "Short", t.setup, t.entry, t.stop, t.exit, t.qty, jR(t) == null ? "" : jR(t).toFixed(2), t.note].map(q).join(","));
       download(["Datum,Ticker,Richtung,Setup,Entry,Stop,Exit,Stück,R,Notiz", ...rows].join("\n"), "pulse-journal.csv", "text/csv");
     });
@@ -1448,7 +1471,7 @@
       if (k === "pulse_finnhub") return /^[A-Za-z0-9]{10,64}$/.test(v);
       if (k === "pulse_gemini") return /^[A-Za-z0-9._-]{20,200}$/.test(v);
       const j = JSON.parse(v);
-      if (k === "pulse_journal") return Array.isArray(j) && j.every((t) => t && typeof t === "object");
+      if (k === "pulse_journal") return Array.isArray(j) && j.every((t) => sanitizeTrade(t) && safeId(t.id));
       if (k === "pulse_watch") return Array.isArray(j) && j.every((x) => /^[A-Z0-9.=^-]{1,12}$/.test(x));
       if (k === "pulse_calc" || k.startsWith("pulse_chk_")) return !!j && typeof j === "object" && !Array.isArray(j);
     } catch (_) {}
@@ -1466,7 +1489,7 @@
         let bad = 0;
         for (const [k, v] of Object.entries(j.data || {})) { if (/^pulse_[a-z_]+$/.test(k) && typeof v === "string" && okImport(k, v)) { localStorage.setItem(k, v); n++; } else bad++; }
         toast(n + " Einträge importiert" + (bad ? ", " + bad + " abgelehnt" : "")); setTimeout(() => { try { location.reload(); } catch (_) {} }, 800);
-      } catch { toast("Ungültige Datei"); }
+      } catch (err) { toast(err && (err.name === "QuotaExceededError" || err.code === 22) ? "Speichern nicht möglich (Speicher voll)." : "Ungültige Datei"); }
     });
   }
 let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
@@ -1595,10 +1618,10 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       const hrs = (Date.now() - new Date(META.generated)) / 36e5, when = berlinStamp(META.generated);
       const lim = staleHoursLimit();
       const sessionNote = isUsExtendedWeek() ? "" : " · Wochenend-Lücke 23/5 (höhere Alters-Toleranz)";
-      if (!Number.isFinite(hrs)) txt = "LIVE-Daten ohne gültigen Zeitstempel.";
+      if (!Number.isFinite(hrs)) txt = "Datenstand ohne gültigen Zeitstempel.";
       else if (SNAPSHOT_OFFLINE) txt = `OFFLINE · Letzter gespeicherter Stand ${when}`;
-      else if (hrs > lim) txt = `LIVE-Daten, aber veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
-      else { cls = "ok"; txt = `LIVE · Stand ${when}${sessionNote}`; }
+      else if (hrs > lim) txt = `Datenstand veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
+      else { cls = "ok"; txt = `Datenstand · ${when}${sessionNote}`; }
       if (META.partial) { cls = "warn"; txt += ` · Teilweise Daten (${META.failed ?? "?"} Abrufe fehlgeschlagen)`; }
     }
     b.className = "status-banner " + cls; b.textContent = txt;
@@ -1772,7 +1795,12 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       const h = document.getElementById(id); if (!h) return;
       new IntersectionObserver((en, ob) => { if (en[0].isIntersecting) { ob.disconnect(); if (!h.querySelector("iframe")) loadTradingViewInto(id, sy); } }, { rootMargin: "300px" }).observe(h);
     });
-    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+      navigator.serviceWorker.addEventListener("message", (event) => {
+        if (event.data && event.data.type === "pulse-update") toast("Neue Version liegt bereit. Einmal neu laden.");
+      });
+    }
     { let t; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(drawChart, 150); }); }
   }
 

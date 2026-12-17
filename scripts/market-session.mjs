@@ -1,13 +1,78 @@
 // Eine 23/5-Session-Logik für Verify und den update-data-Workflow.
-// Aktiv: So 21:00 ET – Fr 20:00 ET. Samstag ganz zu. Tägliche Pause 20:00–21:00
-// bleibt „Handelswoche“ (Datenlauf darf laufen); die UI zeigt sie separat als Pause.
+// Aktiv: So 21:00 ET – Fr 20:00 ET, außer an einem vollen NYSE-Feiertag und
+// in der Nacht davor. Samstag ganz zu. Die tägliche Pause 20:00–21:00 bleibt
+// „Handelswoche“ (Datenlauf darf laufen); die UI zeigt sie separat als Pause.
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export const HOL = new Set([
-  "2026-12-25", "2027-01-01", "2027-01-18", "2027-02-15", "2027-04-02",
-  "2027-05-31", "2027-06-19", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
-]);
+function ymdUTC(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function nthWeekday(year, month, weekday, n) {
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const delta = (weekday - first.getUTCDay() + 7) % 7;
+  return ymdUTC(new Date(Date.UTC(year, month - 1, 1 + delta + (n - 1) * 7)));
+}
+
+function lastWeekday(year, month, weekday) {
+  const last = new Date(Date.UTC(year, month, 0));
+  last.setUTCDate(last.getUTCDate() - (last.getUTCDay() - weekday + 7) % 7);
+  return ymdUTC(last);
+}
+
+function observed(year, month, day) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = date.getUTCDay();
+  if (weekday === 6) date.setUTCDate(date.getUTCDate() - 1);
+  else if (weekday === 0) date.setUTCDate(date.getUTCDate() + 1);
+  return ymdUTC(date);
+}
+
+function easterSunday(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return ymdUTC(new Date(Date.UTC(year, month - 1, day)));
+}
+
+function goodFriday(year) {
+  const easter = new Date(easterSunday(year) + "T00:00:00Z");
+  easter.setUTCDate(easter.getUTCDate() - 2);
+  return ymdUTC(easter);
+}
+
+export function nyseHolidays(start = 2026, end = 2032) {
+  const days = [];
+  for (let year = start; year <= end; year++) {
+    days.push(
+      observed(year, 1, 1),
+      nthWeekday(year, 1, 1, 3),
+      nthWeekday(year, 2, 1, 3),
+      goodFriday(year),
+      lastWeekday(year, 5, 1),
+      observed(year, 6, 19),
+      observed(year, 7, 4),
+      nthWeekday(year, 9, 1, 1),
+      nthWeekday(year, 11, 4, 4),
+      observed(year, 12, 25)
+    );
+  }
+  return [...new Set(days)].sort();
+}
+
+export const HOL = new Set(nyseHolidays());
 
 export function nyParts(d = new Date()) {
   const pt = Object.fromEntries(
@@ -27,13 +92,26 @@ export function nyYmd(d = new Date()) {
   return nyParts(d).ymd;
 }
 
+export function nextYmd(ymd) {
+  const [year, month, day] = ymd.split("-").map(Number);
+  return ymdUTC(new Date(Date.UTC(year, month - 1, day + 1)));
+}
+
 export function isExtendedWeek(d = new Date()) {
   const { ymd, day, mins } = nyParts(d);
   if (HOL.has(ymd)) return false;
   if (day === 6) return false;
   if (day === 5 && mins >= 20 * 60) return false;
   if (day === 0 && mins < 21 * 60) return false;
+  if (mins >= 20 * 60 && HOL.has(nextYmd(ymd))) return false;
   return true;
+}
+
+/** Die Tageskerze der Kassasitzung ist erst ab 16:00 ET abgeschlossen. */
+export function cashSessionClosed(d = new Date()) {
+  const { ymd, day, mins } = nyParts(d);
+  if (HOL.has(ymd) || day === 0 || day === 6) return true;
+  return mins >= 16 * 60;
 }
 
 const isCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

@@ -17,8 +17,10 @@ The screener tab **Episodic Pivot** lists gaps of at least 10% from the
 snapshot, with the buy stop at the gap day's high and the sell stop at its
 low. A second card on the Qullamaggie section opens the same tab. The
 backtest is a daily stand-in for the first 30-minute candle: it fills the
-next session only if that high breaks, counts a same-day stop as −1R, and
-reports the plain gap rule beside the extra volume and ADR filters. It is
+next session only if that high breaks. A gap through the sell stop is filled
+at the open and can lose more than 1R. Trades that do not complete the hold
+stay open and are left out of the win rate. It reports the plain gap rule
+beside the extra volume and ADR filters. It is
 not investment advice, and it covers this site's universe rather than every
 US stock. Historical earnings beats are not in the snapshot; a row is marked
 only when the forward earnings calendar is within three days.
@@ -35,8 +37,10 @@ loads on the first open and is not part of the service-worker precache.
 
 - **A normal push to `main`** packages the current site and checked-in data
   without calling the market APIs.
-- **A scheduled `update-data` run** refreshes during the existing extended
-  market week and skips outside it. A **manual** `update-data` run refreshes
+- **A scheduled `update-data` run** covers the extended market week in both
+  winter and summer time, from Sunday 21:00 New York through Friday 20:00.
+  The session script still skips closed hours, including the evening before
+  a full NYSE holiday. A **manual** `update-data` run refreshes
   by default; uncheck **Refresh market data before deploying** to simply
   publish the current `main`. The optional `FINNHUB_KEY` and `TWELVE_DATA_KEY`
   secrets are available only to the data generator step. `GEMINI_API_KEY` is
@@ -53,8 +57,9 @@ loads on the first open and is not part of the service-worker precache.
   artifact, and a refresh that loses a push race fails rather than rebasing
   generated data onto someone else's changes. Check the build log for the
   packaged commit and data digest; the workflow's event SHA may be older.
-- The artifact contains only `index.html`, `app.js`, `data.json`,
-  `manifest.webmanifest`, `sw.js`, and the three PWA icons. A failed
+- The artifact contains only `index.html`, `app.js`, `chat.js`, `data.json`,
+  `manifest.webmanifest`, `sw.js`, and the three PWA icons. `chat.js` loads
+  when the Fragen button is opened. A failed
   generation or validation leaves the committed snapshot alone; a failed
   or skipped build does not replace the live site. A successful data commit
   can therefore be ahead of the live site after a later deployment failure.

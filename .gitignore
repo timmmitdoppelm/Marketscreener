@@ -3,6 +3,5 @@ node_modules/
 *.log
 .env
 config.json
-package-lock.json
 test-results/
 playwright-report/

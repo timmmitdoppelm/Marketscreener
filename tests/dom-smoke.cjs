@@ -136,7 +136,7 @@ async function boot(data, savedCalculator) {
   // ---- Banner & Leerzustände
   p = await boot(null); ok(/^DEMO – keine data\.json/.test(p.$("#statusBanner").textContent) && /Keine data\.json/.test(p.t("mlBoard")), "Banner/Board: data.json fehlt");
   { const demo = live(); demo.meta.demo = true; p = await boot(demo); ok(/Platzhalter/.test(p.$("#statusBanner").textContent) && /Platzhalter-data\.json/.test(p.t("mlBoard")), "Banner/Board: Platzhalter"); }
-  p = await boot(live()); ok(p.$("#statusBanner").classList.contains("ok") && /^LIVE ·/.test(p.$("#statusBanner").textContent), "Banner: LIVE frisch");
+  p = await boot(live()); ok(p.$("#statusBanner").classList.contains("ok") && /^Datenstand ·/.test(p.$("#statusBanner").textContent), "Banner: Datenstand frisch");
   let o = live(); o.meta.generated = new Date(Date.now() - 30 * 36e5).toISOString(); p = await boot(o); ok(/veraltet/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: > 26 h veraltet");
   o = live(); o.meta.partial = true; o.meta.failed = 3; p = await boot(o); ok(/Teilweise Daten \(3/.test(p.$("#statusBanner").textContent), "Banner: partial");
   o = live(); delete o.martin; p = await boot(o); ok(/keine Board-Daten/.test(p.t("mlBoard")), "Board: live ohne martin");

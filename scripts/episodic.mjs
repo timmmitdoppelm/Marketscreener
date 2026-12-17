@@ -3,7 +3,9 @@
 // über das Hoch der ersten Kerze, mit Stop unter ihrem Tief.
 // Qullamaggies öffentlich beschriebene Zusätze: hohes Volumen und ein Stop,
 // der nicht breiter ist als etwa 1–1,5× ADR. Tagesdaten ersetzen die
-// 30-Minuten-Kerze; dieselbe Sitzung, die Einstieg und Stop berührt, zählt als Stop.
+// 30-Minuten-Kerze. Dieselbe Sitzung, die Einstieg und Stop berührt, zählt als Stop.
+// Liegt die Eröffnung hinter dem Stop, wird dort ausgestoppt, auch unter −1R.
+// Fehlt die restliche Haltedauer, bleibt der Trade offen und zählt nicht.
 
 const round = (value, digits = 1) => value == null || !Number.isFinite(value) ? null : +value.toFixed(digits);
 
@@ -27,6 +29,7 @@ function earningsNear(earnings, ticker, date) {
 }
 
 function summarize(trades) {
+  trades = trades.filter((trade) => Number.isFinite(trade.r));
   const wins = trades.filter((trade) => trade.r > 0);
   const losses = trades.filter((trade) => trade.r <= 0);
   const avgR = mean(trades.map((trade) => trade.r));
@@ -43,6 +46,10 @@ function summarize(trades) {
   };
 }
 
+function stopFill(bar, stop) {
+  return bar.o <= stop ? bar.o : stop;
+}
+
 function tradeOf(rows, index, event, hold) {
   const day = rows[index];
   const next = rows[index + 1];
@@ -51,23 +58,27 @@ function tradeOf(rows, index, event, hold) {
   const risk = fill - day.l;
   if (!(risk > 0)) return null;
   const asR = (price) => round((price - fill) / risk, 2);
-  if (next.l <= day.l) return { ...event, fill: round(fill, 2), exit: round(day.l, 2), r: -1, mfe: 0, days: 1, reason: "stop" };
-  const last = Math.min(rows.length - 1, index + hold);
+  const stopped = (bar, days, peak) => {
+    const exit = stopFill(bar, day.l);
+    return { ...event, fill: round(fill, 2), exit: round(exit, 2), r: asR(exit), mfe: peak == null ? 0 : asR(peak), days, reason: "stop" };
+  };
+  if (next.l <= day.l) return stopped(next, 1, null);
+  const needed = index + hold;
   let peak = next.h;
+  const last = Math.min(rows.length - 1, needed);
   for (let k = index + 2; k <= last; k++) {
-    if (rows[k].l <= day.l) {
-      return { ...event, fill: round(fill, 2), exit: round(day.l, 2), r: -1, mfe: asR(peak), days: k - (index + 1), reason: "stop" };
-    }
+    if (rows[k].l <= day.l) return stopped(rows[k], k - (index + 1), peak);
     peak = Math.max(peak, rows[k].h);
   }
-  const exit = rows[last].c;
+  if (needed > rows.length - 1) return { ...event, fill: round(fill, 2), r: null, mfe: asR(peak), days: last - (index + 1), reason: "offen" };
+  const exit = rows[needed].c;
   return {
     ...event,
     fill: round(fill, 2),
     exit: round(exit, 2),
-    r: round((exit - fill) / risk, 2),
+    r: asR(exit),
     mfe: asR(peak),
-    days: last - (index + 1),
+    days: needed - (index + 1),
     reason: "zeit"
   };
 }

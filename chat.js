@@ -1,5 +1,5 @@
-// Chat erst beim Öffnen laden. Antworten kommen aus data.json, sonst aus einem
-// kurzen Wikipedia-Abruf. Kein Modell, kein Kursabruf.
+// Chat erst beim Öffnen laden. Der erste Teil kommt aus data.json.
+// Mit Gemini-Key folgt ein kurzer Modell-Hinweis, ohne eigenen Kursabruf.
 
 const STOP = new Set("und der die das ist hat wie was ein eine fuer für mit von auf ich wir den dem des im am zu ob ja nein noch auch nur mal sehr hier dort dann wenn weil oder aber nicht kein keine keinen nach bei zum zur vom ins ans über uber unter aus vor seit bis ohne durch gegen mehr viel alle diese dieser dieses thema themen screener regime health index kaufzone einstieg bitcoin aktie gibt stehen steht sind seid kann können welche zeig liste".split(/\s+/));
 const STATUS = { Emerging: "aufkommend", Active: "aktiv", Fading: "nachlassend" };
@@ -269,6 +269,10 @@ function stopped(error) {
   return error?.name === "AbortError" || error?.code === "key";
 }
 
+function timedOut(error) {
+  return error?.name === "TimeoutError" || error?.code === "timeout";
+}
+
 async function askModel({ model, cleanKey, question, dataText, signal, search, limit }) {
   const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(8000) : null;
   const limited = timeout && signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : (signal || timeout);
@@ -304,7 +308,7 @@ export async function internetAnswer({ question, dataText, key, signal, cache })
         cache.set(cacheKey, found);
         return found;
       } catch (error) {
-        if (stopped(error)) throw error;
+        if (stopped(error) || timedOut(error)) throw timedOut(error) ? Object.assign(new Error("timeout"), { code: "timeout" }) : error;
         if (error?.code === "limit") allowSearch = false;
         last = error;
       }
@@ -314,7 +318,7 @@ export async function internetAnswer({ question, dataText, key, signal, cache })
       cache.set(cacheKey, found);
       return found;
     } catch (error) {
-      if (stopped(error)) throw error;
+      if (stopped(error) || timedOut(error)) throw timedOut(error) ? Object.assign(new Error("timeout"), { code: "timeout" }) : error;
       last = error;
     }
   }
@@ -400,7 +404,9 @@ export function mountChat(panel, packOrGet, getKey) {
         ? "Der Gemini-Key wurde abgelehnt. Prüfe ihn in den API-Einstellungen."
         : error?.code === "limit"
           ? "Das Modell-Limit ist gerade erreicht. Der Datenstand oben bleibt gültig."
-          : "Das Internet-Modell ist gerade nicht erreichbar. Der Datenstand oben bleibt gültig.";
+          : error?.code === "timeout"
+            ? "Das Modell hat nicht rechtzeitig geantwortet. Der Datenstand oben bleibt gültig."
+            : "Das Internet-Modell ist gerade nicht erreichbar. Der Datenstand oben bleibt gültig.";
       render(pending, [text(note), { type: "source", text: "Quelle: Internet" }]);
     }
   });

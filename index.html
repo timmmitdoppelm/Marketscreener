@@ -634,7 +634,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <button class="btn" id="expBtn">Einstellungen exportieren</button>
         <button class="btn" id="impBtn">Importieren</button>
         <input type="file" id="impFile" accept="application/json" hidden />
-        <label class="muted" style="font-size:12px"><input type="checkbox" id="expKey" /> API-Keys mitexportieren</label>
+        <label class="muted" style="font-size:12px"><input type="checkbox" id="expKey" /> API-Keys mitexportieren (unverschlüsselt in der Datei)</label>
       </div>
       <p class="hint" id="refreshFeedback" role="status"></p>
       <p class="hint" id="apiStatus">Kein Finnhub-Key – Yahoo + CoinGecko aktiv</p>
@@ -651,7 +651,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     </div>
 
     <div class="card" style="margin-bottom:16px"><h3>Screener-Board · Kandidaten nach seinen 3 Screenern</h3>
-      <p class="hint" style="margin-bottom:10px">Mechanischer Filter über das Universum aus <code>data.json</code> (nur ~75 liquide US-Titel, kein Gesamtmarkt). Marktkapitalisierung wird über den Tagesumsatz angenähert, „Vol. 1W“ als Ø Tagesspanne der letzten 5 Tage. Tab „ETFs / Sektoren“ zeigt Indizes und Sektoren-ETFs mit Relativstärke gegen SPY. Tab „Top 10“ zeigt die zehn größten US-Titel (Stand FTSE Russell, 30.10.2026) unabhängig von den Filtern. Ticker anklicken = Chart laden, „+“ = Watchlist. Kein Signal, keine Empfehlung.</p>
+      <p class="hint" style="margin-bottom:10px">Mechanischer Filter über das Universum aus <code>data.json</code> (nur ~75 liquide US-Titel, kein Gesamtmarkt). Marktkapitalisierung wird über den Tagesumsatz angenähert, „Vol. 1W“ als Ø Tagesspanne der letzten 5 Tage. Tab „ETFs / Sektoren“ zeigt Indizes und Sektoren-ETFs mit Relativstärke gegen SPY. Tab „Top 10“ zeigt die zehn größten US-Titel nach FTSE Russell vom 30.10.2026, nicht den heutigen Rang, unabhängig von den Filtern. Ticker anklicken = Chart laden, „+“ = Watchlist. Kein Signal, keine Empfehlung.</p>
       <div class="btn-group" id="mlBoardTabs" role="group"><button class="btn active" data-tab="leader">1 Leader</button><button class="btn" data-tab="potent">2 Potent</button><button class="btn" data-tab="premarket">3 Pre-Market</button><button class="btn" data-tab="mega">Top 10 (Marktkap.)</button><button class="btn" data-tab="etfs">ETFs / Sektoren</button></div>
       <div id="mlBoard" style="margin-top:12px"></div><p class="hint" id="mlBoardMeta" style="margin-top:8px"></p></div>
     <div class="card" style="margin-bottom:16px">
@@ -799,7 +799,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <li><span class="tag">!</span><span>Kopieren einzelner Regeln ohne Kontext ≠ sein System</span></li><li><span class="tag">!</span><span>Typische Positionsgrößen sind keine festen Obergrenzen und änderten sich im Jahresverlauf</span></li><li><span class="tag">!</span><span>Enge vs. weite Stops wurden nie sauber verglichen – seine Wahl ist Erfahrung, kein Beleg</span></li><li><span class="tag">!</span><span>Zitate stammen aus automatischen Untertiteln und können Namen/Zahlen falsch wiedergeben</span></li>
       </ul>
       <p class="hint" style="margin-top:12px">
-        Quelle: unabhängige Stream-Zusammenfassung „Martin Luk / Januar–September 2026“, Ausgabe 25.10.2026.
+        Quelle: unabhängige Stream-Zusammenfassung „Martin Luk / Januar–September 2026“, Ausgabe 25.10.2026. Das Datum ist das der Zusammenfassung, nicht der heutige Datenstand. Die genannten Renditen sind nicht von dieser Seite geprüft.
         Martins Aussagen ≠ redaktionelle Einordnung. Keine Handelsempfehlung.
       </p>
     </div>
