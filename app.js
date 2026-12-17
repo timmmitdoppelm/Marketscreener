@@ -673,7 +673,7 @@
       const order = ["EMA10", "EMA20", "EMA21", "SMA50", "SMA200"];
       const rows = [...stocks].sort((a, b) => order.findIndex((key) => String(a.label).includes(key)) - order.findIndex((key) => String(b.label).includes(key))).map((b) => `<tr><td>Über ${esc(String(b.label || "").replace(/[>\s]+/g, " ").trim())}</td><td class="${!Number.isFinite(b.pct) ? "muted" : b.pct >= 60 ? "pos" : b.pct < 40 ? "neg" : ""}">${Number.isFinite(b.pct) ? b.pct.toFixed(1).replace(".", ",") + " %" : "—"}</td></tr>`);
       const signedCell = (value, digits) => `<td class="${pctClass(value)}">${value == null ? "—" : (value > 0 ? "+" : "") + Number(value).toFixed(digits).replace(".", ",")}</td>`;
-      const universeCount = META.universe || (DATA.meta && DATA.meta.universe) || (DATA.scan || []).length || null;
+      const universeCount = META.universe || (DATA.meta && DATA.meta.universe) || (DATA.universe || []).filter((row) => row.rs != null).length || (DATA.scan || []).length || null;
       const mcoNote = $("#ovMcoNote");
       if (mcoNote) mcoNote.textContent = `EMA19 minus EMA39 aus steigenden minus fallenden Titeln. Universum-McClellan${universeCount ? " (" + universeCount + " Titel)" : ""}, nicht der NYSE-McClellan.`;
       rows.push(`<tr><td>Universum-McClellan${universeCount ? " (" + universeCount + ")" : ""}</td>${signedCell(lastMco, 1)}</tr>`);
@@ -964,6 +964,7 @@
       row.source = row.source ? row.source + ", " + src : src;
       by.set(t, row);
     };
+    (DATA.universe || []).forEach((r) => { if (r.rs != null || r.adr != null || r.perf1m != null) absorb(r, "Universum"); });
     (DATA.scan || []).forEach((r) => absorb(r, "Universum"));
     (DATA.screener || []).forEach((r) => absorb(r, "Screener"));
     (DATA.opportunities || []).forEach((r) => absorb(r, "Opp"));
@@ -1017,6 +1018,8 @@
     return [luke ? "Leader" : "", potent ? "Potent" : "", qulla ? "Qulla" : "", move ? "Move" : ""].filter(Boolean).join(" · ") || "—";
   }
   function scanOf(ticker) {
+    const fromUniverse = (DATA.universe || []).find((row) => row.ticker === ticker && (row.adr != null || row.perf6m != null));
+    if (fromUniverse) return fromUniverse;
     return (DATA.scan || []).find((row) => row.ticker === ticker) || {};
   }
   function strengthCell(r) {

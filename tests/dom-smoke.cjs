@@ -9,8 +9,21 @@ try {
 } finally { fs.rmSync(tempDir, { recursive: true, force: true }); }
 const live = () => { const d = JSON.parse(fixture); d.meta.demo = false; return d; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)); let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-async function boot(data, savedCalculator) {
+async function boot(data, savedCalculator, nowIso) {
   const errs = [], chart = []; const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "http://localhost/", beforeParse(w) {
+    if (nowIso) {
+      const fixed = new w.Date(nowIso).getTime();
+      const Orig = w.Date;
+      function Clock(...args) {
+        if (!new.target) return new Orig(fixed).toString();
+        return args.length ? new Orig(...args) : new Orig(fixed);
+      }
+      Clock.now = () => fixed;
+      Clock.parse = Orig.parse;
+      Clock.UTC = Orig.UTC;
+      Clock.prototype = Orig.prototype;
+      w.Date = Clock;
+    }
     w.fetch = async (u) => { if (String(u).includes("data.json")) return data == null ? { ok: false } : { ok: true, json: async () => data }; throw new Error("net"); };
     try { w.sessionStorage.setItem("pulse_gate_ok", "1"); } catch (_) {}
     if (savedCalculator) w.localStorage.setItem("pulse_calc", savedCalculator);
@@ -141,6 +154,17 @@ async function boot(data, savedCalculator) {
   p = await boot(null); ok(/^DEMO – keine data\.json/.test(p.$("#statusBanner").textContent) && /Keine data\.json/.test(p.t("mlBoard")), "Banner/Board: data.json fehlt");
   { const demo = live(); demo.meta.demo = true; p = await boot(demo); ok(/Platzhalter/.test(p.$("#statusBanner").textContent) && /Platzhalter-data\.json/.test(p.t("mlBoard")), "Banner/Board: Platzhalter"); }
   p = await boot(live()); ok(p.$("#statusBanner").classList.contains("ok") && /^Datenstand ·/.test(p.$("#statusBanner").textContent), "Banner: Datenstand frisch");
+  {
+    const closed = live();
+    const open = live();
+    open.meta.holidays = open.meta.holidays.filter((day) => day !== "2026-12-25");
+    const onHoliday = await boot(closed, null, "2026-12-25T15:00:00Z");
+    const without = await boot(open, null, "2026-12-25T15:00:00Z");
+    ok(onHoliday.t("sessionState") === "Closed" && onHoliday.t("sessionDetail") === "US-Feiertag", "meta.holidays schließt den 25.12.");
+    ok(without.t("sessionState") === "OPEN" && without.t("sessionDetail") !== "US-Feiertag", "Fehlt der Tag in meta.holidays, gilt nicht die harte Liste");
+    onHoliday.w.close();
+    without.w.close();
+  }
   let o = live(); o.meta.generated = new Date(Date.now() - 30 * 36e5).toISOString(); p = await boot(o); ok(/veraltet/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: > 26 h veraltet");
   o = live(); o.meta.partial = true; o.meta.failed = 3; p = await boot(o); ok(/Teilweise Daten \(3/.test(p.$("#statusBanner").textContent), "Banner: partial");
   o = live(); delete o.martin; p = await boot(o); ok(/keine Board-Daten/.test(p.t("mlBoard")), "Board: live ohne martin");

@@ -1,14 +1,20 @@
-// Datumsgenaue Renditen. Futures behalten die laufende Kerze für den Overnight-Preis,
-// 1T und 1W enden aber am letzten Indexdatum, nicht an der eigenen späteren Kerze.
+// Datumsgenaue Renditen. Futures behalten die laufende Kerze für den Overnight-Preis.
+// 1T und 1W kommen aus einem einzigen Kontrakt und enden am Kassa-Schluss (16:00 ET),
+// nicht an der fortlaufenden Reihe und nicht an der Abend-Session ab 18:00 ET.
+import { nyParts } from "./market-session.mjs";
+
 export const BASIS_LIMIT = 1.5;
 export const FUTURES = { "ES=F": "^GSPC", "NQ=F": "^IXIC" };
 const US_CASH_INDEX = new Set(["^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX"]);
+const QUARTERS = [[3, "H"], [6, "M"], [9, "U"], [12, "Z"]];
 
 export function dropsOpenCashBar(sym) {
   if (typeof sym !== "string" || !sym) return false;
-  if (sym.includes("=") || sym.includes("-")) return false;
+  if (sym.includes("=")) return false;
+  if (/-USD$/i.test(sym)) return false;
   if (sym.startsWith("^")) return US_CASH_INDEX.has(sym);
-  return /^[A-Z.]{1,10}$/.test(sym);
+  // US-Aktien inklusive Klassen wie BRK-B und BRK.B. Krypto bleibt bei der Endung -USD außen vor.
+  return /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(sym);
 }
 
 export function returnBetween(rows, fromDate, toDate) {
@@ -22,24 +28,85 @@ export function returnBetween(rows, fromDate, toDate) {
   return (end.c / base.c - 1) * 100;
 }
 
-export function futureQuoteReturns(futureRows, indexRows) {
+function thirdFriday(year, month) {
+  const dow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const day = 1 + ((5 - dow + 7) % 7) + 14;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export function quarterlySymbols(root, ymd) {
+  const prefix = String(root || "").replace(/=F$/, "");
+  const year = Number(String(ymd).slice(0, 4));
+  if (!prefix || !Number.isInteger(year)) return [];
+  const list = [];
+  for (let y = year - 1; y <= year + 1; y++) {
+    for (const [month, code] of QUARTERS) {
+      list.push({ expiry: thirdFriday(y, month), symbol: `${prefix}${code}${String(y).slice(2)}.CME` });
+    }
+  }
+  list.sort((a, b) => a.expiry.localeCompare(b.expiry));
+  const at = list.findIndex((contract) => contract.expiry >= ymd);
+  const start = Math.max(0, (at < 0 ? list.length - 1 : at) - 1);
+  return list.slice(start, start + 3).map((contract) => contract.symbol);
+}
+
+export function selectContract(liveClose, candidates) {
+  if (!(liveClose > 0)) return null;
+  let best = null;
+  for (const candidate of candidates || []) {
+    if (!candidate || !(candidate.close > 0)) continue;
+    const gap = Math.abs(candidate.close / liveClose - 1);
+    if (!best || gap < best.gap) best = { symbol: candidate.symbol, gap };
+  }
+  return best && best.gap < 0.002 ? best.symbol : null;
+}
+
+export function cashSessionClose(rows, date) {
+  let close = null;
+  for (const row of rows || []) {
+    if (!row || !(row.c > 0) || typeof row.ts !== "number") continue;
+    const parts = nyParts(new Date(row.ts * 1000));
+    if (parts.ymd === date && parts.mins === 15 * 60) close = row.c;
+  }
+  return close;
+}
+
+export function futureQuoteReturns(futureRows, indexRows, extras = {}) {
   if (!Array.isArray(futureRows) || !Array.isArray(indexRows) || indexRows.length < 6) return null;
   const endRow = indexRows.at(-1);
   if (!endRow || typeof endRow.d !== "string") return null;
   const end = endRow.d;
   const dayFrom = indexRows.at(-2).d;
   const weekFrom = indexRows.at(-6).d;
-  const settle = [...futureRows].reverse().find((row) => row && row.d <= end && row.c > 0) || null;
+  const priced = Array.isArray(extras.contractRows) && extras.contractRows.length ? extras.contractRows : futureRows;
+  let rows = priced;
+  const cash = extras.cashClose;
+  if (cash && cash.d === end && cash.c > 0) {
+    rows = priced.map((row) => row && row.d === end ? { ...row, c: cash.c } : row);
+    if (!rows.some((row) => row && row.d === end)) rows = [...rows, { d: end, c: cash.c }];
+  }
+  const settle = [...priced].reverse().find((row) => row && row.d <= end && row.c > 0) || null;
   const last = futureRows.at(-1);
-  const overnight = settle && last && last.d > settle.d && settle.c > 0 && last.c > 0
-    ? { price: last.c, change: (last.c / settle.c - 1) * 100, asOf: last.utc || last.d }
-    : null;
+  let overnight = null;
+  if (settle && last && last.d > settle.d && settle.c > 0 && last.c > 0) {
+    overnight = { price: last.c, change: (last.c / settle.c - 1) * 100, asOf: last.utc || last.d };
+  } else if (cash && cash.d === end && cash.c > 0 && last && last.c > 0 && Math.abs(last.c / cash.c - 1) > 0.0015) {
+    overnight = { price: last.c, change: (last.c / cash.c - 1) * 100, asOf: last.utc || last.d };
+  }
   return {
     through: end,
-    d1: returnBetween(futureRows, dayFrom, end),
-    w1: returnBetween(futureRows, weekFrom, end),
+    d1: returnBetween(rows, dayFrom, end),
+    w1: returnBetween(rows, weekFrom, end),
     indexDay: returnBetween(indexRows, dayFrom, end),
     indexWeek: returnBetween(indexRows, weekFrom, end),
     overnight
   };
+}
+
+export function preferFreshQuote(next, prev) {
+  if (!prev || prev.price == null || typeof prev.asOf !== "string") return { row: next, kept: false };
+  const nextDay = next && typeof next.asOf === "string" ? next.asOf.slice(0, 10) : "";
+  const prevDay = prev.asOf.slice(0, 10);
+  if (!nextDay || nextDay < prevDay) return { row: prev, kept: true };
+  return { row: next, kept: false };
 }

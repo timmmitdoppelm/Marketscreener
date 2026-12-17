@@ -7,7 +7,7 @@ import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
-import { BASIS_LIMIT, FUTURES, dropsOpenCashBar, futureQuoteReturns } from "./quote-returns.mjs";
+import { BASIS_LIMIT, FUTURES, cashSessionClose, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
@@ -52,23 +52,26 @@ function tdSymbol(sym) {
 }
 
 const yahooCache = new Map();
-async function candlesYahoo(sym, range = "1y") {
-  const key = `${sym}|${range}`;
-  if (!yahooCache.has(key)) yahooCache.set(key, requestYahoo(sym, range));
+async function candlesYahoo(sym, range = "1y", interval = "1d") {
+  const key = `${sym}|${range}|${interval}`;
+  if (!yahooCache.has(key)) yahooCache.set(key, requestYahoo(sym, range, interval));
   return yahooCache.get(key);
 }
-async function requestYahoo(sym, range = "1y") {
-  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=${range}`;
+async function requestYahoo(sym, range = "1y", interval = "1d") {
+  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`;
+  const min = interval === "1d" ? 30 : 8;
   for (let t = 0; t < 3; t++) {
     try {
       const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" } }); if (!r.ok) throw 0;
       const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
       const rows = res.timestamp.map((ts, i) => {
         const at = new Date(ts * 1000);
+        const close = q.close[i];
+        if (close == null || (interval === "1d" && (q.high?.[i] == null || q.low?.[i] == null))) return null;
         // utc ist das Kalenderdatum der Börse bei Nikkei & Co.: Yahoo stempelt die Kerze auf 00:00 UTC, das in New York noch der Vortag ist.
-        return { d: nyYmd(at), utc: at.toISOString().slice(0, 10), o: q.open?.[i] ?? q.close[i], c: q.close[i], h: q.high[i], l: q.low[i], v: q.volume[i] };
-      }).filter((x) => x.c != null && x.h != null && x.l != null);
-      if (rows.length < 30) throw 0;
+        return { d: nyYmd(at), utc: at.toISOString().slice(0, 10), ts, o: q.open?.[i] ?? close, c: close, h: q.high?.[i] ?? close, l: q.low?.[i] ?? close, v: q.volume?.[i] };
+      }).filter(Boolean);
+      if (rows.length < min) throw 0;
       return { rows: settleBars(rows, sym), name: res.meta.shortName || sym };
     } catch { await sleep(800 * (t + 1)); }
   }
@@ -300,15 +303,41 @@ const spy = E.find((u) => u.t === "SPY");
 const etfs = E.map((u) => ({ ...row(u), name: u.name, rel: spy ? r2(u.r21 - spy.r21) : null }));
 const martin = { etfs, mega, leader, themeCount, potent, premarket, premktAt: new Date().toISOString() };
 
+async function futureAlignment(symbol, liveRows, indexRows) {
+  if (MOCK || !FUTURES[symbol] || !liveRows || !indexRows) return null;
+  const live = liveRows.at(-1);
+  const candidates = await Promise.all(quarterlySymbols(symbol, nyYmd()).map(async (contract) => {
+    const pack = await candlesYahoo(contract, "3mo");
+    const rows = pack && pack.rows;
+    return rows && rows.length ? { symbol: contract, close: rows.at(-1).c, rows } : null;
+  }));
+  const chosen = selectContract(live && live.c, candidates.filter(Boolean));
+  const contract = candidates.find((item) => item && item.symbol === chosen);
+  const priced = contract ? contract.rows : liveRows;
+  if (chosen) console.log(`Future ${symbol}: 1T/1W aus ${chosen} bis zum Kassa-Schluss`);
+  else console.warn(`Future ${symbol}: kein passender Kontrakt, Rendite aus der fortlaufenden Reihe`);
+  const hourly = await candlesYahoo(chosen || symbol, "10d", "1h");
+  const end = indexRows.at(-1) && indexRows.at(-1).d;
+  const close = cashSessionClose(hourly && hourly.rows, end);
+  return futureQuoteReturns(liveRows, indexRows, { contractRows: priced, cashClose: close ? { d: end, c: close } : null });
+}
 const quotes = {};
 for (const [g, list] of Object.entries(QUOTES)) {
   const loaded = await pool(list, async ([symbol, name]) => ({ name, symbol, rows: (await candles(symbol))?.rows || null }), 3);
   const bySym = new Map(loaded.filter((item) => item.rows).map((item) => [item.symbol, item.rows]));
-  quotes[g] = loaded.map((item) => {
-    if (!item.rows) return { name: item.name, symbol: item.symbol, price: null, d1: null, w1: null, asOf: null };
+  const stored = new Map(((prev.quotes && prev.quotes[g]) || []).map((row) => [row.symbol, row]));
+  const built = [];
+  for (const item of loaded) {
+    const previous = stored.get(item.symbol);
+    if (!item.rows) {
+      const kept = preferFreshQuote({ name: item.name, symbol: item.symbol, price: null, d1: null, w1: null, asOf: null }, previous);
+      if (kept.kept) console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`);
+      built.push(kept.row);
+      continue;
+    }
     const closes = item.rows.map((row) => row.c);
     let d1 = ret(closes, 1), w1 = ret(closes, 5), through = null, overnight = null;
-    const aligned = FUTURES[item.symbol] ? futureQuoteReturns(item.rows, bySym.get(FUTURES[item.symbol])) : null;
+    const aligned = await futureAlignment(item.symbol, item.rows, bySym.get(FUTURES[item.symbol]));
     if (aligned) {
       d1 = aligned.d1;
       w1 = aligned.w1;
@@ -319,8 +348,12 @@ for (const [g, list] of Object.entries(QUOTES)) {
     }
     const last = item.rows.at(-1);
     const asOf = dropsOpenCashBar(item.symbol) ? last.d : (last.utc || last.d);
-    return { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
-  });
+    const fresh = { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
+    const kept = preferFreshQuote(fresh, previous);
+    if (kept.kept) console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`);
+    built.push(kept.row);
+  }
+  quotes[g] = built;
 }
 
 // Earnings-Kalender (Finnhub, optional): Secret FINNHUB_KEY in der Action setzen; bei Fehler bleibt der alte Stand
@@ -488,9 +521,14 @@ if (prevTape && Array.isArray(prevTape.dates) && Array.isArray(prevTape.sma200))
 const out = ({
   meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
-  // universe: Kurs und 1T/1W für Aktien und ETFs. scan: Setup-Felder nur für Aktien.
-  // Die Namen überschneiden sich, die Felder nicht. Eine Liste würde ETFs mit leeren Setup-Spalten oder die Kursliste mit Screener-Feldern vermischen.
-  universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => ({ ticker: u.t, name: u.name, price: r2(u.close, 2), d1: r2(u.r1, 2), w1: r2(u.r5, 2) })),
+  // Eine Liste: ETFs nur mit Kurs, Aktien zusätzlich mit den Setup-Feldern. scan entfällt.
+  universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => {
+    const base = { ticker: u.t, name: u.name, price: r2(u.close, 2), d1: r2(u.r1, 2), w1: r2(u.r5, 2) };
+    const setup = scan.find((row) => row.ticker === u.t);
+    if (!setup) return base;
+    const { ticker, name, close, ...fields } = setup;
+    return { ...base, close: base.price, ...fields };
+  }),
   regime: {
     score, state, delta: score - dayRef.score, dayRef, components: comps,
     tacticalMap: [{ min: 80, level: "strong-offensive" }, { min: 65, level: "offensive" }, { min: 45, level: "selective" }, { min: 30, level: "defensive" }, { min: 0, level: "risk-off" }],
@@ -501,7 +539,7 @@ const out = ({
     rspVsSpy
   },
   health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)), chart, tape },
-  narratives, opportunities, screener, scan, momentumMap, martin,
+  narratives, opportunities, screener, momentumMap, martin,
   episodic: scanEpisodic(stockSeries, { earnings: earnings && earnings.map })
 });
 finish(out);
