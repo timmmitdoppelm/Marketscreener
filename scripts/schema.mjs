@@ -32,6 +32,13 @@ export function validate(d) {
   if (is(d.martin, "object")) for (const k of ["leader", "potent", "premarket", "mega", "etfs"]) if (!Array.isArray(d.martin[k])) e.push(`martin.${k}: erwartet array`);
   if (d.meta && d.meta.holidays != null && (!Array.isArray(d.meta.holidays) || d.meta.holidays.some((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day)))) e.push("meta.holidays: erwartet Datumsliste");
   if (d.universe != null && (!Array.isArray(d.universe) || d.universe.some((row) => !row || typeof row.ticker !== "string"))) e.push("universe: erwartet Titel mit ticker");
+  if (d.momentumMap != null) {
+    if (!is(d.momentumMap, "object") || !Array.isArray(d.momentumMap.points)) e.push("momentumMap.points");
+    else d.momentumMap.points.forEach((point, i) => {
+      if (!point || typeof point.symbol !== "string" || !Number.isFinite(point.x) || !Number.isFinite(point.y)) e.push(`momentumMap.points[${i}]`);
+      if (point && point.trail != null && (!Array.isArray(point.trail) || point.trail.some((step) => !step || !Number.isFinite(step.x) || !Number.isFinite(step.y)))) e.push(`momentumMap.points[${i}].trail`);
+    });
+  }
   if (d.episodic != null) {
     const backtest = d.episodic.backtest;
     if (!is(d.episodic, "object") || !is(backtest, "object")) e.push("episodic.backtest fehlt");

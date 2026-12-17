@@ -614,6 +614,9 @@
   }
 
   let scrTab = "strength";
+  let mapFilter = "all";
+  let mapTrails = true;
+  let mapSelected = null;
   const CORR_STEPS = {
     1: `<div class="scr-step-body">
       <p><b>Schritt 1 – Markantes Tief finden.</b> Im Index (z. B. Nasdaq 100) ein klares Korrektur-Tief markieren – im Video-Beispiel der 20.11. mit rund −20 % vom Hoch.</p>
@@ -748,7 +751,117 @@
     renderCorrection();
   }
 
+  const MAP_QUAD = {
+    leading: ["Führend", "Stärker als SPY über 1M und 3M"],
+    weakening: ["Schwächer werdend", "3M stärker, 1M schwächer als SPY"],
+    improving: ["Aufholend", "1M stärker, 3M schwächer als SPY"],
+    lagging: ["Schwächelnd", "Schwächer als SPY über 1M und 3M"]
+  };
+  const MAP_DIR = { all: "Alle", rising: "Aufsteigend", falling: "Fallend", steady: "Unverändert", unknown: "Ohne Momentum" };
+
+  function mapAxis(values) {
+    const usable = values.filter((v) => Number.isFinite(v));
+    if (!usable.length || usable.every((v) => v === 0)) return { min: -5, max: 5, step: 2.5 };
+    const lo = Math.min(0, ...usable), hi = Math.max(0, ...usable), span = hi - lo, rough = span / 5;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough);
+    return { min: Math.floor((lo - span * 0.08) / step) * step, max: Math.ceil((hi + span * 0.08) / step) * step, step };
+  }
+  function fmtPp(v) {
+    if (!Number.isFinite(v)) return "—";
+    const text = Math.abs(v) < 0.05 ? "0,0" : Math.abs(v).toFixed(1).replace(".", ",");
+    return v > 0.05 ? "+" + text : v < -0.05 ? "−" + text : text;
+  }
+  function mapPoint(id) {
+    return (DATA.momentumMap?.points || []).find((point) => point.symbol === id) || null;
+  }
+  function showMapTip(dot) {
+    const tip = $("#momMapTip");
+    if (!tip) return;
+    const point = dot ? mapPoint(dot.dataset.mapId) : null;
+    tip.textContent = point
+      ? `${point.name} (${point.symbol}): 1M ${fmtPp(point.x)} PP, 3M ${fmtPp(point.y)} PP, RS ${point.rs ?? "—"}, 5T ${fmtPp(point.momentum)} Plätze`
+      : "Punkt berühren oder mit Tab auswählen. Ein Klick hält die Werte fest.";
+  }
+  function renderMomentumMap() {
+    const host = $("#momMapBody");
+    if (!host) return;
+    const all = DATA.momentumMap?.points || [];
+    if (!all.length) {
+      host.innerHTML = `<p class="hint">Noch keine Themen-ETFs im Datenstand. Die Karte erscheint nach dem nächsten Datenlauf.</p>`;
+      return;
+    }
+    if (mapFilter !== "all" && !all.some((point) => point.direction === mapFilter)) mapFilter = "all";
+    const visible = mapFilter === "all" ? all : all.filter((point) => point.direction === mapFilter);
+    if (mapSelected && !visible.some((point) => point.symbol === mapSelected)) mapSelected = null;
+    const W = 760, H = 480, L = 56, R = 16, T = 34, B = 42, pw = W - L - R, ph = H - T - B;
+    const coords = all.flatMap((point) => [point, ...(mapTrails ? point.trail || [] : [])]);
+    const xd = mapAxis(coords.map((point) => point.x)), yd = mapAxis(coords.map((point) => point.y));
+    const sx = (v) => L + (v - xd.min) / (xd.max - xd.min) * pw;
+    const sy = (v) => T + (yd.max - v) / (yd.max - yd.min) * ph;
+    const zx = sx(0), zy = sy(0);
+    const ticks = (domain, vertical) => {
+      let out = "";
+      for (let v = domain.min, i = 0; v <= domain.max + domain.step / 100 && i < 30; v += domain.step, i++) {
+        const n = Math.abs(v) < 1e-9 ? 0 : v;
+        const label = Number.isInteger(n) ? String(n) : n.toFixed(1);
+        out += vertical
+          ? `<line class="map-grid" x1="${L}" x2="${W - R}" y1="${sy(n)}" y2="${sy(n)}"/><text class="map-tick" x="${L - 8}" y="${sy(n) + 4}" text-anchor="end">${label}</text>`
+          : `<line class="map-grid" x1="${sx(n)}" x2="${sx(n)}" y1="${T}" y2="${H - B}"/><text class="map-tick" x="${sx(n)}" y="${H - B + 18}" text-anchor="middle">${label}</text>`;
+      }
+      return out;
+    };
+    const rect = (key, x, y, w, h) => `<rect class="map-quadrant ${key}" x="${x}" y="${y}" width="${Math.max(0, w)}" height="${Math.max(0, h)}"/>`;
+    const qlabel = (key, x, y, anchor) => `<text class="map-quadrant-label" x="${x}" y="${y}" text-anchor="${anchor}">${MAP_QUAD[key][0]} · ${visible.filter((point) => point.quadrant === key).length}<tspan class="map-quadrant-note" x="${x}" dy="14">${MAP_QUAD[key][1]}</tspan></text>`;
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const occupied = [
+      { left: L, right: L + 210, top: T, bottom: T + 36 },
+      { left: W - R - 230, right: W - R, top: T, bottom: T + 36 },
+      { left: L, right: L + 230, top: H - B - 40, bottom: H - B },
+      { left: W - R - 250, right: W - R, top: H - B - 40, bottom: H - B }
+    ];
+    visible.forEach((point) => occupied.push({ left: sx(point.x) - 8, right: sx(point.x) + 8, top: sy(point.y) - 8, bottom: sy(point.y) + 8 }));
+    const labels = new Map();
+    [...visible].sort((a, b) => Number(b.symbol === mapSelected) - Number(a.symbol === mapSelected) || (Math.abs(b.x) + Math.abs(b.y)) - (Math.abs(a.x) + Math.abs(a.y))).forEach((point) => {
+      const cx = sx(point.x), cy = sy(point.y), width = point.symbol.length * 7 + 4;
+      const options = [[cx + 12, cy - 6, "start"], [cx - 12, cy - 6, "end"], [cx, cy - 14, "middle"], [cx, cy + 18, "middle"]];
+      for (const [x, y, anchor] of options) {
+        const start = x - (anchor === "end" ? width : anchor === "middle" ? width / 2 : 0);
+        const box = { left: start - 2, right: start + width + 2, top: y - 12, bottom: y + 3 };
+        if (box.left < L || box.right > W - R || box.top < T || box.bottom > H - B || occupied.some((other) => overlaps(box, other))) continue;
+        labels.set(point.symbol, { x, y, anchor });
+        occupied.push(box);
+        break;
+      }
+    });
+    const trailOf = (point) => {
+      if (!mapTrails || !point.trail || point.trail.length < 2) return "";
+      const from = point.trail[0];
+      const x = sx(point.x), y = sy(point.y), fx = sx(from.x), fy = sy(from.y);
+      const len = Math.hypot(x - fx, y - fy);
+      if (len < 10) return "";
+      const dx = (x - fx) / len, dy = (y - fy) / len;
+      const color = point.direction === "falling" || point.direction === "steady" ? point.direction : "rising";
+      return `<g class="map-trail ${color}" aria-hidden="true"><circle class="map-trail-origin" cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="3"/><line x1="${(fx + dx * 4).toFixed(1)}" y1="${(fy + dy * 4).toFixed(1)}" x2="${(x - dx * 10).toFixed(1)}" y2="${(y - dy * 10).toFixed(1)}" marker-end="url(#mom-arrow-${color})"/></g>`;
+    };
+    const dots = [...visible].sort((a, b) => Number(a.symbol === mapSelected) - Number(b.symbol === mapSelected)).map((point) => {
+      const x = sx(point.x), y = sy(point.y), label = labels.get(point.symbol);
+      const text = label ? `<text class="map-dot-label" x="${label.x.toFixed(1)}" y="${label.y.toFixed(1)}" text-anchor="${label.anchor}">${esc(point.symbol)}</text>` : "";
+      return `<g class="map-point${point.symbol === mapSelected ? " selected" : ""}" data-map-id="${esc(point.symbol)}" tabindex="0" role="button" aria-label="${esc(point.name)} ${esc(point.symbol)}, 1M ${fmtPp(point.x)} Prozentpunkte, 3M ${fmtPp(point.y)} Prozentpunkte">${trailOf(point)}<circle class="map-hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/><circle class="map-dot ${esc(point.direction || "unknown")}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5"/>${text}</g>`;
+    }).join("");
+    const markers = ["rising", "falling", "steady"].map((color) => `<marker id="mom-arrow-${color}" viewBox="0 -4 9 8" refX="8" refY="0" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path class="map-arrow ${color}" d="M0 -3.5L8 0L0 3.5Z"/></marker>`).join("");
+    const filters = Object.entries(MAP_DIR).filter(([key]) => key === "all" || all.some((point) => point.direction === key)).map(([key, label]) => {
+      const count = key === "all" ? all.length : all.filter((point) => point.direction === key).length;
+      return `<button type="button" class="pill${mapFilter === key ? " active" : ""}" data-map-filter="${key}" aria-pressed="${mapFilter === key}">${key === "all" ? "" : `<i class="map-key ${key}" aria-hidden="true"></i>`}${label} ${count}</button>`;
+    }).join("");
+    const chosen = mapPoint(mapSelected);
+    host.innerHTML = `<div class="map-filters" role="group" aria-label="Momentum-Map filtern">${filters}<label class="map-trail-toggle"><input type="checkbox" id="momMapTrails"${mapTrails ? " checked" : ""}> Pfeile · 5T</label></div><p class="map-axis-note">↑ 3M vs. SPY · Prozentpunkte${DATA.momentumMap.asOf ? ` · Stand ${esc(DATA.momentumMap.asOf)}` : ""}</p><p class="hint map-scroll-hint">Auf schmalen Bildschirmen die Karte seitlich schieben.</p><div class="map-plot"><svg class="momentum-map-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="Momentum-Map, 1 Monat gegen 3 Monate gegenüber SPY"><defs>${markers}</defs>${rect("weakening", L, T, zx - L, zy - T)}${rect("leading", zx, T, W - R - zx, zy - T)}${rect("lagging", L, zy, zx - L, H - B - zy)}${rect("improving", zx, zy, W - R - zx, H - B - zy)}${ticks(xd, false)}${ticks(yd, true)}<line class="map-zero" x1="${zx}" x2="${zx}" y1="${T}" y2="${H - B}"/><line class="map-zero" x1="${L}" x2="${W - R}" y1="${zy}" y2="${zy}"/>${qlabel("weakening", L + 10, T + 16, "start")}${qlabel("leading", W - R - 10, T + 16, "end")}${qlabel("lagging", L + 10, H - B - 28, "start")}${qlabel("improving", W - R - 10, H - B - 28, "end")}${dots}<text class="map-axis-title" x="${W - R}" y="${H - 8}" text-anchor="end">1M vs. SPY · Prozentpunkte →</text></svg></div><p class="hint map-detail" id="momMapTip">${chosen ? esc(`${chosen.name} (${chosen.symbol}): 1M ${fmtPp(chosen.x)} PP, 3M ${fmtPp(chosen.y)} PP, RS ${chosen.rs ?? "—"}, 5T ${fmtPp(chosen.momentum)} Plätze`)       : "Punkt berühren oder mit Tab auswählen. Ein Klick hält die Werte fest."}</p>`;
+    const plot = host.querySelector(".map-plot");
+    if (plot && plot.scrollWidth > plot.clientWidth + 8) plot.scrollLeft = (plot.scrollWidth - plot.clientWidth) * 0.68;
+  }
+
   function renderMomentum() {
+    renderMomentumMap();
     const perfMin = Number($("#momPerf")?.value ?? 10);
     const atrMin = Number($("#momVol")?.value ?? 1.2);
     const rsMin = Number($("#momRs")?.value ?? 70);
@@ -1178,6 +1291,23 @@
     $("#corrSteps")?.addEventListener("click", (e) => {
       const s = e.target.closest(".scr-step");
       if (s) setCorrStep(Number(s.dataset.step));
+    });
+    $("#momMap")?.addEventListener("click", (e) => {
+      const filter = e.target.closest("[data-map-filter]");
+      if (filter) { mapFilter = filter.dataset.mapFilter; renderMomentumMap(); return; }
+      const dot = e.target.closest("[data-map-id]");
+      if (dot) { mapSelected = mapSelected === dot.dataset.mapId ? null : dot.dataset.mapId; renderMomentumMap(); }
+    });
+    $("#momMap")?.addEventListener("change", (e) => {
+      if (e.target.id === "momMapTrails") { mapTrails = e.target.checked; renderMomentumMap(); }
+    });
+    $("#momMap")?.addEventListener("pointerover", (e) => showMapTip(e.target.closest("[data-map-id]")));
+    $("#momMap")?.addEventListener("focusin", (e) => showMapTip(e.target.closest("[data-map-id]")));
+    $("#momMap")?.addEventListener("pointerout", (e) => { if (e.target.closest("[data-map-id]") && !e.target.closest("[data-map-id]").contains(e.relatedTarget)) showMapTip(null); });
+    $("#momMap")?.addEventListener("focusout", (e) => { if (e.target.closest("[data-map-id]") && !e.target.closest("[data-map-id]").contains(e.relatedTarget)) showMapTip(null); });
+    $("#momMap")?.addEventListener("keydown", (e) => {
+      const dot = e.target.closest("[data-map-id]");
+      if (dot && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); mapSelected = dot.dataset.mapId; renderMomentumMap(); }
     });
     $("#momApplyBtn")?.addEventListener("click", () => renderMomentum());
     $("#momPresetBtn")?.addEventListener("click", () => {
@@ -1679,7 +1809,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       if (Array.isArray(META.holidays) && META.holidays.length && META.holidays.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) activeHol = META.holidays;
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
-        DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, episodic: j.episodic || null };
+        DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, episodic: j.episodic || null, momentumMap: j.momentumMap || null };
         STATIC_Q = j.quotes; MARTIN = j.martin || null; EARN = j.earnings || null;
       }
       return true;

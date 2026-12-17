@@ -5,6 +5,7 @@ import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, isExtendedWeek, nyYmd, nyseHolidays } from "./market-session.mjs";
 import { ema, ret, rankRs, coveredPct } from "./indicators.mjs";
+import { axisDomain, buildMomentumMap, quadrant } from "./momentum-map.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-smoke-")), tmp = path.join(tempDir, "data.json");
@@ -14,6 +15,22 @@ try {
   d = JSON.parse(fs.readFileSync(tmp, "utf8"));
 } finally { fs.rmSync(tempDir, { recursive: true, force: true }); }
 const errs = validate(d); if (errs.length) fail("Schema: " + errs.join("; "));
+if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y) || !p.quadrant)) fail("Momentum-Map fehlt im MOCK-Datenstand");
+{
+  const day = (i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+  const bars = (closes) => closes.map((c, i) => ({ d: day(i), c }));
+  const spy = bars(Array.from({ length: 80 }, () => 100));
+  const steady = bars(Array.from({ length: 80 }, (_, i) => 100 * 1.002 ** i));
+  const jumper = bars(Array.from({ length: 80 }, (_, i) => i < 74 ? 100 : 100 * 1.03 ** (i - 73)));
+  const map = buildMomentumMap([{ symbol: "STEADY", name: "Stetig", rows: steady }, { symbol: "JUMP", name: "Sprung", rows: jumper }], spy);
+  const a = map.points.find((p) => p.symbol === "STEADY");
+  const b = map.points.find((p) => p.symbol === "JUMP");
+  if (!a || !b || a.trail.length !== 6 || b.trail.length !== 6) fail("Momentum-Map ohne 5-Tage-Spur");
+  if (a.quadrant !== "leading" || quadrant(1, 1) !== "leading" || quadrant(1, -1) !== "improving" || quadrant(-1, 1) !== "weakening" || quadrant(-1, -1) !== "lagging") fail("Quadranten der Momentum-Map");
+  if (b.direction !== "rising" || !(b.momentum > 0) || !(a.momentum < 0)) fail("RS-Änderung über 5 Sitzungen: " + JSON.stringify({ a: a.momentum, b: b.momentum }));
+  const domain = axisDomain([0, 10]);
+  if (domain.min >= 0 || domain.max < 10 || !(domain.step > 0)) fail("Achse der Momentum-Map");
+}
 if (!Number.isFinite(d.regime.score)) fail("regime.score fehlt");
 {
   const scored = (d.regime.components || []).filter((c) => c.name !== "ETF-Breadth");
@@ -140,7 +157,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v19")) fail("Service-Worker-Version ist nicht pulse-v19");
+if (!sw.includes("pulse-v20")) fail("Service-Worker-Version ist nicht pulse-v20");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });

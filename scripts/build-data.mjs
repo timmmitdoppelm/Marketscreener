@@ -6,6 +6,7 @@ import { nyYmd, cashSessionClosed, nyseHolidays } from "./market-session.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
+import { buildMomentumMap } from "./momentum-map.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
 const CFG = fs.existsSync("config.json") ? JSON.parse(fs.readFileSync("config.json", "utf8")) : {};
@@ -227,6 +228,12 @@ const etfSyms = [...new Set(["SPY", ...REGIME_ETFS, ...Object.values(ETF_THEMES)
 const etfRaw = await pool(etfSyms, candles, MOCK ? 8 : 4);
 const etfSeries = etfSyms.map((t, i) => etfRaw[i] && etfRaw[i].rows.length > 40 ? { t, name: etfRaw[i].name, rows: etfRaw[i].rows } : null).filter(Boolean);
 const etfRows = etfSeries.map((s) => ({ t: s.t, name: s.name, ...stats(s.rows) }));
+const themeBySym = new Map(Object.entries(ETF_THEMES).map(([name, sym]) => [sym, name]));
+const spySeries = etfSeries.find((s) => s.t === "SPY");
+const momentumMap = buildMomentumMap(
+  etfSeries.filter((s) => themeBySym.has(s.t)).map((s) => ({ symbol: s.t, name: themeBySym.get(s.t), rows: s.rows })),
+  spySeries ? spySeries.rows : []
+);
 const spyE = etfRows.find((e) => e.t === "SPY");
 const etfVsSpy = etfRows.filter((e) => e.t !== "SPY" && spyE).map((e) => ({
   symbol: e.t,
@@ -436,7 +443,7 @@ const out = ({
     etfCount: etfRows.length
   },
   health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)) },
-  narratives, opportunities, screener, martin,
+  narratives, opportunities, screener, momentumMap, martin,
   episodic: scanEpisodic(stockSeries, { earnings: earnings && earnings.map })
 });
 finish(out);

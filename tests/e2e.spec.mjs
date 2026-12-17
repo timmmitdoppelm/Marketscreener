@@ -299,6 +299,30 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
   expect(chatFiles).toBe(1);
 });
 
+test("Die Momentum-Map zeigt 1M gegen 3M", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#screener");
+  await page.locator("[data-scr-tab='momentum']").click();
+  const panel = page.locator("#scrPanelMomentum");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".momentum-map-svg")).toBeVisible();
+  await expect(panel).toContainText("1M vs. SPY");
+  await expect(panel).toContainText("3M vs. SPY");
+  await expect(panel.locator("[data-map-filter='all']")).toBeVisible();
+  await expect(panel.locator("#momMapTrails")).toBeChecked();
+  await expect(panel.locator("[data-map-id='HACK']")).toHaveCount(1);
+  await expect(panel.locator("[data-map-id='SOXX']")).toHaveCount(1);
+  const narrow = await page.evaluate(() => document.documentElement.scrollWidth <= 390);
+  expect(narrow).toBe(true);
+  await panel.locator("[data-map-filter='rising']").click();
+  await expect(panel.locator(".map-point")).toHaveCount(5);
+  await panel.locator("[data-map-id='SOXX']").evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await expect(panel.locator("#momMapTip")).toContainText("Halbleiter");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await panel.locator(".map-plot").screenshot({ path: "test-results/mom-map.png" });
+  await expect(panel.locator(".momentum-map-svg")).toBeVisible();
+});
+
 test("Der Episodic-Pivot-Tab zeigt Gap, Stops und den Backtest", async ({ page }) => {
   await page.goto("/#screener");
   await page.locator("[data-scr-tab='episodic']").click();
