@@ -287,3 +287,12 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
   expect(wide).toBe(true);
   expect(chatFiles).toBe(1);
 });
+
+test("Der Episodic-Pivot-Tab zeigt Gap, Stops und den Backtest", async ({ page }) => {
+  await page.goto("/#screener");
+  await page.locator("[data-scr-tab='episodic']").click();
+  await expect(page.locator("#scrPanelEpisodic")).toBeVisible();
+  await expect(page.locator("#scrPanelEpisodic")).toContainText("Kurslücke");
+  await expect(page.locator("#epTable")).toContainText(/Ticker|Kurslücke/);
+  await expect(page.locator("#qqEpOpen")).toHaveCount(1);
+});

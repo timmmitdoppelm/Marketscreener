@@ -392,6 +392,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <button class="btn active" data-scr-tab="strength">Strength</button>
         <button class="btn" data-scr-tab="momentum">Momentum</button>
         <button class="btn" data-scr-tab="correction">Nach Korrektur</button>
+        <button class="btn" data-scr-tab="episodic">Episodic Pivot</button>
       </div>
       <div class="btn-group" id="scrCopyBtns">
         <button class="btn" id="copyStrengthBtn">Tickers kopieren</button>
@@ -466,6 +467,22 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <div id="corrThemes"></div>
           <p class="hint" style="margin-top:8px;margin-bottom:0">Mehrfach-Treffer im selben Narrativ = mögliches Leit-Thema (im Video z. B. Cybersecurity).</p>
         </div>
+      </div>
+    </div>
+
+    <div class="scr-panel" id="scrPanelEpisodic" hidden>
+      <div class="card" style="margin-bottom:12px">
+        <h3 style="margin:0 0 8px">Episodic Pivot <span class="badge live">Gap ≥ 10 %</span></h3>
+        <p class="hint" style="margin:0">Screener aus dem Video: US-Aktien mit einer Kurslücke von mindestens 10 % zum Vortagesschluss. Dazu die öffentlich beschriebenen Qullamaggie-Zusätze: Volumen mindestens doppelt so hoch wie der 20-Tage-Schnitt, und ein Stop, der nicht breiter ist als 1,5× ADR. Einstieg ist der Buy-Stop über dem Tageshoch, der Sell-Stop liegt unter dem Tagestief. Das ist die Tageskerze, nicht die erste 30-Minuten-Kerze. Keine Anlageberatung.</p>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="table-wrap"><table class="data-table" id="epTable"><thead><tr><th>Ticker</th><th>Datum</th><th>Gap</th><th>Volumen</th><th>ADR</th><th>Buy-Stop</th><th>Sell-Stop</th><th>63 Tage davor</th><th>Hinweis</th></tr></thead><tbody></tbody></table></div>
+        <p class="hint" id="epCount" style="margin-top:8px;margin-bottom:0"></p>
+      </div>
+      <div class="exec-tiles" id="epStats" style="margin-bottom:12px"></div>
+      <div class="card">
+        <h3 style="margin-top:0">Trefferquote im eigenen Universum</h3>
+        <p class="hint" id="epBacktest" style="margin:0">Der Backtest steht hier, sobald der Datenlauf die Tagesreihen ausgewertet hat.</p>
       </div>
     </div>
   </section>
@@ -852,6 +869,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <li><span class="tag">4</span><span>Starke Sales/EPS-Wachstum + großer Beat bevorzugt</span></li>
           <li><span class="tag">5</span><span>Entry OR-High; Stop LOD (max. ~1–1,5× ADR)</span></li>
         </ul>
+        <p class="hint" style="margin:10px 0 0">Die messbare Fassung steht im Screener unter Episodic Pivot: Gap, Volumen, ADR, Buy- und Sell-Stop, plus der Backtest auf den Tagesreihen dieses Universums.</p>
+        <button class="btn" id="qqEpOpen" type="button" style="margin-top:10px">Episodic Pivot im Screener öffnen</button>
+        <div id="qqEpStats" style="margin-top:12px"></div>
       </div>
       <div class="card">
         <h3>Parabolic Short</h3>

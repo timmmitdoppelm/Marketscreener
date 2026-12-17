@@ -658,6 +658,65 @@
     return bits.join(" · ") || "—";
   }
 
+  function epStat(label, value) {
+    return `<div class="tile"><div class="tile-label">${label}</div><div class="tile-value" style="font-size:22px">${value}</div></div>`;
+  }
+  function epLine(stats, label) {
+    if (!stats || !stats.n) return `${label}: keine abgeschlossenen Trades.`;
+    const rate = stats.winRate == null ? "—" : String(stats.winRate).replace(".", ",") + " %";
+    const per = stats.per10 == null ? "—" : (stats.per10 > 0 ? "+" : "") + String(stats.per10).replace(".", ",") + "R";
+    const avg = stats.avgR == null ? "—" : (stats.avgR > 0 ? "+" : "") + String(stats.avgR).replace(".", ",") + "R";
+    const open = stats.avgMfe == null ? "" : `, bester Kurs im Schnitt ${(stats.avgMfe > 0 ? "+" : "") + String(stats.avgMfe).replace(".", ",")}R`;
+    return `${label}: ${stats.n} Trades, ${stats.wins} Gewinner, ${stats.losses} Verlierer, Trefferquote ${rate}, realisiert im Schnitt ${avg}${open}, auf 10 Trades ${per}.`;
+  }
+  function renderEpisodic() {
+    const report = DATA.episodic;
+    const recent = report && Array.isArray(report.recent) ? report.recent : [];
+    const tb = $("#epTable tbody");
+    if (tb) {
+      tb.innerHTML = recent.map((row) => {
+        const notes = [row.fresh ? "frisch" : "", row.earnings ? "Zahlen ±3 Tage" : "", row.liquid ? "Volumen ≥ 2×" : "Volumen dünn", row.wide ? "Stop > 1,5× ADR" : "Stop im ADR-Band", row.base ? "Base" : "63 Tage schwach"].filter(Boolean).join(" · ");
+        return `<tr>
+          <td><strong>${esc(row.ticker)}</strong></td>
+          <td>${esc(row.date || "")}</td>
+          <td class="pos">${fmtPct(row.gap, 1)}</td>
+          <td>${row.volX == null ? "—" : fmtPrice(row.volX, 1) + "×"}</td>
+          <td>${row.adr == null ? "—" : fmtPct(row.adr, 1)}</td>
+          <td>${fmtPrice(row.buy)}</td>
+          <td>${fmtPrice(row.sell)}</td>
+          <td class="${pctClass(row.prior63)}">${fmtPct(row.prior63, 0)}</td>
+          <td class="muted">${esc(notes)}</td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="9" class="muted">Im Datenstand keine Kurslücke von mindestens 10 % in den letzten 40 Sitzungen.</td></tr>`;
+    }
+    const count = $("#epCount");
+    if (count) count.textContent = report ? `${recent.length} Gaps im Fenster · Halt im Backtest ${report.hold || 10} Sitzungen nach dem Fill` : "Noch kein Episodic-Block im Datenstand.";
+    const video = report && report.backtest && report.backtest.video;
+    const qulla = report && report.backtest && report.backtest.qulla;
+    const tiles = $("#epStats");
+    if (tiles) {
+      tiles.innerHTML = video && video.n ? [
+        epStat("Trades", String(video.n)),
+        epStat("Trefferquote", (video.winRate == null ? "—" : String(video.winRate).replace(".", ",")) + " %"),
+        epStat("Schnitt", (video.avgR > 0 ? "+" : "") + String(video.avgR).replace(".", ",") + "R"),
+        epStat("auf 10 Trades", (video.per10 > 0 ? "+" : "") + String(video.per10).replace(".", ",") + "R")
+      ].join("") : "";
+    }
+    const markets = report && Array.isArray(report.marketDays) && report.marketDays.length
+      ? " Markt-Tage, nicht als Einzel-Setup in der Liste: " + report.marketDays.map((day) => `${day.date} (${day.names} Treffer ab 10 %, Median ${String(day.median).replace(".", ",")} %)`).join("; ") + "."
+      : "";
+    const longer = report && report.backtest && Array.isArray(report.backtest.longer)
+      ? " " + report.backtest.longer.map((bucket) => epLine(bucket.qulla, `Dieselben Zusätze, geschlossen nach ${bucket.sessions} Sitzungen`)).join(" ")
+      : "";
+    const text = report
+      ? epLine(video, "Nur Gap ≥ 10 %, geschlossen nach 10 Sitzungen") + " " + epLine(qulla, "Zusätzlich Volumen ≥ 2×, Stop ≤ 1,5× ADR, keine 63-Tage-Schwäche unter −25 % und kein Markt-Tag, ebenfalls 10 Sitzungen") + longer + markets + " Das Video-Schema 7× −1R + 10R = +3R ist eine Illustration, kein Sollwert. Ein Trade, dessen Fill-Tag auch den Sell-Stop handelt, zählt als −1R."
+      : "Der Backtest steht hier, sobald der Datenlauf die Tagesreihen ausgewertet hat.";
+    const box = $("#epBacktest");
+    if (box) box.textContent = text;
+    const side = $("#qqEpStats");
+    if (side) side.innerHTML = report ? `<p class="hint" style="margin:0">${esc(text)}</p>` : "";
+  }
+
   function renderScreener() {
     const S = DATA.screener || [];
     $("#screenerTable tbody").innerHTML = S.map((r) => `
@@ -749,13 +808,15 @@
     const map = {
       strength: "#scrPanelStrength",
       momentum: "#scrPanelMomentum",
-      correction: "#scrPanelCorrection"
+      correction: "#scrPanelCorrection",
+      episodic: "#scrPanelEpisodic"
     };
     Object.entries(map).forEach(([k, sel]) => {
       const el = $(sel);
       if (el) el.hidden = k !== tab;
     });
     if (tab === "momentum") renderMomentum();
+    if (tab === "episodic") renderEpisodic();
     if (tab === "correction") {
       renderCorrection();
       if (!$("#corrStepBody")?.dataset.ready) {
@@ -1109,6 +1170,10 @@
       toast("Momentum Video-Preset gesetzt");
     });
     $("#corrApplyBtn")?.addEventListener("click", () => renderCorrection());
+    $("#qqEpOpen")?.addEventListener("click", () => {
+      location.hash = "screener";
+      setScrTab("episodic");
+    });
     $("#corrPresetBtn")?.addEventListener("click", () => {
       if ($("#corrPerf")) $("#corrPerf").value = 10;
       if ($("#corrAdr")) $("#corrAdr").value = 1.5;
@@ -1120,6 +1185,7 @@
       let list = [];
       if (scrTab === "momentum") list = universeRows().filter((r) => passScreen(r, Number($("#momPerf")?.value ?? 10), Number($("#momRs")?.value ?? 70), Number($("#momVol")?.value ?? 1.2))).map((r) => r.ticker);
       else if (scrTab === "correction") list = universeRows().filter((r) => passScreen(r, Number($("#corrPerf")?.value ?? 10), Number($("#corrRs")?.value ?? 60), Number($("#corrAdr")?.value ?? 1.5))).map((r) => r.ticker);
+      else if (scrTab === "episodic") list = ((DATA.episodic && DATA.episodic.recent) || []).map((r) => r.ticker);
       else list = (DATA.screener || []).map((r) => r.ticker);
       const t = list.join(", ");
       navigator.clipboard?.writeText(t).then(() => toast("Kopiert: " + t));
@@ -1554,7 +1620,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       META = j.meta; DEMO = demo; DATASTATE = DEMO ? "demo" : "live";
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
-        DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener };
+        DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, episodic: j.episodic || null };
         STATIC_Q = j.quotes; MARTIN = j.martin || null; EARN = j.earnings || null;
       }
       return true;
@@ -1578,6 +1644,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     renderNarratives();
     renderOpportunities();
     renderScreener();
+    renderEpisodic();
     renderAnalyses();
     renderMartin();
     renderEarnRadar();

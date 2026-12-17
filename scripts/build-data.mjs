@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
 import { nyYmd } from "./market-session.mjs";
+import { scanEpisodic } from "./episodic.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1";
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
 const CFG = fs.existsSync("config.json") ? JSON.parse(fs.readFileSync("config.json", "utf8")) : {};
@@ -66,7 +67,7 @@ async function candlesYahoo(sym, range = "1y") {
     try {
       const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" } }); if (!r.ok) throw 0;
       const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
-      const rows = res.timestamp.map((ts, i) => ({ d: nyYmd(new Date(ts * 1000)), c: q.close[i], h: q.high[i], l: q.low[i], v: q.volume[i] })).filter((x) => x.c != null && x.h != null && x.l != null);
+      const rows = res.timestamp.map((ts, i) => ({ d: nyYmd(new Date(ts * 1000)), o: q.open?.[i] ?? q.close[i], c: q.close[i], h: q.high[i], l: q.low[i], v: q.volume[i] })).filter((x) => x.c != null && x.h != null && x.l != null);
       if (rows.length < 30) throw 0;
       return { rows, name: res.meta.shortName || sym };
     } catch { await sleep(800 * (t + 1)); }
@@ -87,7 +88,7 @@ async function candlesTwelve(sym, outputsize = 252) {
       if (j.status === "error" || !Array.isArray(j.values) || !j.values.length) throw 0;
       // Twelve liefert neu→alt; wir brauchen alt→neu
       const rows = [...j.values].reverse().map((v) => ({
-        d: String(v.datetime || "").slice(0, 10), c: +v.close, h: +v.high, l: +v.low, v: +(v.volume || 0)
+        d: String(v.datetime || "").slice(0, 10), o: +v.open || +v.close, c: +v.close, h: +v.high, l: +v.low, v: +(v.volume || 0)
       })).filter((x) => Number.isFinite(x.c) && Number.isFinite(x.h) && Number.isFinite(x.l));
       if (rows.length < 30) throw 0;
       await sleep(8000); // Free-Tier schonen
@@ -102,7 +103,12 @@ async function candles(sym) {
     let p = 50 + rnd() * 400; const rows = []; const anchor = Date.now();
     for (let i = 251; i >= 0; i--) {
       p *= 1 + (rnd() - 0.47) * 0.03;
-      rows.push({ d: nyYmd(new Date(anchor - i * 86400000)), c: p, h: p * (1.005 + rnd() * 0.05), l: p * 0.99, v: 3e5 + rnd() * 5e6 });
+      const open = i > 40 && i % 70 === 0 ? p * 1.12 : p * (0.99 + rnd() * 0.02);
+      const high = Math.max(open, p) * (1.01 + rnd() * 0.03);
+      const low = Math.min(open, p) * (0.99 - rnd() * 0.01);
+      const volume = (i > 40 && i % 70 === 0 ? 4 : 1) * (3e5 + rnd() * 5e6);
+      rows.push({ d: nyYmd(new Date(anchor - i * 86400000)), o: open, c: p, h: high, l: low, v: volume });
+      if (i > 40 && i % 70 === 0) p = open;
     }
     return { rows, name: sym };
   }
@@ -371,7 +377,8 @@ const out = ({
     etfCount: etfRows.length
   },
   health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)) },
-  narratives, opportunities, screener, martin
+  narratives, opportunities, screener, martin,
+  episodic: scanEpisodic(stockSeries, { earnings: earnings && earnings.map })
 });
 finish(out);
 

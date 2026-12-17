@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, isExtendedWeek, nyYmd } from "./market-session.mjs";
+import { scanEpisodic } from "./episodic.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-smoke-")), tmp = path.join(tempDir, "data.json");
 let d;
@@ -113,7 +114,28 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v16")) fail("Service-Worker-Version ist nicht pulse-v16");
+if (!sw.includes("pulse-v17")) fail("Service-Worker-Version ist nicht pulse-v17");
+if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
+{
+  const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });
+  const rows = [];
+  for (let i = 0; i < 40; i++) rows.push({ d: `2024-01-${String(i + 1).padStart(2, "0")}`, ...flat(100) });
+  rows[25] = { d: rows[25].d, o: 112, h: 118, l: 110, c: 115, v: 3e6 };
+  for (let i = 26; i < 40; i++) rows[i] = { d: rows[i].d, o: 118 + (i - 26), h: 130 + (i - 26), l: 117, c: 120 + (i - 26) * 2, v: 1e6 };
+  const report = scanEpisodic([{ t: "TEST", name: "Test", theme: "Demo", rows }], { earnings: { TEST: { date: "2024-01-26" } } });
+  const trade = report.backtest.video.n === 1 && report.samples[0];
+  if (!trade || trade.r !== 2.5 || trade.reason !== "zeit" || !report.recent.some((row) => row.earnings)) fail("EP-Backtest (Gewinner) ist falsch: " + JSON.stringify(report.backtest));
+  if (report.backtest.qulla.n !== 1) fail("Qulla-Filter muss den Gewinner behalten");
+  const stopped = rows.map((row) => ({ ...row }));
+  stopped[26] = { d: stopped[26].d, o: 118, h: 119, l: 100, c: 101, v: 1e6 };
+  for (let i = 27; i < stopped.length; i++) stopped[i] = { d: stopped[i].d, ...flat(101) };
+  const loss = scanEpisodic([{ t: "TEST", rows: stopped }]);
+  if (loss.backtest.video.n !== 1 || loss.samples[0].r !== -1) fail("EP-Stop muss −1R sein");
+  const small = rows.map((row) => ({ ...row }));
+  small[25] = { ...small[25], o: 105 };
+  if (scanEpisodic([{ t: "TEST", rows: small }]).backtest.video.n !== 0) fail("Gap unter 10 % darf kein Trade sein");
+}
+if (!d.episodic || !d.episodic.backtest || !d.episodic.backtest.video) fail("MOCK-Datenlauf ohne Episodic-Backtest");
 const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {

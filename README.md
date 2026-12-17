@@ -13,6 +13,16 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory "$site"
 Open `http://127.0.0.1:8787`. Use `npm test` for a market-data mock build and
 smoke checks; the mock build does not overwrite the checked-in snapshot.
 
+The screener tab **Episodic Pivot** lists gaps of at least 10% from the
+snapshot, with the buy stop at the gap day's high and the sell stop at its
+low. A second card on the Qullamaggie section opens the same tab. The
+backtest is a daily stand-in for the first 30-minute candle: it fills the
+next session only if that high breaks, counts a same-day stop as −1R, and
+reports the plain gap rule beside the extra volume and ADR filters. It is
+not investment advice, and it covers this site's universe rather than every
+US stock. Historical earnings beats are not in the snapshot; a row is marked
+only when the forward earnings calendar is within three days.
+
 The Fragen button answers from the loaded snapshot and, when a Gemini key is
 saved in the browser, adds a short note from Gemini Flash-Lite. It asks with
 web search first. The free tier does not include Google Search grounding, so
