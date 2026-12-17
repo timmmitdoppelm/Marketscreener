@@ -42,13 +42,21 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
     await expect(page.locator("#ovSma50")).not.toHaveText("—");
     await expect(page.locator("#ovQqqWeek")).not.toHaveText("—");
     await expect(page.locator("#ovSpyWeek")).not.toHaveText("—");
+    await expect(page.locator("#ovRsp")).not.toHaveText("—");
+    await expect(page.locator("#ovBreadthTable")).toContainText("EMA21");
+    await expect(page.locator("#ovBreadthTable")).toContainText("McClellan");
+    await expect(page.locator("#ovLegSma200")).not.toHaveText("");
   await expect(page.locator("#ovLeaders tbody tr").first()).toBeVisible();
   await expect(page.locator("#ovCatchup tbody tr").first()).toBeVisible();
   await expect.poll(() => page.locator("#qqqChart").evaluate((c) => c.width)).toBeGreaterThan(40);
   await expect.poll(() => page.locator("#breadthChart").evaluate((c) => c.width)).toBeGreaterThan(40);
   await expect.poll(() => page.locator("#impulseChart").evaluate((c) => c.width)).toBeGreaterThan(40);
-  await page.locator("#qqqRanges [data-qqq-span='21']").click();
-  await expect(page.locator("#qqqRanges [data-qqq-span='21']")).toHaveClass(/active/);
+  await page.locator("#qqqRanges [data-qqq-range='1M']").click();
+  await expect(page.locator("#qqqRanges [data-qqq-range='1M']")).toHaveClass(/active/);
+  await page.locator("#qqqRanges [data-qqq-range='YTD']").click();
+  await expect(page.locator("#qqqRanges [data-qqq-range='YTD']")).toHaveClass(/active/);
+  await page.locator("#qqqRanges [data-qqq-range='1Y']").click();
+  await expect(page.locator("#qqqRanges [data-qqq-range='1Y']")).toHaveClass(/active/);
   expect(await fits(page)).toBe(true);
 
   for (const id of ["regime", "health", "narratives", "opportunities", "screener", "calculator", "tools", "martin", "qulla", "gcr", "journal"]) {

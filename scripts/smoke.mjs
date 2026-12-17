@@ -131,7 +131,8 @@ if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: "
     assert.equal(noQQQ.on(legacy.date).health, null, "Ohne QQQ-SMA200 kein historischer Health-Score");
     assert.ok(!noQQQ.calls.includes("yahoo S02 long"), "Kein unnötiger Aktien-Warmup für Tage ohne QQQ-Abdeckung");
     assert.equal(run("full", partial.data).on(legacy.date).health, 100, "Fehlende Backfill-Werte können nachträglich vervollständigt werden");
-    assert.ok(!run("full", full.data).calls.some((c) => c.endsWith(" long")), "Vollständige Historie braucht keinen weiteren Warmup");
+    const settled = run("full", full.data);
+    assert.deepEqual(settled.calls.filter((c) => c.endsWith(" long")), ["yahoo QQQ long"], "Vollständige Historie braucht nur die QQQ-Kursreihe für den Chart");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 if (!Array.isArray(d.universe) || !d.universe.length || d.universe.some((u) => u.price == null || u.d1 == null)) fail("universe-Kurse fehlen");
@@ -157,7 +158,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v23")) fail("Service-Worker-Version ist nicht pulse-v23");
+if (!sw.includes("pulse-v24")) fail("Service-Worker-Version ist nicht pulse-v24");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });

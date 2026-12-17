@@ -49,7 +49,13 @@ function tdSymbol(sym) {
   return null;
 }
 
+const yahooCache = new Map();
 async function candlesYahoo(sym, range = "1y") {
+  const key = `${sym}|${range}`;
+  if (!yahooCache.has(key)) yahooCache.set(key, requestYahoo(sym, range));
+  return yahooCache.get(key);
+}
+async function requestYahoo(sym, range = "1y") {
   const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=${range}`;
   for (let t = 0; t < 3; t++) {
     try {
@@ -149,7 +155,8 @@ function scorePack(stocks, etfs) {
     leg("> EMA10", (u) => u.ema10 != null, (u) => u.close > u.ema10, stocks),
     leg("> EMA20", (u) => u.ema20 != null, (u) => u.close > u.ema20, stocks),
     leg("> SMA50", (u) => u.sma50 != null, (u) => u.close > u.sma50, stocks),
-    leg("> SMA200", (u) => u.sma200 != null, (u) => u.close > u.sma200, stocks)
+    leg("> SMA200", (u) => u.sma200 != null, (u) => u.close > u.sma200, stocks),
+    leg("> EMA21", (u) => u.ema21 != null, (u) => u.close > u.ema21, stocks)
   ];
   const etfBreadth = [
     leg("> EMA20", (e) => e.ema20 != null, (e) => e.close > e.ema20, etfs),
@@ -235,6 +242,13 @@ const momentumMap = buildMomentumMap(
   spySeries ? spySeries.rows : []
 );
 const spyE = etfRows.find((e) => e.t === "SPY");
+const rspPack = await candles("RSP");
+let rspVsSpy = null;
+if (rspPack && spySeries) {
+  const rspRet = ret(rspPack.rows.map((row) => row.c), 21);
+  const spyRet = ret(spySeries.rows.map((row) => row.c), 21);
+  if (rspRet != null && spyRet != null) rspVsSpy = r2(rspRet - spyRet);
+}
 const etfVsSpy = etfRows.filter((e) => e.t !== "SPY" && spyE).map((e) => ({
   symbol: e.t,
   theme: Object.entries(ETF_THEMES).find(([, s]) => s === e.t)?.[0] || (REGIME_ETFS.includes(e.t) ? "Sektor/Markt" : "—"),
@@ -357,12 +371,14 @@ function aboveMA(rows, n) {
   }
   return above;
 }
+const longRows = new Map();
 let twelveWarmup = Promise.resolve();
 async function warmSma200(sym, rows, dates) {
   const above = aboveMA(rows, 200);
   if (MOCK || dates.every((d) => above.has(d))) return above;
   function addCoveredDays(series) {
     if (!series) return;
+    if (series.rows && series.rows.length > ((longRows.get(sym) || []).length)) longRows.set(sym, series.rows);
     for (const [d, value] of aboveMA(series.rows, 200)) if (!above.has(d)) above.set(d, value);
   }
   addCoveredDays(await candlesYahoo(sym, "2y"));
@@ -430,6 +446,138 @@ if (top) changes.push({ tag: "THEMA", text: `Stärkstes Thema: ${top.name} (Stre
 const pf = prev.screener ? screener.filter((s) => !prev.screener.some((p) => p.ticker === s.ticker)).map((s) => s.ticker) : [];
 if (pf.length) changes.push({ tag: "SCREENER", text: `Neu im Screener: ${pf.slice(0, 6).join(", ")}` });
 
+function rolling(values, n, kind) {
+  const out = new Array(values.length).fill(null);
+  if (kind === "sma") {
+    let sum = 0;
+    for (let i = 0; i < values.length; i++) {
+      sum += values[i];
+      if (i >= n) sum -= values[i - n];
+      if (i >= n - 1) out[i] = sum / n;
+    }
+    return out;
+  }
+  if (values.length < n) return out;
+  const k = 2 / (n + 1);
+  let seed = 0;
+  for (let i = 0; i < n; i++) seed += values[i];
+  let value = seed / n;
+  out[n - 1] = value;
+  for (let i = n; i < values.length; i++) {
+    value = values[i] * k + value * (1 - k);
+    out[i] = value;
+  }
+  return out;
+}
+function tracks(rows) {
+  const closes = rows.map((row) => row.c);
+  const ema10 = rolling(closes, 10, "ema"), ema20 = rolling(closes, 20, "ema"), ema21 = rolling(closes, 21, "ema");
+  const sma50 = rolling(closes, 50, "sma"), sma200 = rolling(closes, 200, "sma");
+  const map = new Map();
+  for (let i = 0; i < rows.length; i++) {
+    const prior = i >= 20 ? rows.slice(i - 20, i) : null;
+    const hi = prior ? Math.max(...prior.map((row) => row.h)) : null;
+    const lo = prior ? Math.min(...prior.map((row) => row.l)) : null;
+    map.set(rows[i].d, {
+      c: rows[i].c, prev: i ? rows[i - 1].c : null,
+      ema10: ema10[i], ema20: ema20[i], ema21: ema21[i], sma50: sma50[i], sma200: sma200[i],
+      nh: hi != null && rows[i].h > hi, nl: lo != null && rows[i].l < lo
+    });
+  }
+  return map;
+}
+function share(maps, date, key) {
+  let known = 0, pass = 0;
+  for (const map of maps) {
+    const row = map.get(date);
+    if (!row || !Number.isFinite(row[key])) continue;
+    known += 1;
+    if (row.c > row[key]) pass += 1;
+  }
+  return known ? Math.round(pass / known * 100) : null;
+}
+function buildTape(stocks, etfs, dates) {
+  const stockMaps = stocks.map((series) => {
+    const map = tracks(series.rows);
+    const longer = longRows.get(series.t);
+    if (!longer) return map;
+    const extra = tracks(longer);
+    for (const [day, row] of map) {
+      const fromLong = extra.get(day);
+      if (fromLong && fromLong.sma200 != null) row.sma200 = fromLong.sma200;
+    }
+    return map;
+  });
+  const etfMaps = etfs.map((series) => tracks(series.rows));
+  const nets = dates.map((date) => {
+    let adv = 0, dec = 0, highs = 0, lows = 0, participants = 0;
+    for (const map of stockMaps) {
+      const row = map.get(date);
+      if (!row) continue;
+      if (Number.isFinite(row.prev)) {
+        participants += 1;
+        if (row.c > row.prev) adv += 1;
+        else if (row.c < row.prev) dec += 1;
+      }
+      if (row.nh) highs += 1;
+      if (row.nl) lows += 1;
+    }
+    return { net: adv - dec, hl: participants ? highs - lows : null };
+  });
+  const fast = rolling(nets.map((row) => row.net), 19, "ema");
+  const slow = rolling(nets.map((row) => row.net), 39, "ema");
+  const tape = { dates: [], ema10: [], ema20: [], ema21: [], sma50: [], sma200: [], mco: [], hl: [], etfSma50: [], etfEma20: [], etfCount: [] };
+  dates.forEach((date, i) => {
+    tape.dates.push(date);
+    tape.ema10.push(share(stockMaps, date, "ema10"));
+    tape.ema20.push(share(stockMaps, date, "ema20"));
+    tape.ema21.push(share(stockMaps, date, "ema21"));
+    tape.sma50.push(share(stockMaps, date, "sma50"));
+    tape.sma200.push(share(stockMaps, date, "sma200"));
+    tape.mco.push(fast[i] == null || slow[i] == null ? null : r2(fast[i] - slow[i], 1));
+    tape.hl.push(nets[i].hl);
+    tape.etfSma50.push(share(etfMaps, date, "sma50"));
+    tape.etfEma20.push(share(etfMaps, date, "ema20"));
+    tape.etfCount.push(etfMaps.reduce((n, map) => n + (map.get(date) && Number.isFinite(map.get(date).sma50) ? 1 : 0), 0));
+  });
+  return tape;
+}
+const tapeDates = qqq.rows.map((row) => row.d).slice(-160);
+const qqqLong = MOCK ? null : await candlesYahoo("QQQ", "2y");
+if (qqqLong && qqqLong.rows.length > ((longRows.get("QQQ") || []).length)) longRows.set("QQQ", qqqLong.rows);
+if (!MOCK) {
+  const qqqSpan = aboveMA(longRows.get("QQQ") || qqq.rows, 200);
+  const prevTape = prev.health && prev.health.tape;
+  const prevAt = new Map(((prevTape && prevTape.dates) || []).map((day, i) => [day, i]));
+  const missing = stockSeries.filter((series) => {
+    if (longRows.has(series.t)) return false;
+    const known = aboveMA(series.rows, 200);
+    return tapeDates.some((day) => qqqSpan.has(day) && !known.has(day) && !(prevAt.has(day) && prevTape.sma200[prevAt.get(day)] != null));
+  });
+  await pool(missing, async (series) => {
+    const longer = await candlesYahoo(series.t, "2y");
+    if (longer && longer.rows.length > series.rows.length) longRows.set(series.t, longer.rows);
+  }, 4);
+}
+const chartRows = qqqLong && qqqLong.rows.length > qqq.rows.length ? qqqLong.rows : qqq.rows;
+const chart = {
+  dates: chartRows.map((row) => row.d),
+  o: chartRows.map((row) => r2(row.o ?? row.c, 2)),
+  h: chartRows.map((row) => r2(row.h, 2)),
+  l: chartRows.map((row) => r2(row.l, 2)),
+  c: chartRows.map((row) => r2(row.c, 2)),
+  v: chartRows.map((row) => Math.round(row.v || 0))
+};
+const tape = buildTape(stockSeries, etfSeries, tapeDates);
+const prevTape = prev.health && prev.health.tape;
+if (prevTape && Array.isArray(prevTape.dates) && Array.isArray(prevTape.sma200)) {
+  const prevAt = new Map(prevTape.dates.map((day, i) => [day, i]));
+  tape.dates.forEach((day, i) => {
+    const at = prevAt.get(day);
+    if (tape.sma200[i] == null && at != null && prevTape.sma200[at] != null) tape.sma200[i] = prevTape.sma200[at];
+  });
+}
+
 const out = ({
   meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
@@ -440,9 +588,10 @@ const out = ({
     stockBreadth: breadth,
     etfBreadth,
     etfVsSpy: etfVsSpy.slice(0, 20),
-    etfCount: etfRows.length
+    etfCount: etfRows.length,
+    rspVsSpy
   },
-  health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)) },
+  health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)), chart, tape },
   narratives, opportunities, screener, momentumMap, martin,
   episodic: scanEpisodic(stockSeries, { earnings: earnings && earnings.map })
 });

@@ -414,7 +414,7 @@
     renderOverviewBoard();
   }
 
-  let qqqSpan = 120;
+  let qqqRange = "1Y";
   function weekOf(symbol) {
     const live = [...(liveQuotes.us || []), ...(liveQuotes.global || [])].find((r) => r.symbol === symbol && r.w1 != null);
     if (live) return live.w1;
@@ -429,6 +429,30 @@
     const hist = (DATA.history || []).filter((h) => Number.isFinite(h[key]));
     if (hist.length <= sessions) return null;
     return hist.at(-1)[key] - hist.at(-(sessions + 1))[key];
+  }
+  function tapeDelta(key, sessions) {
+    const arr = DATA.health && DATA.health.tape ? DATA.health.tape[key] : null;
+    if (!arr || arr.length <= sessions) return null;
+    const last = arr.at(-1), prev = arr.at(-(sessions + 1));
+    if (!Number.isFinite(last) || !Number.isFinite(prev)) return null;
+    return last - prev;
+  }
+  function rangeStart(dates, range) {
+    const asOf = dates.at(-1);
+    if (!asOf) return 0;
+    const end = new Date(`${asOf}T12:00:00Z`);
+    const start = new Date(end);
+    if (range === "YTD") start.setUTCMonth(0, 1);
+    else start.setUTCMonth(start.getUTCMonth() - ({ "1M": 1, "3M": 3, "6M": 6, "1Y": 12 }[range] || 12));
+    const from = start.toISOString().slice(0, 10);
+    const index = dates.findIndex((day) => day >= from);
+    return index < 0 ? 0 : index;
+  }
+  function chartPack() {
+    const chart = DATA.health && DATA.health.chart;
+    if (chart && Array.isArray(chart.c) && chart.c.length > 1 && Array.isArray(chart.dates) && chart.dates.length === chart.c.length) return chart;
+    const closes = (DATA.health && DATA.health.series) || [];
+    return { dates: closes.map((_, i) => String(i)), o: closes, h: closes, l: closes, c: closes, v: closes.map(() => 0) };
   }
   function setSigned(id, value, text) {
     const el = document.getElementById(id);
@@ -509,71 +533,102 @@
     return (v) => top + (1 - (v - min) / (max - min)) * height;
   }
   function drawOverviewCharts() {
-    const asOf = ((DATA.history || []).at(-1) || {}).date;
+    const pack = chartPack();
+    const asOf = /^\d{4}-\d{2}-\d{2}$/.test(pack.dates.at(-1)) ? pack.dates.at(-1) : ((DATA.history || []).at(-1) || {}).date;
     const note = $("#ovQqqNote");
     if (note) note.textContent = asOf
-      ? `Schlusskurse bis ${asOf}. EMA10, EMA20 und SMA50 sind aus diesen Kursen gerechnet.`
-      : "Schlusskurse aus dem letzten Datenstand, mit EMA10, EMA20 und SMA50.";
+      ? `Tageskerzen bis ${asOf}. EMA10, EMA20, SMA50 und SMA200 sind über die ganze Reihe gerechnet, das Volumen steht unten.`
+      : "Tageskerzen mit Volumen, EMA10, EMA20, SMA50 und SMA200.";
     const breadthNote = $("#ovBreadthNote");
     if (breadthNote) breadthNote.textContent = asOf
-      ? `Tageswert des Breiten-Scores bis ${asOf}.`
-      : "Tageswert des Breiten-Scores aus dem Aktienuniversum.";
-    paintCanvas($("#qqqChart"), 280, (ctx, w, h) => {
-      const all = (DATA.health && DATA.health.series) || [];
-      if (all.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch keine QQQ-Schlusskurse.", 12, 28); return; }
-      const start = Math.max(0, all.length - qqqSpan);
-      const closes = all.slice(start);
-      const e10 = emaLine(all, 10).slice(start), e20 = emaLine(all, 20).slice(start), s50 = smaLine(all, 50).slice(start);
-      const left = 8, right = 62, top = 12, bottom = 18;
-      const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
-      const map = yMap([closes, e10, e20, s50], top, ih);
-      const xs = closes.map((_, i) => left + (closes.length === 1 ? iw / 2 : i / (closes.length - 1) * iw));
+      ? `Anteil des Universums über EMA10, EMA21, SMA50 und SMA200 bis ${asOf}.`
+      : "Anteil des Universums über EMA10, EMA21, SMA50 und SMA200.";
+    paintCanvas($("#qqqChart"), 300, (ctx, w, h) => {
+      const dates = pack.dates, closes = pack.c;
+      if (!closes || closes.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch keine QQQ-Kurse.", 12, 28); return; }
+      const start = rangeStart(dates, qqqRange);
+      const slice = (arr) => (arr || []).slice(start);
+      const viewDates = slice(dates), o = slice(pack.o), hi = slice(pack.h), lo = slice(pack.l), c = slice(closes), vol = slice(pack.v);
+      const e10 = emaLine(closes, 10).slice(start), e20 = emaLine(closes, 20).slice(start);
+      const s50 = smaLine(closes, 50).slice(start), s200 = smaLine(closes, 200).slice(start);
+      const setLeg = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = Number.isFinite(value) ? value.toFixed(2).replace(".", ",") : ""; };
+      setLeg("ovLegEma10", e10.at(-1)); setLeg("ovLegEma20", e20.at(-1)); setLeg("ovLegSma50", s50.at(-1)); setLeg("ovLegSma200", s200.at(-1));
+      const left = 8, right = 58, top = 10, bottom = 16, volH = 34;
+      const iw = Math.max(10, w - left - right), priceH = Math.max(20, h - top - bottom - volH - 6);
+      const map = yMap([c, hi, lo, e10, e20, s50, s200], top, priceH);
+      if (!map) return;
+      const xs = c.map((_, i) => left + (c.length === 1 ? iw / 2 : i / (c.length - 1) * iw));
+      const bw = Math.max(1, Math.min(7, iw / c.length * 0.62));
+      ctx.strokeStyle = "#222228"; ctx.lineWidth = 1;
+      for (let g = 0; g < 4; g++) { const y = top + priceH * g / 3; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + iw, y); ctx.stroke(); }
+      const maxV = Math.max(1, ...vol.filter((v) => Number.isFinite(v)));
+      const volTop = top + priceH + 6;
+      c.forEach((close, i) => {
+        const open = Number.isFinite(o[i]) ? o[i] : close;
+        const up = close >= open;
+        ctx.strokeStyle = ctx.fillStyle = up ? "#e8e8ed" : "#6b6b78";
+        ctx.beginPath();
+        ctx.moveTo(xs[i], map(hi[i])); ctx.lineTo(xs[i], map(lo[i])); ctx.stroke();
+        const y1 = map(open), y2 = map(close);
+        ctx.fillRect(xs[i] - bw / 2, Math.min(y1, y2), bw, Math.max(1, Math.abs(y2 - y1)));
+        const vh = (Number(vol[i]) || 0) / maxV * volH;
+        ctx.globalAlpha = 0.45;
+        ctx.fillRect(xs[i] - bw / 2, volTop + volH - vh, bw, Math.max(1, vh));
+        ctx.globalAlpha = 1;
+      });
       const ys = (arr) => arr.map((v) => Number.isFinite(v) ? map(v) : null);
-      ctx.strokeStyle = "#222228";
-      ctx.lineWidth = 1;
-      for (let g = 0; g < 4; g++) { const y = top + ih * g / 3; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + iw, y); ctx.stroke(); }
-      strokeSeries(ctx, xs, ys(s50), "#f87171", 1.25);
-      strokeSeries(ctx, xs, ys(e20), "#fb923c", 1.25);
-      strokeSeries(ctx, xs, ys(e10), "#fbbf24", 1.25);
-      strokeSeries(ctx, xs, ys(closes), "#e8e8ed", 1.6);
+      strokeSeries(ctx, xs, ys(s200), "#a1a1aa", 1.3);
+      strokeSeries(ctx, xs, ys(s50), "#f87171", 1.3);
+      strokeSeries(ctx, xs, ys(e20), "#fb923c", 1.3);
+      strokeSeries(ctx, xs, ys(e10), "#fbbf24", 1.3);
       ctx.fillStyle = "#e8e8ed"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText(fmtPrice(closes.at(-1)), left + iw + 6, map(closes.at(-1)) + 4);
+      ctx.fillText(fmtPrice(c.at(-1)), left + iw + 6, map(c.at(-1)) + 4);
       ctx.fillStyle = "#8a8a99";
-      ctx.fillText(closes.length + " Handelstage", left, h - 4);
+      const stamp = (day) => /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.slice(8) + "." + day.slice(5, 7) + "." + day.slice(2, 4) : "";
+      ctx.fillText(stamp(viewDates[0]) + " – " + stamp(viewDates.at(-1)) + " · " + c.length + " Sitzungen", left, h - 3);
     });
-    const breadth = ((DATA.history || []).map((h) => h.breadth)).filter((v) => Number.isFinite(v));
-    const breadthDates = (DATA.history || []).filter((h) => Number.isFinite(h.breadth)).map((h) => h.date);
-    paintCanvas($("#breadthChart"), 120, (ctx, w, h) => {
-      if (breadth.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Breitenverlauf.", 12, 28); return; }
-      const left = 8, right = 36, top = 10, bottom = 16;
+    const tape = DATA.health && DATA.health.tape;
+    const breadthDates = tape && Array.isArray(tape.dates) ? tape.dates : (DATA.history || []).filter((h) => Number.isFinite(h.breadth)).map((h) => h.date);
+    const lines = tape && Array.isArray(tape.sma50) ? [
+      [tape.ema10, "#fbbf24", 1.1],
+      [tape.ema21, "#fb923c", 1.1],
+      [tape.sma200, "#a1a1aa", 1.1],
+      [tape.sma50, "#60a5fa", 1.8]
+    ] : [[(DATA.history || []).map((h) => h.breadth), "#60a5fa", 1.8]];
+    paintCanvas($("#breadthChart"), 150, (ctx, w, h) => {
+      const usable = lines.some(([arr]) => (arr || []).filter((v) => Number.isFinite(v)).length > 1);
+      if (!usable) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Breitenverlauf.", 12, 28); return; }
+      const left = 8, right = 36, top = 8, bottom = 16;
       const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
-      const map = yMap([breadth], top, ih);
-      const xs = breadth.map((_, i) => left + i / (breadth.length - 1) * iw);
-      strokeSeries(ctx, xs, breadth.map(map), "#60a5fa", 1.5);
-      ctx.fillStyle = "#8a8a99"; ctx.font = "11px sans-serif";
+      const map = (v) => top + (1 - v / 100) * ih;
+      const n = breadthDates.length;
+      const xs = breadthDates.map((_, i) => left + (n === 1 ? iw / 2 : i / (n - 1) * iw));
+      ctx.strokeStyle = "#222228"; ctx.lineWidth = 1;
+      [0, 50, 100].forEach((level) => { ctx.beginPath(); ctx.moveTo(left, map(level)); ctx.lineTo(left + iw, map(level)); ctx.stroke(); });
+      lines.forEach(([arr, color, width]) => strokeSeries(ctx, xs, (arr || []).map((v) => Number.isFinite(v) ? map(v) : null), color, width));
+      const last = (lines.at(-1)[0] || []).at(-1);
+      ctx.fillStyle = "#8a8a99"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
       ctx.fillText(String(breadthDates[0] || ""), left, h - 3);
-      ctx.textAlign = "right";
-      ctx.fillText(String(breadthDates.at(-1) || ""), left + iw, h - 3);
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#e8e8ed";
-      ctx.fillText(String(Math.round(breadth.at(-1))), left + iw + 6, map(breadth.at(-1)) + 4);
+      ctx.textAlign = "right"; ctx.fillText(String(breadthDates.at(-1) || ""), left + iw, h - 3);
+      ctx.textAlign = "left"; ctx.fillStyle = "#e8e8ed";
+      if (Number.isFinite(last)) ctx.fillText(String(Math.round(last)), left + iw + 6, map(last) + 4);
     });
-    const impulse = impulseOf(breadth);
+    const mco = tape && Array.isArray(tape.mco) ? tape.mco : impulseOf(((DATA.history || []).map((h) => h.breadth)).filter((v) => Number.isFinite(v)));
     paintCanvas($("#impulseChart"), 120, (ctx, w, h) => {
-      const nums = impulse.filter((v) => Number.isFinite(v));
-      if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Impuls.", 12, 28); return; }
+      const nums = mco.filter((v) => Number.isFinite(v));
+      if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein McClellan.", 12, 28); return; }
       const left = 8, right = 8, top = 8, bottom = 8;
       const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
       const max = Math.max(...nums.map((v) => Math.abs(v)), 1);
       const y0 = top + ih / 2;
-      const bw = Math.max(1, iw / impulse.length - 0.6);
+      const bw = Math.max(1, iw / mco.length - 0.6);
       ctx.strokeStyle = "#2a2a32";
       ctx.beginPath(); ctx.moveTo(left, y0); ctx.lineTo(left + iw, y0); ctx.stroke();
-      impulse.forEach((v, i) => {
+      mco.forEach((v, i) => {
         if (!Number.isFinite(v)) return;
         const bh = Math.abs(v) / max * (ih / 2);
         ctx.fillStyle = v >= 0 ? "#6ee7b7" : "#f87171";
-        ctx.fillRect(left + i / impulse.length * iw, v >= 0 ? y0 - bh : y0, bw, Math.max(1, bh));
+        ctx.fillRect(left + i / mco.length * iw, v >= 0 ? y0 - bh : y0, bw, Math.max(1, bh));
       });
     });
   }
@@ -585,6 +640,8 @@
     setSigned("ovEma20", dist20, fmtPct(dist20, 1));
     const delta = DATA.regime ? DATA.regime.delta : null;
     setSigned("ovRegimeDelta", delta, Number.isFinite(delta) ? (delta > 0 ? "+" : "") + delta : "—");
+    const rsp = DATA.regime ? DATA.regime.rspVsSpy : null;
+    setSigned("ovRsp", rsp, Number.isFinite(rsp) ? (rsp > 0 ? "+" : "") + Number(rsp).toFixed(1).replace(".", ",") + " PP" : "—");
     const stocks = (DATA.health && DATA.health.breadth) || DATA.regime && DATA.regime.stockBreadth || [];
     const etfs = (DATA.regime && DATA.regime.etfBreadth) || [];
     const sma50 = breadthPct(stocks, "SMA50"), sma200 = breadthPct(stocks, "SMA200");
@@ -592,46 +649,59 @@
     setLevel("ovSma200", sma200);
     const label = $("#ovSma50Label");
     if (label) label.textContent = "Über SMA50" + (DATA.meta && DATA.meta.universe ? " · " + DATA.meta.universe + " Titel" : "");
-    const b5 = seriesDelta("breadth", 5), b20 = seriesDelta("breadth", 20);
-    const e5 = seriesDelta("etfBreadth", 5), e20 = seriesDelta("etfBreadth", 20);
+    const b5 = tapeDelta("sma50", 5) ?? seriesDelta("breadth", 5), b20 = tapeDelta("sma50", 20) ?? seriesDelta("breadth", 20);
+    const e5 = tapeDelta("etfSma50", 5) ?? seriesDelta("etfBreadth", 5), e20 = tapeDelta("etfSma50", 20) ?? seriesDelta("etfBreadth", 20);
     const pp = (v) => v == null || isNaN(v) ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(1).replace(".", ",") + " PP";
     setSigned("ovBreadth5", b5, pp(b5));
     setSigned("ovBreadth20", b20, pp(b20));
     setLevel("ovEtfSma50", breadthPct(etfs, "SMA50"));
     setLevel("ovEtfEma20", breadthPct(etfs, "EMA20"));
+    const etfCountEl = document.getElementById("ovEtfCount");
+    if (etfCountEl) {
+      const count = DATA.health && DATA.health.tape && Array.isArray(DATA.health.tape.etfCount) ? DATA.health.tape.etfCount.at(-1) : null;
+      etfCountEl.textContent = Number.isFinite(count) ? String(count) : "—";
+      etfCountEl.className = "";
+    }
     setSigned("ovEtf5", e5, pp(e5));
     setSigned("ovEtf20", e20, pp(e20));
-    const breadth = ((DATA.history || []).map((h) => h.breadth)).filter((v) => Number.isFinite(v));
-    const impulse = impulseOf(breadth);
-    const lastImpulse = [...impulse].reverse().find((v) => Number.isFinite(v));
+    const tape = DATA.health && DATA.health.tape;
+    const lastMco = tape && Array.isArray(tape.mco) ? [...tape.mco].reverse().find((v) => Number.isFinite(v)) : null;
+    const lastHl = tape && Array.isArray(tape.hl) ? [...tape.hl].reverse().find((v) => Number.isFinite(v)) : null;
     const body = $("#ovBreadthTable tbody");
     if (body) {
-      const rows = stocks.map((b) => `<tr><td>Über ${esc(String(b.label || "").replace(/[>\s]+/g, " ").trim())}</td><td class="${!Number.isFinite(b.pct) ? "muted" : b.pct >= 60 ? "pos" : b.pct < 40 ? "neg" : ""}">${Number.isFinite(b.pct) ? b.pct.toFixed(1).replace(".", ",") + " %" : "—"}</td></tr>`);
-      rows.push(`<tr><td>Breite-Impuls</td><td class="${pctClass(lastImpulse)}">${lastImpulse == null ? "—" : (lastImpulse > 0 ? "+" : "") + lastImpulse.toFixed(1).replace(".", ",")}</td></tr>`);
+      const order = ["EMA10", "EMA20", "EMA21", "SMA50", "SMA200"];
+      const rows = [...stocks].sort((a, b) => order.findIndex((key) => String(a.label).includes(key)) - order.findIndex((key) => String(b.label).includes(key))).map((b) => `<tr><td>Über ${esc(String(b.label || "").replace(/[>\s]+/g, " ").trim())}</td><td class="${!Number.isFinite(b.pct) ? "muted" : b.pct >= 60 ? "pos" : b.pct < 40 ? "neg" : ""}">${Number.isFinite(b.pct) ? b.pct.toFixed(1).replace(".", ",") + " %" : "—"}</td></tr>`);
+      const signedCell = (value, digits) => `<td class="${pctClass(value)}">${value == null ? "—" : (value > 0 ? "+" : "") + Number(value).toFixed(digits).replace(".", ",")}</td>`;
+      rows.push(`<tr><td>McClellan</td>${signedCell(lastMco, 1)}</tr>`);
+      rows.push(`<tr><td>High/Low · 20 Tage</td>${signedCell(lastHl, 0)}</tr>`);
       body.innerHTML = rows.join("");
     }
     const momentum = new Map((((DATA.momentumMap || {}).points) || []).map((p) => [p.symbol, p]));
     const leaders = $("#ovLeaders tbody");
     if (leaders) {
-      const top = ((DATA.regime || {}).etfVsSpy || []).slice(0, 5);
+      const byRs = [...momentum.values()].filter((p) => Number.isFinite(p.rs)).sort((a, b) => b.rs - a.rs || String(a.symbol).localeCompare(b.symbol));
+      const month = new Map((((DATA.regime || {}).etfVsSpy) || []).map((row) => [row.symbol, row]));
+      const top = (byRs.length ? byRs : ((DATA.regime || {}).etfVsSpy || [])).slice(0, 5);
       leaders.innerHTML = top.length ? top.map((row) => {
-        const move = momentum.get(row.symbol);
+        const move = momentum.get(row.symbol) || row;
+        const extra = month.get(row.symbol) || row;
         const five = move && Number.isFinite(move.momentum) ? move.momentum : null;
-        return `<tr><td>${esc(row.theme || "—")}</td><td><strong>${esc(row.symbol)}</strong></td><td class="${pctClass(row.rs1m)}">${fmtPct(row.rs1m, 1)}</td><td class="${pctClass(five)}">${five == null ? "—" : (five > 0 ? "+" : "") + five}</td></tr>`;
-      }).join("") : '<tr><td colspan="4" class="muted">Keine Themen-ETFs im Datenstand.</td></tr>';
+        const rs = move && Number.isFinite(move.rs) ? move.rs : null;
+        return `<tr><td>${esc(extra.theme || move.name || "—")}</td><td><strong>${esc(row.symbol)}</strong></td><td class="${pctClass(extra.rs1m)}">${fmtPct(extra.rs1m, 1)}</td><td>${rs == null ? "—" : rs}</td><td class="${pctClass(five)}">${five == null ? "—" : (five > 0 ? "+" : "") + five + " Pl."}</td></tr>`;
+      }).join("") : '<tr><td colspan="5" class="muted">Keine Themen-ETFs im Datenstand.</td></tr>';
     }
     const catchup = $("#ovCatchup tbody");
     if (catchup) {
       const rising = (((DATA.momentumMap || {}).points) || []).filter((p) => p.direction === "rising").sort((a, b) => (b.momentum || 0) - (a.momentum || 0)).slice(0, 5);
-      catchup.innerHTML = rising.length ? rising.map((p) => `<tr><td>${esc(p.name || "—")}</td><td><strong>${esc(p.symbol)}</strong></td><td class="${pctClass(p.momentum)}">${Number.isFinite(p.momentum) ? (p.momentum > 0 ? "+" : "") + p.momentum : "—"}</td></tr>`).join("") : '<tr><td colspan="3" class="muted">Kein Thema hat die relative Stärke über fünf Tage gesteigert.</td></tr>';
+      catchup.innerHTML = rising.length ? rising.map((p) => `<tr><td>${esc(p.name || "—")}</td><td><strong>${esc(p.symbol)}</strong></td><td class="${pctClass(p.momentum)}">${Number.isFinite(p.momentum) ? (p.momentum > 0 ? "+" : "") + p.momentum + " Pl." : "—"}</td></tr>`).join("") : '<tr><td colspan="3" class="muted">Kein Thema hat den RS-Rang über fünf Tage gesteigert.</td></tr>';
     }
     const ranges = $("#qqqRanges");
     if (ranges && !ranges.dataset.bound) {
       ranges.dataset.bound = "1";
       ranges.addEventListener("click", (event) => {
-        const btn = event.target.closest("[data-qqq-span]");
+        const btn = event.target.closest("[data-qqq-range]");
         if (!btn) return;
-        qqqSpan = Number(btn.dataset.qqqSpan) || 120;
+        qqqRange = btn.dataset.qqqRange || "1Y";
         $$("#qqqRanges .btn").forEach((b) => b.classList.toggle("active", b === btn));
         drawOverviewCharts();
       });

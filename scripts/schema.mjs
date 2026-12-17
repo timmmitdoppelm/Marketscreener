@@ -6,6 +6,15 @@ export function validate(d) {
   const m = need(d, "meta", "object"); need(m, "generated", "string", "meta."); need(m, "demo", "boolean", "meta.");
   const r = need(d, "regime", "object"); need(r, "score", "number", "regime."); need(r, "state", "string", "regime."); need(r, "components", "array", "regime.");
   const h = need(d, "health", "object"); need(h, "score", "number", "health."); need(h, "mas", "object", "health."); need(h, "breadth", "array", "health."); need(h, "series", "array", "health.");
+  if (h && h.chart != null) {
+    const chart = h.chart, n = Array.isArray(chart.dates) ? chart.dates.length : 0;
+    if (n < 30 || ["o", "h", "l", "c", "v"].some((k) => !Array.isArray(chart[k]) || chart[k].length !== n) || chart.dates.some((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day))) e.push("health.chart unvollständig");
+  }
+  if (h && h.tape != null) {
+    const tape = h.tape, n = Array.isArray(tape.dates) ? tape.dates.length : 0;
+    if (n < 20 || ["ema10", "ema21", "sma50", "sma200", "mco", "hl", "etfSma50", "etfCount"].some((k) => !Array.isArray(tape[k]) || tape[k].length !== n)) e.push("health.tape unvollständig");
+  }
+  if (r && r.rspVsSpy != null && typeof r.rspVsSpy !== "number") e.push("regime.rspVsSpy");
   for (const k of ["narratives", "opportunities", "screener"]) need(d, k, "array");
   const q = need(d, "quotes", "object"); for (const g of ["us", "global", "cmdty"]) need(q, g, "array", "quotes.");
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");
