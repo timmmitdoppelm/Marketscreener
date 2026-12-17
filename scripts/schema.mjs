@@ -16,6 +16,7 @@ export function validate(d) {
   }
   if (r && r.rspVsSpy != null && typeof r.rspVsSpy !== "number") e.push("regime.rspVsSpy");
   for (const k of ["narratives", "opportunities", "screener"]) need(d, k, "array");
+  if (d.scan != null && (!Array.isArray(d.scan) || d.scan.some((row) => !row || typeof row.ticker !== "string" || !Number.isFinite(row.close)))) e.push("scan: erwartet Titel mit Kurs");
   const q = need(d, "quotes", "object"); for (const g of ["us", "global", "cmdty"]) need(q, g, "array", "quotes.");
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");
   if (is(d.narratives, "array") && !d.narratives.length) e.push("narratives leer");

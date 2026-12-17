@@ -547,9 +547,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <!-- TAB: Strength (bestehend) -->
     <div class="scr-panel" id="scrPanelStrength">
       <div class="card" style="margin-bottom:12px">
-        <p class="hint" style="margin:0">RS-Rang ist das Perzentil aus 60 % 3-Monats- und 40 % 1-Monats-Rendite im Universum, nicht die 1-Monats-Rendite selbst. Ein hoher Rang bei schwacher 1M-Zahl heißt: der Titel ist über drei Monate relativ stark. ATR-Extension ist der Abstand zur SMA50 in ATR, nicht die Wochenvolatilität.</p>
+        <p class="hint" style="margin:0">RS-Rang ist das Perzentil aus 60 % 3-Monats- und 40 % 1-Monats-Rendite im Universum, nicht die 1-Monats-Rendite selbst. Daneben stehen die gemessenen 1-, 3- und 6-Monats-Renditen, die ADR über 20 Tage und der Umsatz über 5 Tage. Setup markiert Martin Leader (Volumen über 500.000 und Umsatz über 300 Mio. $), Martin Potent (über EMA21 und EMA50, Wochenrange über 3,5 %) und Qullamaggie (ADR ab 4 %, Umsatz ab 3 Mio. $, EMA10 über EMA20, Kurs über EMA50 und SMA50, RS ab 80).</p>
       </div>
-      <div class="card"><div class="table-wrap"><table class="data-table" id="screenerTable"><thead><tr><th>Ticker</th><th>Close</th><th title="Perzentil aus 60 % 3-Monats- und 40 % 1-Monats-Rendite">RS-Rang</th><th>ATR Ext.</th><th>Dist EMA20</th><th>Narrative</th></tr></thead><tbody></tbody></table></div></div>
+      <div class="card"><div class="table-wrap"><table class="data-table" id="screenerTable"><thead><tr><th>Ticker</th><th>Close</th><th title="Perzentil aus 60 % 3-Monats- und 40 % 1-Monats-Rendite">RS-Rang</th><th>ATR Ext.</th><th>Dist EMA20</th><th>Narrative</th><th>1M</th><th>3M</th><th>6M</th><th>ADR 20T</th><th>$Vol 5T</th><th>Setup</th></tr></thead><tbody></tbody></table></div></div>
     </div>
 
     <!-- TAB: Momentum (Video 1) -->
@@ -560,7 +560,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <div id="momMapBody"><p class="hint">Die Karte folgt mit dem Datenstand.</p></div>
       </div>
       <div class="card" style="margin-bottom:12px">
-        <h3 style="margin:0 0 8px">Momentum-Screener <span class="badge live">4 Parameter</span></h3>
+        <h3 style="margin:0 0 8px">Momentum-Screener <span class="badge live">Playbooks</span></h3>
         <p class="hint" style="margin:0 0 10px">Klassischer Multi-Wochen/Monate-Momentum-Ansatz: Werte, die im letzten Monat bereits stark gelaufen sind, haben statistisch höhere Chance auf Fortsetzung (Momentum-Effekt, u. a. Jegadeesh &amp; Titman). Leitidee: <b>hoch kaufen, höher verkaufen</b> – keine „günstig und gut“-Value-Logik.</p>
         <div class="tables-grid" style="margin:0">
           <div>
@@ -569,14 +569,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
               <label class="hint" style="display:flex;align-items:center;gap:6px">Perf 1M ≥ <input type="number" id="momPerf" value="10" min="0" step="1" style="width:64px" /> %</label>
               <label class="hint" style="display:flex;align-items:center;gap:6px">ATR-Extension ≥ <input type="number" id="momVol" value="1.2" min="0" step="0.1" style="width:64px" /></label>
               <label class="hint" style="display:flex;align-items:center;gap:6px">RS-Rang ≥ <input type="number" id="momRs" value="70" min="0" max="100" step="1" style="width:64px" /></label>
+              <label class="hint" style="display:flex;align-items:center;gap:6px">ADR ≥ <input type="number" id="momAdr20" value="" min="0" step="0.1" style="width:64px" placeholder="aus" /> %</label>
+              <label class="hint" style="display:flex;align-items:center;gap:6px">$Vol ≥ <input type="number" id="momDv" value="" min="0" step="1" style="width:72px" placeholder="aus" /> Mio.</label>
+              <label class="hint" style="display:flex;align-items:center;gap:6px">Spanne 1W ≥ <input type="number" id="momVol1w" value="" min="0" step="0.1" style="width:64px" placeholder="aus" /> %</label>
+              <label class="hint" style="display:flex;align-items:center;gap:6px">Vol. 10T ≥ <input type="number" id="momAvgVol" value="" min="0" step="1000" style="width:96px" placeholder="aus" /></label>
+              <label class="hint" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="momStack" /> EMA-Stapel</label>
               <button class="btn" id="momApplyBtn">Anwenden</button>
               <button class="btn" id="momPresetBtn">Video-Preset</button>
+              <button class="btn" id="momLukeBtn">Martin Leader</button>
+              <button class="btn" id="momQullaBtn">Qullamaggie</button>
             </div>
-            <p class="hint" style="margin-top:8px;margin-bottom:0">Im Video typisch: Marktkapitalisierung &gt; 300M USD · Volumen &gt; 10M · Perf 1M &gt; 10% · Volatilität &gt; 5%. Marktkap./Dollarvolumen kommen aus dem Martin-Universum, sobald der Datenlauf sie liefert; hier filtern wir über verfügbare Proxy-Felder (Perf/RS/ATR).</p>
+            <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset bleibt Perf 1M, ATR-Extension und RS. Martin Leader setzt Umsatz über 300 Mio. $ und Volumen über 500.000 Stück, ohne die Video-Schwellen. Qullamaggie setzt ADR ab 4 %, Umsatz ab 3 Mio. $, den EMA-Stapel und RS ab 80. Marktkapitalisierung liegt für dieses Universum nicht vor.</p>
           </div>
         </div>
       </div>
-      <div class="card"><div class="table-wrap"><table class="data-table" id="momTable"><thead><tr><th>Ticker</th><th>Close</th><th>1M % · RS-Rang</th><th>ATR Ext.</th><th>Dist EMA</th><th>Thema</th><th>Quelle</th></tr></thead><tbody></tbody></table></div>
+      <div class="card"><div class="table-wrap"><table class="data-table" id="momTable"><thead><tr><th>Ticker</th><th>Close</th><th>1M % · RS-Rang</th><th>ATR Ext.</th><th>Dist EMA</th><th>Thema</th><th>Quelle</th><th>ADR</th><th>$Vol</th><th>1W</th><th>Setup</th></tr></thead><tbody></tbody></table></div>
         <p class="hint" id="momCount" style="margin-top:8px;margin-bottom:0"></p>
       </div>
     </div>
@@ -600,15 +607,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <label class="hint" style="display:flex;align-items:center;gap:6px">Kursplus (Proxy RS/Perf) ≥ <input type="number" id="corrPerf" value="10" min="0" step="1" style="width:64px" /> %</label>
           <label class="hint" style="display:flex;align-items:center;gap:6px">ADR / ATR Ext. ≥ <input type="number" id="corrAdr" value="1.5" min="0" step="0.1" style="width:64px" /></label>
           <label class="hint" style="display:flex;align-items:center;gap:6px">Min. Qualität (RS) ≥ <input type="number" id="corrRs" value="60" min="0" max="100" step="1" style="width:64px" /></label>
+          <label class="hint" style="display:flex;align-items:center;gap:6px">ADR 20T ≥ <input type="number" id="corrAdr20" value="" min="0" step="0.1" style="width:64px" placeholder="aus" /> %</label>
+          <label class="hint" style="display:flex;align-items:center;gap:6px">$Vol ≥ <input type="number" id="corrDv" value="" min="0" step="1" style="width:72px" placeholder="aus" /> Mio.</label>
           <button class="btn" id="corrApplyBtn">Anwenden</button>
           <button class="btn" id="corrPresetBtn">Video-Preset</button>
         </div>
-        <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset sinngemäß: Performance seit Tief &gt; 10–15% (hier: RS/Perf-Proxy) · ADR &gt; 4% (Proxy: ATR-Extension) · Börsenwert &gt; 50 Mrd. $ (nur in Live-Daten mit MCap). Zeitraum im Video-Beispiel: ~15 Handelstage ab Index-Tief.</p>
+        <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset bleibt die Proxy-Schwellen aus dem Korrektur-Video. ADR über 20 Tage und der Umsatz über 5 Tage sind zusätzlich gemessen. Börsenwert über 50 Mrd. $ liegt in diesem Universum nicht vor. Der Zeitraum im Video-Beispiel sind etwa 15 Handelstage ab dem Index-Tief.</p>
       </div>
       <div class="tables-grid">
         <div class="card">
           <h3 style="margin-top:0">Gewinner-Liste</h3>
-          <div class="table-wrap"><table class="data-table" id="corrTable"><thead><tr><th>Ticker</th><th>Close</th><th>1M % · RS-Rang</th><th>ATR Ext.</th><th>Thema</th></tr></thead><tbody></tbody></table></div>
+          <div class="table-wrap"><table class="data-table" id="corrTable"><thead><tr><th>Ticker</th><th>Close</th><th>1M % · RS-Rang</th><th>ATR Ext.</th><th>Thema</th><th>ADR</th><th>$Vol</th><th>Setup</th></tr></thead><tbody></tbody></table></div>
           <p class="hint" id="corrCount" style="margin-top:8px;margin-bottom:0"></p>
         </div>
         <div class="card">
@@ -1041,6 +1050,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <li><span class="tag">4</span><span>Trend: 10 EMA &gt; 20 EMA &gt; 50 SMA; nie unter 50-MA kaufen (Hard Rule in vielen Quellen)</span></li>
           <li><span class="tag">5</span><span>Marktfilter: in schwachen Phasen weniger / keine Trades</span></li>
         </ul>
+        <p class="hint" style="margin:10px 0 0">ADR, Dollar-Umsatz, der EMA-Stapel und die 1-/3-/6-Monats-Rendite stehen in der Strength-Liste. Der Button setzt dieselben Schwellen im Momentum-Tab: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA10 über EMA20 über SMA50, RS ab 80. Top 1–2 % von 72 Titeln wären ein bis zwei Namen; RS 80 ist das obere Fünftel dieses Universums. Ein Move-Kennzeichen heißt: 1M oder 3M mindestens +30 %.</p>
+        <button class="btn" id="qqScanOpen" type="button" style="margin-top:10px">Qullamaggie-Filter im Screener</button>
       </div>
     </div>
 

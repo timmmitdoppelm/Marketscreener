@@ -142,7 +142,7 @@ function stats(rows) {
   const c = rows.map((r) => r.c), last = c.at(-1), s50 = sma(c, 50), s200 = sma(c, 200), e10 = ema(c, 10), e20 = ema(c, 20), atr = atr14(rows);
   const r63 = ret(c, 63), r21 = ret(c, 21);
   return { close: last, ema10: e10, ema20: e20, sma50: s50, sma200: s200, atr, atrExt: s50 != null && atr > 0 ? (last - s50) / atr : null, dist10: dist(last, e10), dist20: dist(last, e20),
-    ema21: ema(c, 21), ema50: ema(c, 50), avgVol10: avg(rows.slice(-10).map((r) => r.v || 0)), dv5: avg(rows.slice(-5).map((r) => r.c * (r.v || 0))), vol1w: avg(rows.slice(-5).map((r) => (r.h - r.l) / r.l * 100)), hi52: Math.max(...rows.map((r) => r.h)), r1: ret(c, 1), r5: ret(c, 5), r21, perf: r63 == null || r21 == null ? null : 0.6 * r63 + 0.4 * r21, fresh: s50 != null && last > s50 && c.slice(-15, -3).some((v) => v < s50) };
+    ema21: ema(c, 21), ema50: ema(c, 50), avgVol10: avg(rows.slice(-10).map((r) => r.v || 0)), dv5: avg(rows.slice(-5).map((r) => r.c * (r.v || 0))), vol1w: avg(rows.slice(-5).map((r) => (r.h - r.l) / r.l * 100)), hi52: Math.max(...rows.map((r) => r.h)), r1: ret(c, 1), r5: ret(c, 5), r21, r63, perf: r63 == null || r21 == null ? null : 0.6 * r63 + 0.4 * r21, fresh: s50 != null && last > s50 && c.slice(-15, -3).some((v) => v < s50) };
 }
 function rowsUntil(rows, date) {
   let n = rows.length;
@@ -265,6 +265,25 @@ const modifiers = [Q.close < Q.ema20 && "UNTER EMA20", Q.atrExt >= 6 && "EXTENDE
 const quality = (u) => u.sma50 != null && u.rs >= T.leaderRs && u.close > u.sma50 ? "Leader" : u.rs != null && u.rs < 40 ? "Laggard" : "Neutral";
 const opportunities = [...U].sort((a, b) => b.rs - a.rs).slice(0, 40).map((u) => ({ ticker: u.t, name: u.name, rs: u.rs, thrust: r2(u.r5), quality: quality(u), narrative: u.theme,
   structure: [u.fresh && "Fresh", u.atrExt >= T.extAtr && "Extended", u.sma50 && u.close < u.ema20 && u.close > u.sma50 && "Reset", Math.abs(u.dist20) <= 1.5 && u.close > u.sma50 && u.ema10 > u.ema20 && "EMA20 Pullback"].filter(Boolean) }));
+function adr20Of(rows) {
+  const tail = rows.slice(-20).filter((row) => row.c > 0 && row.h >= row.l);
+  return tail.length >= 10 ? r2(avg(tail.map((row) => (row.h - row.l) / row.c * 100))) : null;
+}
+const scan = stockSeries.map((series) => {
+  const u = U.find((row) => row.t === series.t);
+  if (!u) return null;
+  const closes = series.rows.map((row) => row.c);
+  return {
+    ticker: series.t, name: u.name, theme: u.theme, close: r2(u.close, 2), rs: u.rs, atrExt: r2(u.atrExt),
+    perf1m: r2(u.r21), perf3m: r2(u.r63), perf6m: r2(ret(closes, 126)),
+    adr: adr20Of(series.rows), vol1w: r2(u.vol1w), avgVol: Math.round(u.avgVol10 || 0), dv: Math.round((u.dv5 || 0) / 1e6),
+    distEma20: r2(u.dist20),
+    distEma21: u.ema21 ? r2((u.close / u.ema21 - 1) * 100) : null,
+    distEma50: u.ema50 ? r2((u.close / u.ema50 - 1) * 100) : null,
+    stack: !!(u.ema10 > u.ema20 && u.sma50 && u.ema20 > u.sma50 && u.close > u.sma50),
+    aboveSma50: !!(u.sma50 && u.close > u.sma50)
+  };
+}).filter(Boolean);
 const screener = U.filter((u) => u.rs >= T.screenRs && u.sma50 && u.close > u.sma50).sort((a, b) => b.rs - a.rs).slice(0, 25).map((u) => ({ ticker: u.t, close: r2(u.close, 2), rs1m: u.rs, atrExt: r2(u.atrExt), distEma20: r2(u.dist20), narrative: u.theme }));
 
 // Martin-Luk-Board: Näherung seiner 3 TradingView-Screener (Marktkap. wird über Tagesumsatz angenähert)
@@ -592,7 +611,7 @@ const out = ({
     rspVsSpy
   },
   health: { score: hScore, state: hState, modifiers, mas: { ema10: r2(Q.ema10, 2), ema20: r2(Q.ema20, 2), sma50: r2(Q.sma50, 2), sma200: r2(Q.sma200, 2), distEma10: r2(Q.dist10), distEma20: r2(Q.dist20), atr14: r2(Q.atr, 2), atrExtension: r2(Q.atrExt) }, breadth, series: closes.slice(-120).map((v) => r2(v, 2)), chart, tape },
-  narratives, opportunities, screener, momentumMap, martin,
+  narratives, opportunities, screener, scan, momentumMap, martin,
   episodic: scanEpisodic(stockSeries, { earnings: earnings && earnings.map })
 });
 finish(out);

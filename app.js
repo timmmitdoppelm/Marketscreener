@@ -921,7 +921,7 @@
     </div>`,
     2: `<div class="scr-step-body">
       <p><b>Schritt 2 – Screener auf die Phase seit dem Tief.</b> Filtern nach Kursplus seit dem Tief (Video: &gt;10–15 %), ausreichend Tagesrange (ADR &gt; 4 %) und solider Marktkapitalisierung (Video: &gt;50 Mrd. $, keine reinen Zockerpapiere).</p>
-      <p class="hint" style="margin:0">Unten nutzt du Proxy-Felder aus dem Datenlauf (RS/Perf, ATR-Extension). Sortiere nach Stärke – die besten Outperformer relativ zum Index haben „Zunder“.</p>
+      <p class="hint" style="margin:0">Perf, RS und ATR-Extension bleiben die Video-Schwellen. ADR über 20 Tage und der Umsatz über 5 Tage stehen als gemessene Spalten daneben.</p>
     </div>`,
     3: `<div class="scr-step-body">
       <p><b>Schritt 3 – Thema / Narrativ erkennen.</b> Häufen sich Gewinner in einem Sektor (im Video z. B. Cybersecurity: FTNT, PANW + Ableger wie NTSK, S, ZS), ist das oft das Leit-Thema der Erholung.</p>
@@ -938,7 +938,7 @@
     const absorb = (r, src) => {
       const t = (r.ticker || r.symbol || "").toUpperCase();
       if (!t) return;
-      const row = by.get(t) || { ticker: t, close: null, rs: null, atrExt: null, dist: null, theme: "", source: "", perf1m: null };
+      const row = by.get(t) || { ticker: t, close: null, rs: null, atrExt: null, dist: null, theme: "", source: "", perf1m: null, perf3m: null, perf6m: null, adr: null, vol1w: null, avgVol: null, dv: null, distEma21: null, distEma50: null, stack: false };
       if (r.close != null) row.close = r.close;
       else if (r.price != null && row.close == null) row.close = r.price;
       if (r.rs1m != null) row.rs = r.rs1m;
@@ -948,9 +948,19 @@
       if (dist != null && row.dist == null) row.dist = dist;
       if ((r.narrative || r.theme) && !row.theme) row.theme = r.narrative || r.theme;
       if (r.perf1m != null) row.perf1m = r.perf1m;
+      if (r.perf3m != null) row.perf3m = r.perf3m;
+      if (r.perf6m != null) row.perf6m = r.perf6m;
+      if (r.adr != null) row.adr = r.adr;
+      if (r.vol1w != null) row.vol1w = r.vol1w;
+      if (r.avgVol != null) row.avgVol = r.avgVol;
+      if (r.dv != null) row.dv = r.dv;
+      if (r.distEma21 != null) row.distEma21 = r.distEma21;
+      if (r.distEma50 != null) row.distEma50 = r.distEma50;
+      if (r.stack) row.stack = true;
       row.source = row.source ? row.source + ", " + src : src;
       by.set(t, row);
     };
+    (DATA.scan || []).forEach((r) => absorb(r, "Universum"));
     (DATA.screener || []).forEach((r) => absorb(r, "Screener"));
     (DATA.opportunities || []).forEach((r) => absorb(r, "Opp"));
     const M = DATA.martin || {};
@@ -961,11 +971,49 @@
   }
 
   /** RS-Rang ist Pflicht. 1M-Performance nur, wenn der Titel sie hat. */
-  function passScreen(r, perfMin, rsMin, atrMin) {
+  function optionalMin(id) {
+    const el = document.getElementById(id);
+    if (!el || String(el.value).trim() === "") return null;
+    const n = Number(el.value);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  function screenExtras(prefix) {
+    return {
+      adrMin: optionalMin(prefix + "Adr20"),
+      dvMin: optionalMin(prefix + "Dv"),
+      volMin: optionalMin(prefix + "Vol1w"),
+      avgVolMin: optionalMin(prefix + "AvgVol"),
+      stack: !!document.getElementById(prefix + "Stack")?.checked
+    };
+  }
+  function clearExtras(prefix) {
+    ["Adr20", "Dv", "Vol1w", "AvgVol"].forEach((id) => {
+      const el = document.getElementById(prefix + id);
+      if (el) el.value = "";
+    });
+    const stack = document.getElementById(prefix + "Stack");
+    if (stack) stack.checked = false;
+  }
+  function passScreen(r, perfMin, rsMin, atrMin, extra = {}) {
     if (r.rs == null || r.rs < rsMin) return false;
-    if (r.perf1m != null && r.perf1m < perfMin) return false;
-    if (r.atrExt != null && atrMin != null && r.atrExt < atrMin) return false;
+    if (perfMin > 0 && r.perf1m != null && r.perf1m < perfMin) return false;
+    if (atrMin > 0 && r.atrExt != null && r.atrExt < atrMin) return false;
+    if (extra.adrMin != null && !(r.adr >= extra.adrMin)) return false;
+    if (extra.dvMin != null && !(r.dv >= extra.dvMin)) return false;
+    if (extra.volMin != null && !(r.vol1w >= extra.volMin)) return false;
+    if (extra.avgVolMin != null && !(r.avgVol >= extra.avgVolMin)) return false;
+    if (extra.stack && !r.stack) return false;
     return true;
+  }
+  function setupMarks(r) {
+    const luke = r.avgVol >= 500000 && r.dv >= 300;
+    const potent = r.distEma21 != null && r.distEma21 >= 0 && r.distEma50 != null && r.distEma50 > 0 && r.vol1w > 3.5;
+    const qulla = r.adr >= 4 && r.dv >= 3 && r.stack && r.rs >= 80;
+    const move = r.perf1m >= 30 || r.perf3m >= 30;
+    return [luke ? "Leader" : "", potent ? "Potent" : "", qulla ? "Qulla" : "", move ? "Move" : ""].filter(Boolean).join(" · ") || "—";
+  }
+  function scanOf(ticker) {
+    return (DATA.scan || []).find((row) => row.ticker === ticker) || {};
   }
   function strengthCell(r) {
     const bits = [];
@@ -1037,13 +1085,22 @@
 
   function renderScreener() {
     const S = DATA.screener || [];
-    $("#screenerTable tbody").innerHTML = S.map((r) => `
+    $("#screenerTable tbody").innerHTML = S.map((r) => {
+      const extra = scanOf(r.ticker);
+      return `
       <tr>
         <td><strong>${esc(r.ticker)}</strong></td><td>${fmtPrice(r.close)}</td>
         <td>${fmtPrice(r.rs1m, 0)}</td><td>${fmtPrice(r.atrExt, 1)}</td>
         <td class="${pctClass(r.distEma20)}">${fmtPct(r.distEma20,1)}</td>
         <td class="muted">${esc(r.narrative)}</td>
-      </tr>`).join("");
+        <td class="${pctClass(extra.perf1m)}">${fmtPct(extra.perf1m, 1)}</td>
+        <td class="${pctClass(extra.perf3m)}">${fmtPct(extra.perf3m, 1)}</td>
+        <td class="${pctClass(extra.perf6m)}">${fmtPct(extra.perf6m, 1)}</td>
+        <td>${extra.adr == null ? "—" : fmtPct(extra.adr, 1)}</td>
+        <td>${extra.dv == null ? "—" : fmtPrice(extra.dv, 0) + " Mio."}</td>
+        <td class="muted">${esc(setupMarks({ ...extra, rs: r.rs1m }))}</td>
+      </tr>`;
+    }).join("");
     renderMomentum();
     renderCorrection();
   }
@@ -1187,7 +1244,8 @@
     const perfMin = Number($("#momPerf")?.value ?? 10);
     const atrMin = Number($("#momVol")?.value ?? 1.2);
     const rsMin = Number($("#momRs")?.value ?? 70);
-    let rows = universeRows().filter((r) => passScreen(r, perfMin, rsMin, atrMin));
+    const extra = screenExtras("mom");
+    let rows = universeRows().filter((r) => passScreen(r, perfMin, rsMin, atrMin, extra));
     rows.sort((a, b) => (b.perf1m ?? b.rs ?? 0) - (a.perf1m ?? a.rs ?? 0));
     const tb = $("#momTable tbody");
     if (tb) {
@@ -1201,8 +1259,12 @@
           <td class="${pctClass(r.dist)}">${r.dist != null ? fmtPct(r.dist, 1) : "—"}</td>
           <td class="muted">${esc(r.theme)}</td>
           <td class="muted">${esc(r.source)}</td>
+          <td>${r.adr == null ? "—" : fmtPct(r.adr, 1)}</td>
+          <td>${r.dv == null ? "—" : fmtPrice(r.dv, 0) + " Mio."}</td>
+          <td>${r.vol1w == null ? "—" : fmtPct(r.vol1w, 1)}</td>
+          <td class="muted">${esc(setupMarks(r))}</td>
         </tr>`;
-      }).join("") || `<tr><td colspan="7" class="muted">Keine Treffer – Filter lockern oder Datenlauf abwarten.</td></tr>`;
+      }).join("") || `<tr><td colspan="11" class="muted">Keine Treffer – Filter lockern oder Datenlauf abwarten.</td></tr>`;
     }
     const c = $("#momCount");
     if (c) c.textContent = `${rows.length} Treffer · sortiert nach Stärke · Universum ${universeRows().length} Titel`;
@@ -1212,7 +1274,8 @@
     const perfMin = Number($("#corrPerf")?.value ?? 10);
     const atrMin = Number($("#corrAdr")?.value ?? 1.5);
     const rsMin = Number($("#corrRs")?.value ?? 60);
-    let rows = universeRows().filter((r) => passScreen(r, perfMin, rsMin, atrMin));
+    const extra = screenExtras("corr");
+    let rows = universeRows().filter((r) => passScreen(r, perfMin, rsMin, atrMin, extra));
     rows.sort((a, b) => (b.perf1m ?? b.rs ?? 0) - (a.perf1m ?? a.rs ?? 0));
     const tb = $("#corrTable tbody");
     if (tb) {
@@ -1224,8 +1287,11 @@
           <td>${strength}</td>
           <td>${r.atrExt != null ? fmtPrice(r.atrExt, 1) : "—"}</td>
           <td class="muted">${esc(r.theme)}</td>
+          <td>${r.adr == null ? "—" : fmtPct(r.adr, 1)}</td>
+          <td>${r.dv == null ? "—" : fmtPrice(r.dv, 0) + " Mio."}</td>
+          <td class="muted">${esc(setupMarks(r))}</td>
         </tr>`;
-      }).join("") || `<tr><td colspan="5" class="muted">Keine Treffer.</td></tr>`;
+      }).join("") || `<tr><td colspan="8" class="muted">Keine Treffer.</td></tr>`;
     }
     const c = $("#corrCount");
     if (c) c.textContent = `${rows.length} Outperformer-Kandidaten (Proxy seit Datenstand)`;
@@ -1655,12 +1721,33 @@
       if (dot && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); mapSelected = dot.dataset.mapId; renderMomentumMap(); }
     });
     $("#momApplyBtn")?.addEventListener("click", () => renderMomentum());
+    const setMom = (perf, atr, rs) => {
+      if ($("#momPerf")) $("#momPerf").value = perf;
+      if ($("#momVol")) $("#momVol").value = atr;
+      if ($("#momRs")) $("#momRs").value = rs;
+    };
     $("#momPresetBtn")?.addEventListener("click", () => {
-      if ($("#momPerf")) $("#momPerf").value = 10;
-      if ($("#momVol")) $("#momVol").value = 1.2;
-      if ($("#momRs")) $("#momRs").value = 70;
+      setMom(10, 1.2, 70);
+      clearExtras("mom");
       renderMomentum();
       toast("Momentum Video-Preset gesetzt");
+    });
+    $("#momLukeBtn")?.addEventListener("click", () => {
+      setMom(0, 0, 0);
+      clearExtras("mom");
+      if ($("#momDv")) $("#momDv").value = 300;
+      if ($("#momAvgVol")) $("#momAvgVol").value = 500000;
+      renderMomentum();
+      toast("Martin Leader: Umsatz über 300 Mio. $, Volumen über 500.000");
+    });
+    $("#momQullaBtn")?.addEventListener("click", () => {
+      setMom(0, 0, 80);
+      clearExtras("mom");
+      if ($("#momAdr20")) $("#momAdr20").value = 4;
+      if ($("#momDv")) $("#momDv").value = 3;
+      if ($("#momStack")) $("#momStack").checked = true;
+      renderMomentum();
+      toast("Qullamaggie: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA-Stapel, RS ab 80");
     });
     $("#corrApplyBtn")?.addEventListener("click", () => renderCorrection());
     $("#qqEpOpen")?.addEventListener("click", () => {
@@ -1671,13 +1758,19 @@
       if ($("#corrPerf")) $("#corrPerf").value = 10;
       if ($("#corrAdr")) $("#corrAdr").value = 1.5;
       if ($("#corrRs")) $("#corrRs").value = 60;
+      clearExtras("corr");
       renderCorrection();
       toast("Korrektur Video-Preset gesetzt");
     });
+    $("#qqScanOpen")?.addEventListener("click", () => {
+      location.hash = "screener";
+      setScrTab("momentum");
+      $("#momQullaBtn")?.click();
+    });
     $("#copyStrengthBtn")?.addEventListener("click", () => {
       let list = [];
-      if (scrTab === "momentum") list = universeRows().filter((r) => passScreen(r, Number($("#momPerf")?.value ?? 10), Number($("#momRs")?.value ?? 70), Number($("#momVol")?.value ?? 1.2))).map((r) => r.ticker);
-      else if (scrTab === "correction") list = universeRows().filter((r) => passScreen(r, Number($("#corrPerf")?.value ?? 10), Number($("#corrRs")?.value ?? 60), Number($("#corrAdr")?.value ?? 1.5))).map((r) => r.ticker);
+      if (scrTab === "momentum") list = universeRows().filter((r) => passScreen(r, Number($("#momPerf")?.value ?? 10), Number($("#momRs")?.value ?? 70), Number($("#momVol")?.value ?? 1.2), screenExtras("mom"))).map((r) => r.ticker);
+      else if (scrTab === "correction") list = universeRows().filter((r) => passScreen(r, Number($("#corrPerf")?.value ?? 10), Number($("#corrRs")?.value ?? 60), Number($("#corrAdr")?.value ?? 1.5), screenExtras("corr"))).map((r) => r.ticker);
       else if (scrTab === "episodic") list = ((DATA.episodic && DATA.episodic.recent) || []).map((r) => r.ticker);
       else list = (DATA.screener || []).map((r) => r.ticker);
       const t = list.join(", ");
@@ -2154,7 +2247,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       if (Array.isArray(META.holidays) && META.holidays.length && META.holidays.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) activeHol = META.holidays;
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
-        DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, episodic: j.episodic || null, momentumMap: j.momentumMap || null };
+        DATA = { ...FALLBACK, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], episodic: j.episodic || null, momentumMap: j.momentumMap || null };
         STATIC_Q = j.quotes; MARTIN = j.martin || null; EARN = j.earnings || null;
       }
       return true;

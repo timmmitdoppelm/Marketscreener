@@ -64,7 +64,8 @@ if (!isExtendedWeek(new Date("2027-12-31T20:00:00Z"))) fail("31.12.2027 ist ein 
   if (tied.find((row) => row.t === "A").rs !== 50 || tied.find((row) => row.t === "C").rs !== 100 || tied.find((row) => row.t === "D").rs !== null) fail("RS-Rang bei Gleichstand");
   if (coveredPct([{ ok: false }, { sma: 1, ok: true }, { sma: 1, ok: false }], (row) => row.sma != null, (row) => row.ok) !== 50) fail("Breadth zählt fehlende Durchschnitte mit");
 }
-for (const k of ["narratives", "opportunities", "screener"]) if (!Array.isArray(d[k])) fail(k + " kein Array");
+for (const k of ["narratives", "opportunities", "screener", "scan"]) if (!Array.isArray(d[k])) fail(k + " kein Array");
+if (d.scan.length < 60 || d.scan.some((row) => !("adr" in row) || !("dv" in row) || !("perf6m" in row) || typeof row.stack !== "boolean")) fail("scan ohne ADR, Umsatz, 6M oder EMA-Stapel");
 if (!d.martin || !d.martin.etfs.length || !d.martin.mega.length) fail("martin-Board leer");
 if (typeof d.meta.partial !== "boolean") fail("meta.partial fehlt");
 if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: " + (d.history && d.history.length));
@@ -158,7 +159,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v24")) fail("Service-Worker-Version ist nicht pulse-v24");
+if (!sw.includes("pulse-v25")) fail("Service-Worker-Version ist nicht pulse-v25");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });

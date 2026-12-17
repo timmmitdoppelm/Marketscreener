@@ -88,8 +88,19 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await expect(page.locator("#momMapTip")).toContainText("Halbleiter");
   await page.locator("#momMapTrails").setChecked(false);
   await expect(page.locator(".map-trail")).toHaveCount(0);
+  await page.locator("#momLukeBtn").click();
+  await expect(page.locator("#momDv")).toHaveValue("300");
+  await expect(page.locator("#momAvgVol")).toHaveValue("500000");
+  await page.locator("#momQullaBtn").click();
+  await expect(page.locator("#momAdr20")).toHaveValue("4");
+  await expect(page.locator("#momStack")).toBeChecked();
+  await expect(page.locator("#screenerTable")).toContainText("ADR 20T");
+  await page.locator("#qqScanOpen").click();
+  await expect(page.locator("#scrPanelMomentum")).toBeVisible();
   await page.locator("#momPresetBtn").click();
   await expect(page.locator("#momPerf")).toHaveValue("10");
+  await expect(page.locator("#momAdr20")).toHaveValue("");
+  await expect(page.locator("#momStack")).not.toBeChecked();
   expect(await fits(page)).toBe(true);
 
   await page.locator("[data-scr-tab='correction']").click();
