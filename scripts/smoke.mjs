@@ -6,7 +6,7 @@ import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
 import { ema, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { axisDomain, buildMomentumMap, consecutiveSessions, quadrant } from "./momentum-map.mjs";
-import { BASIS_LIMIT, cashSessionClose, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, selectContract } from "./quote-returns.mjs";
+import { BASIS_LIMIT, appendSessionClose, cashSessionClose, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
@@ -76,6 +76,13 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
   const symbols = quarterlySymbols("ES=F", "2026-12-17");
   if (!symbols.includes("ESZ26.CME") || !symbols.includes("ESH27.CME")) fail("Quartalskontrakte um den 17.12.2026: " + symbols.join(","));
   if (selectContract(7232, [{ symbol: "ESZ26.CME", close: 7170 }, { symbol: "ESH27.CME", close: 7232 }]) !== "ESH27.CME") fail("Kontrakt muss zum letzten Future-Kurs passen");
+  if (selectContract(7229, [{ symbol: "ESZ26.CME", close: 7165.5 }, { symbol: "ESH27.CME", close: 7267.75 }]) !== "ESH27.CME") fail("Abendkurs muss den 16:00-Schluss desselben Kontrakts treffen");
+  if (selectContract(7229, [{ symbol: "ESZ26.CME", close: 7165.5 }]) !== null) fail("Der benachbarte Quartalskontrakt darf nicht als Treffer gelten");
+  const dailyAsia = [{ d: "2026-12-16", utc: "2026-12-16", c: 58033 }];
+  const hourlyAsia = [{ d: "2026-12-17", utc: "2026-12-17", c: 59000, o: 58100 }, { d: "2026-12-17", utc: "2026-12-17", c: 59766, o: 59000 }];
+  const filledAsia = appendSessionClose(dailyAsia, hourlyAsia);
+  if (filledAsia.length !== 2 || filledAsia.at(-1).c !== 59766 || filledAsia.at(-1).utc !== "2026-12-17") fail("Fehlender Tagesschluss muss aus der letzten Stundenkerze kommen");
+  if (appendSessionClose(filledAsia, hourlyAsia) !== filledAsia) fail("Vorhandener Tagesschluss darf nicht doppelt angehängt werden");
   const hourly = [{ ts: Date.parse("2026-12-16T20:00:00Z") / 1000, c: 96 }, { ts: Date.parse("2026-12-16T21:00:00Z") / 1000, c: 99 }];
   if (cashSessionClose(hourly, "2026-12-16") !== 96) fail("Kassa-Schluss ist die 15:00-ET-Stunde");
   const stale = preferFreshQuote({ symbol: "^N225", price: 58033, asOf: "2026-12-16" }, { symbol: "^N225", price: 59766, asOf: "2026-12-17" });
@@ -227,7 +234,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v27")) fail("Service-Worker-Version ist nicht pulse-v27");
+if (!sw.includes("pulse-v28")) fail("Service-Worker-Version ist nicht pulse-v28");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });

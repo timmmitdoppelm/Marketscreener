@@ -7,7 +7,7 @@ import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
-import { BASIS_LIMIT, FUTURES, cashSessionClose, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, selectContract } from "./quote-returns.mjs";
+import { BASIS_LIMIT, FUTURES, appendSessionClose, cashSessionClose, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
@@ -334,6 +334,15 @@ for (const [g, list] of Object.entries(QUOTES)) {
       if (kept.kept) console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`);
       built.push(kept.row);
       continue;
+    }
+    if (!dropsOpenCashBar(item.symbol) && !item.symbol.includes("=")) {
+      const hourly = await candlesYahoo(item.symbol, "5d", "1h");
+      const completed = appendSessionClose(item.rows, hourly && hourly.rows);
+      if (completed !== item.rows) {
+        const added = completed.at(-1);
+        console.log(`${item.symbol}: Tagesschluss aus der Stundenkerze ${added.utc || added.d} ${added.c}`);
+        item.rows = completed;
+      }
     }
     const closes = item.rows.map((row) => row.c);
     let d1 = ret(closes, 1), w1 = ret(closes, 5), through = null, overnight = null;

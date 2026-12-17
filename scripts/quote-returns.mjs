@@ -50,6 +50,10 @@ export function quarterlySymbols(root, ymd) {
   return list.slice(start, start + 3).map((contract) => contract.symbol);
 }
 
+// Der Abendkurs liegt bis zu etwa 0,5 % vom 16:00-Schluss desselben Kontrakts.
+// Der benachbarte Quartalskontrakt liegt etwa 0,9 % daneben. 0,75 % trennt beides.
+const CONTRACT_MATCH = 0.0075;
+
 export function selectContract(liveClose, candidates) {
   if (!(liveClose > 0)) return null;
   let best = null;
@@ -58,7 +62,31 @@ export function selectContract(liveClose, candidates) {
     const gap = Math.abs(candidate.close / liveClose - 1);
     if (!best || gap < best.gap) best = { symbol: candidate.symbol, gap };
   }
-  return best && best.gap < 0.002 ? best.symbol : null;
+  return best && best.gap < CONTRACT_MATCH ? best.symbol : null;
+}
+
+export function appendSessionClose(dailyRows, hourlyRows) {
+  if (!Array.isArray(dailyRows) || !dailyRows.length || !Array.isArray(hourlyRows)) return dailyRows;
+  const last = [...dailyRows].reverse().find((row) => row && row.c > 0 && (row.utc || row.d));
+  if (!last) return dailyRows;
+  const dailyDay = last.utc || last.d;
+  const byDay = new Map();
+  for (const row of hourlyRows) {
+    if (!row || !(row.c > 0)) continue;
+    const day = row.utc || row.d;
+    if (!day || day <= dailyDay) continue;
+    const bucket = byDay.get(day) || [];
+    bucket.push(row);
+    byDay.set(day, bucket);
+  }
+  const days = [...byDay.keys()].sort();
+  if (!days.length) return dailyRows;
+  const extra = days.map((day) => {
+    const session = byDay.get(day);
+    const closeBar = session[session.length - 1];
+    return { ...closeBar, o: session[0].o ?? closeBar.c };
+  });
+  return [...dailyRows, ...extra];
 }
 
 export function cashSessionClose(rows, date) {

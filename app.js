@@ -109,6 +109,10 @@
   const $ = (s, c = document) => c.querySelector(s);
   const $$ = (s, c = document) => [...c.querySelectorAll(s)];
 
+  function fmtDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+    return m ? `${Number(m[3])}.${Number(m[2])}.` : String(iso || "");
+  }
   function fmtPct(v, d = 2) {
     if (v == null || isNaN(v)) return "—";
     return (v > 0 ? "+" : "") + Number(v).toFixed(d).replace(".", ",") + "%";
@@ -375,7 +379,7 @@
         <td>${esc(r.name)}${r.asOf ? `<div class="muted" style="font-size:11px">${esc(r.asOf)}</div>` : ""}</td>
         <td>${fmtPrice(r.price, /=X$/.test(r.symbol || "") ? 4 : undefined)}${r.overnight ? `<div class="muted" style="font-size:11px">Overnight ${fmtPct(r.overnight.change)}</div>` : ""}</td>
         <td class="${pctClass(r.d1, inv)}">${fmtPct(r.d1)}</td>
-        <td class="${pctClass(r.w1, inv)}">${r.w1 != null ? fmtPct(r.w1) : "—"}${r.through ? `<div class="muted" style="font-size:11px">bis ${esc(r.through)}</div>` : ""}</td>
+        <td class="${pctClass(r.w1, inv)}">${r.w1 != null ? fmtPct(r.w1) : "—"}${r.through ? `<div class="muted" style="font-size:11px;white-space:nowrap" title="Kassa-Schluss ${esc(r.through)}">${esc(fmtDay(r.through))}</div>` : ""}</td>
       </tr>`;
     }).join("");
   }

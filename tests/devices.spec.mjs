@@ -32,6 +32,7 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await expect(page.locator("#authGate")).toBeHidden();
   await expect(page.locator("#execRegimeValue")).not.toHaveText("—", { timeout: 15000 });
   await expect(page.locator("#tableUS tbody tr")).not.toHaveCount(0);
+  await expect(page.getByText("Kassa-Schluss 16:00 ET")).toBeVisible();
   await expect(page.locator("#regimeScore")).not.toHaveText("—");
   await expect(page.locator("#healthScore")).not.toHaveText("—");
   await expect(page.locator("#narrativesTable tbody tr").first()).toBeVisible();
