@@ -549,15 +549,9 @@
   function drawOverviewCharts() {
     const pack = chartPack();
     const asOf = /^\d{4}-\d{2}-\d{2}$/.test(pack.dates.at(-1)) ? pack.dates.at(-1) : ((DATA.history || []).at(-1) || {}).date;
-    const note = $("#ovQqqNote");
-    if (note) note.textContent = asOf
-      ? `Tageskerzen bis ${asOf}. EMA10, EMA20, SMA50 und SMA200 sind über die ganze Reihe gerechnet, das Volumen steht unten.`
-      : "Tageskerzen mit Volumen, EMA10, EMA20, SMA50 und SMA200.";
-    const breadthNote = $("#ovBreadthNote");
-    if (breadthNote) breadthNote.textContent = asOf
-      ? `Anteil des Universums über EMA10, EMA21, SMA50 und SMA200 bis ${asOf}.`
-      : "Anteil des Universums über EMA10, EMA21, SMA50 und SMA200.";
-    paintCanvas($("#qqqChart"), 300, (ctx, w, h) => {
+    const priceEl = $("#ovQqqPrice");
+    if (priceEl) priceEl.textContent = pack.c && pack.c.length ? "QQQ " + fmtPrice(pack.c.at(-1)) : "QQQ";
+    paintCanvas($("#qqqChart"), 280, (ctx, w, h) => {
       const dates = pack.dates, closes = pack.c;
       if (!closes || closes.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch keine QQQ-Kurse.", 12, 28); return; }
       const start = rangeStart(dates, qqqRange);
@@ -597,35 +591,45 @@
       strokeSeries(ctx, xs, ys(e10), "#fbbf24", 1.3);
       ctx.fillStyle = "#e8e8ed"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
       ctx.fillText(fmtPrice(c.at(-1)), left + iw + 6, map(c.at(-1)) + 4);
-      ctx.fillStyle = "#8a8a99";
-      const stamp = (day) => /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.slice(8) + "." + day.slice(5, 7) + "." + day.slice(2, 4) : "";
-      ctx.fillText(stamp(viewDates[0]) + " – " + stamp(viewDates.at(-1)) + " · " + c.length + " Sitzungen", left, h - 3);
+      const caption = $("#ovQqqCaption");
+      if (caption) caption.textContent = (viewDates[0] || "") + " – " + (viewDates.at(-1) || "") + " · " + c.length + " Sitzungen";
     });
     const tape = DATA.health && DATA.health.tape;
     const breadthDates = tape && Array.isArray(tape.dates) ? tape.dates : (DATA.history || []).filter((h) => Number.isFinite(h.breadth)).map((h) => h.date);
-    const lines = tape && Array.isArray(tape.sma50) ? [
-      [tape.ema10, "#fbbf24", 1.1],
-      [tape.ema21, "#fb923c", 1.1],
-      [tape.sma200, "#a1a1aa", 1.1],
-      [tape.sma50, "#60a5fa", 1.8]
-    ] : [[(DATA.history || []).map((h) => h.breadth), "#60a5fa", 1.8]];
+    const breadthSeries = tape && Array.isArray(tape.sma50) ? tape.sma50 : (DATA.history || []).map((h) => h.breadth);
     paintCanvas($("#breadthChart"), 150, (ctx, w, h) => {
-      const usable = lines.some(([arr]) => (arr || []).filter((v) => Number.isFinite(v)).length > 1);
-      if (!usable) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Breitenverlauf.", 12, 28); return; }
-      const left = 8, right = 36, top = 8, bottom = 16;
+      const nums = breadthSeries.filter((v) => Number.isFinite(v));
+      if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Breitenverlauf.", 12, 28); return; }
+      const left = 28, right = 8, top = 8, bottom = 18;
       const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
       const map = (v) => top + (1 - v / 100) * ih;
-      const n = breadthDates.length;
-      const xs = breadthDates.map((_, i) => left + (n === 1 ? iw / 2 : i / (n - 1) * iw));
-      ctx.strokeStyle = "#222228"; ctx.lineWidth = 1;
-      [0, 50, 100].forEach((level) => { ctx.beginPath(); ctx.moveTo(left, map(level)); ctx.lineTo(left + iw, map(level)); ctx.stroke(); });
-      lines.forEach(([arr, color, width]) => strokeSeries(ctx, xs, (arr || []).map((v) => Number.isFinite(v) ? map(v) : null), color, width));
-      const last = (lines.at(-1)[0] || []).at(-1);
-      ctx.fillStyle = "#8a8a99"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText(String(breadthDates[0] || ""), left, h - 3);
-      ctx.textAlign = "right"; ctx.fillText(String(breadthDates.at(-1) || ""), left + iw, h - 3);
-      ctx.textAlign = "left"; ctx.fillStyle = "#e8e8ed";
-      if (Number.isFinite(last)) ctx.fillText(String(Math.round(last)), left + iw + 6, map(last) + 4);
+      const n = breadthSeries.length;
+      const xs = breadthSeries.map((_, i) => left + (n === 1 ? iw / 2 : i / (n - 1) * iw));
+      const ys = breadthSeries.map((v) => Number.isFinite(v) ? map(v) : null);
+      ctx.strokeStyle = "#2a2a32"; ctx.lineWidth = 1;
+      [0, 50, 100].forEach((level) => {
+        ctx.setLineDash(level === 50 ? [3, 3] : []);
+        ctx.beginPath(); ctx.moveTo(left, map(level)); ctx.lineTo(left + iw, map(level)); ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      let open = false;
+      ys.forEach((y, i) => {
+        if (y == null) { open = false; return; }
+        if (!open) { ctx.moveTo(xs[i], map(0)); open = true; }
+        ctx.lineTo(xs[i], y);
+      });
+      for (let i = ys.length - 1; i >= 0; i--) if (ys[i] != null) { ctx.lineTo(xs[i], map(0)); break; }
+      ctx.closePath();
+      ctx.fillStyle = "rgba(232,232,237,.08)";
+      ctx.fill();
+      strokeSeries(ctx, xs, ys, "#e8e8ed", 1.4);
+      ctx.fillStyle = "#8a8a99"; ctx.font = "11px sans-serif"; ctx.textAlign = "right";
+      [100, 50, 0].forEach((level) => ctx.fillText(String(level), left - 6, map(level) + 4));
+      const stamp = (day) => /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? day.slice(8) + "." + day.slice(5, 7) + "." : String(day || "");
+      ctx.textAlign = "left";
+      ctx.fillText(stamp(breadthDates[0]), left, h - 4);
+      ctx.textAlign = "right"; ctx.fillText(stamp(breadthDates.at(-1)), left + iw, h - 4);
     });
     const mco = tape && Array.isArray(tape.mco) ? tape.mco : impulseOf(((DATA.history || []).map((h) => h.breadth)).filter((v) => Number.isFinite(v)));
     paintCanvas($("#impulseChart"), 120, (ctx, w, h) => {
@@ -652,8 +656,6 @@
     setSigned("ovSpyWeek", spy, fmtPct(spy, 1));
     const dist20 = DATA.health && DATA.health.mas ? DATA.health.mas.distEma20 : null;
     setSigned("ovEma20", dist20, fmtPct(dist20, 1));
-    const delta = DATA.regime ? DATA.regime.delta : null;
-    setSigned("ovRegimeDelta", delta, Number.isFinite(delta) ? (delta > 0 ? "+" : "") + delta : "—");
     const rsp = DATA.regime ? DATA.regime.rspVsSpy : null;
     setSigned("ovRsp", rsp, Number.isFinite(rsp) ? (rsp > 0 ? "+" : "") + Number(rsp).toFixed(1).replace(".", ",") + " PP" : "—");
     const stocks = (DATA.health && DATA.health.breadth) || DATA.regime && DATA.regime.stockBreadth || [];
@@ -662,14 +664,13 @@
     setLevel("ovSma50", sma50);
     setLevel("ovSma200", sma200);
     const label = $("#ovSma50Label");
-    if (label) label.textContent = "Über SMA50" + (DATA.meta && DATA.meta.universe ? " · " + DATA.meta.universe + " Titel" : "");
+    if (label) label.textContent = "Über SMA50";
     const b5 = tapeDelta("sma50", 5) ?? seriesDelta("breadth", 5), b20 = tapeDelta("sma50", 20) ?? seriesDelta("breadth", 20);
     const e5 = tapeDelta("etfSma50", 5) ?? seriesDelta("etfBreadth", 5), e20 = tapeDelta("etfSma50", 20) ?? seriesDelta("etfBreadth", 20);
     const pp = (v) => v == null || isNaN(v) ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(1).replace(".", ",") + " PP";
     setSigned("ovBreadth5", b5, pp(b5));
     setSigned("ovBreadth20", b20, pp(b20));
     setLevel("ovEtfSma50", breadthPct(etfs, "SMA50"));
-    setLevel("ovEtfEma20", breadthPct(etfs, "EMA20"));
     const etfCountEl = document.getElementById("ovEtfCount");
     if (etfCountEl) {
       const count = DATA.health && DATA.health.tape && Array.isArray(DATA.health.tape.etfCount) ? DATA.health.tape.etfCount.at(-1) : null;
@@ -688,7 +689,7 @@
       const signedCell = (value, digits) => `<td class="${pctClass(value)}">${value == null ? "—" : (value > 0 ? "+" : "") + Number(value).toFixed(digits).replace(".", ",")}</td>`;
       const universeCount = META.universe || (DATA.meta && DATA.meta.universe) || (DATA.universe || []).filter((row) => row.rs != null).length || (DATA.scan || []).length || null;
       const mcoNote = $("#ovMcoNote");
-      if (mcoNote) mcoNote.textContent = `EMA19 minus EMA39 aus steigenden minus fallenden Titeln. Universum-McClellan${universeCount ? " (" + universeCount + " Titel)" : ""}, nicht der NYSE-McClellan.`;
+      if (mcoNote) mcoNote.textContent = `Universum-McClellan${universeCount ? " (" + universeCount + " Titel)" : ""}, nicht der NYSE-McClellan.`;
       rows.push(`<tr><td>Universum-McClellan${universeCount ? " (" + universeCount + ")" : ""}</td>${signedCell(lastMco, 1)}</tr>`);
       rows.push(`<tr><td>High/Low · 20 Tage</td>${signedCell(lastHl, 0)}</tr>`);
       body.innerHTML = rows.join("");
@@ -699,18 +700,26 @@
       const byRs = [...momentum.values()].filter((p) => Number.isFinite(p.rs)).sort((a, b) => b.rs - a.rs || String(a.symbol).localeCompare(b.symbol));
       const month = new Map((((DATA.regime || {}).etfVsSpy) || []).map((row) => [row.symbol, row]));
       const top = (byRs.length ? byRs : ((DATA.regime || {}).etfVsSpy || [])).slice(0, 5);
+      const tapeDates = DATA.health && DATA.health.tape && Array.isArray(DATA.health.tape.dates) ? DATA.health.tape.dates : [];
+      const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(tapeDates.at(-1))) ? tapeDates.at(-1) : ((((DATA.history || []).at(-1) || {}).date) || "");
+      const scored = byRs.length;
+      const themes = momentum.size || ((DATA.regime || {}).etfVsSpy || []).length;
+      const status = $("#ovEtfStatus");
+      if (status) status.textContent = asOf ? "Stand " + asOf + " · " + scored + "/" + themes + " Themen mit auswertbarem Score" : "";
       leaders.innerHTML = top.length ? top.map((row) => {
         const move = momentum.get(row.symbol) || row;
         const extra = month.get(row.symbol) || row;
         const five = move && Number.isFinite(move.momentum) ? move.momentum : null;
         const rs = move && Number.isFinite(move.rs) ? move.rs : null;
-        return `<tr><td>${esc(extra.theme || move.name || "—")}</td><td><strong>${esc(row.symbol)}</strong></td><td class="${pctClass(extra.rs1m)}">${fmtPct(extra.rs1m, 1)}</td><td>${rs == null ? "—" : rs}</td><td class="${pctClass(five)}">${fmtPlaces(five)}</td></tr>`;
+        const own = extra && Number.isFinite(extra.r1m) ? extra.r1m : null;
+        const pace = five == null ? "" : `<small class="ov-pace">${(five / 5).toFixed(1).replace(".", ",")} / Handelstag</small>`;
+        return `<tr><td>${esc(extra.theme || move.name || "—")}</td><td><strong>${esc(row.symbol)}</strong></td><td class="${pctClass(own)}">${fmtPct(own, 1)}</td><td>${rs == null ? "—" : Number(rs).toFixed(1).replace(".", ",")}</td><td class="${pctClass(five)}">${fmtPlaces(five)} Pl.${pace}</td></tr>`;
       }).join("") : '<tr><td colspan="5" class="muted">Keine Themen-ETFs im Datenstand.</td></tr>';
     }
     const catchup = $("#ovCatchup tbody");
     if (catchup) {
       const rising = (((DATA.momentumMap || {}).points) || []).filter((p) => p.direction === "rising").sort((a, b) => (b.momentum || 0) - (a.momentum || 0)).slice(0, 5);
-      catchup.innerHTML = rising.length ? rising.map((p) => `<tr><td>${esc(p.name || "—")}</td><td><strong>${esc(p.symbol)}</strong></td><td class="${pctClass(p.momentum)}">${fmtPlaces(p.momentum)}</td></tr>`).join("") : '<tr><td colspan="3" class="muted">Kein Thema hat den Platz über fünf Tage gesteigert.</td></tr>';
+      catchup.innerHTML = rising.length ? rising.map((p) => `<tr><td>${esc(p.name || "—")}</td><td><strong>${esc(p.symbol)}</strong></td><td class="${pctClass(p.momentum)}">${fmtPlaces(p.momentum)} Pl.</td></tr>`).join("") : '<tr><td colspan="3" class="muted">Kein Thema hat den Platz über fünf Tage gesteigert.</td></tr>';
     }
     const ranges = $("#qqqRanges");
     if (ranges && !ranges.dataset.bound) {
@@ -1550,23 +1559,11 @@
   function initScrollspy() {
     const nav = $("#jumpNav");
     const links = $$(".jump-nav a");
-    nav?.addEventListener("click", (e) => {
-      const link = e.target.closest("a[href^='#']");
-      const target = link && $(link.getAttribute("href"));
-      if (!target) return;
-      e.preventDefault();
-      const root = document.documentElement;
-      const previous = root.style.scrollBehavior;
-      root.style.scrollBehavior = "auto";
-      const navH = ($("#jumpBar") || nav).getBoundingClientRect().height;
-      window.scrollTo(0, Math.max(0, target.getBoundingClientRect().top + window.scrollY - navH - 8));
-      root.style.scrollBehavior = previous;
-      history.pushState(null, "", link.getAttribute("href"));
-    });
     const sections = links.map((a) => $(a.getAttribute("href"))).filter(Boolean);
     if (!nav || sections.length < 2) return;
     let current = "";
     let frame = 0;
+    let stickUntil = 0;
     const bar = $("#jumpBar") || nav;
     const pin = () => {
       const vv = window.visualViewport;
@@ -1589,13 +1586,8 @@
         if (chatPanel.style.maxHeight !== maxH) chatPanel.style.maxHeight = maxH;
       }
     };
-    const apply = () => {
-      frame = 0;
-      pin();
-      const line = nav.getBoundingClientRect().bottom + 16;
-      let id = sections[0].id;
-      for (const section of sections) if (section.getBoundingClientRect().top <= line) id = section.id;
-      if (id === current) return;
+    const mark = (id) => {
+      if (!id || id === current) return;
       current = id;
       let active = null;
       for (const link of links) {
@@ -1616,6 +1608,48 @@
       if (box.left < navBox.left + 2 || box.right > navBox.right - 2) {
         nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
       }
+    };
+    const scrollToId = (id) => {
+      const target = document.getElementById(id);
+      if (!target) return;
+      const root = document.documentElement;
+      const previous = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+      const edge = (bar || nav).getBoundingClientRect().bottom;
+      window.scrollTo(0, Math.max(0, target.getBoundingClientRect().top + window.scrollY - edge - 12));
+      root.style.scrollBehavior = previous;
+    };
+    const jump = (id) => {
+      stickUntil = performance.now() + 700;
+      mark(id);
+      scrollToId(id);
+      history.pushState(null, "", "#" + id);
+      setTimeout(() => { stickUntil = 0; schedule(); }, 740);
+    };
+    nav?.addEventListener("click", (e) => {
+      const link = e.target.closest("a[href^='#']");
+      const id = link && (link.getAttribute("href") || "").slice(1);
+      if (!id || !document.getElementById(id)) return;
+      e.preventDefault();
+      jump(id);
+    });
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest("a.ov-detail[href^='#']");
+      const id = link && (link.getAttribute("href") || "").slice(1);
+      if (!id || !document.getElementById(id)) return;
+      e.preventDefault();
+      jump(id);
+    });
+    const apply = () => {
+      frame = 0;
+      pin();
+      if (performance.now() < stickUntil || !sections.length) return;
+      const edge = (bar || nav).getBoundingClientRect().bottom;
+      const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      let id = sections[0].id;
+      if (atEnd) id = sections.at(-1).id;
+      else for (const section of sections) if (section.getBoundingClientRect().top <= edge + 72) id = section.id;
+      mark(id);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(apply); };
     document.addEventListener("scroll", schedule, { passive: true, capture: true });

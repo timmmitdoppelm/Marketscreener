@@ -1,4 +1,4 @@
-const V = "pulse-v30", SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js"];
+const V = "pulse-v31", SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js"];
 self.addEventListener("install", (e) => e.waitUntil((async () => {
   const cache = await caches.open(V);
   await cache.addAll(SHELL);

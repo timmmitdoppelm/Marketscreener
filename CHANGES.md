@@ -1,3 +1,10 @@
+## 2026-12-18 – Market Overview und Sprungleiste
+
+- Abschnitt 01 zeigt die drei Kennzahlenkarten mit großem Wert links und den drei Details rechts, den QQQ-Chart mit EMA10, EMA20, SMA50 und SMA200 über den Kerzen, die Umschaltung 1M bis 1Y, die Marktbreite als eine SMA50-Fläche und den Universum-McClellan. Die Tabellen nennen Referenz, eigene 1M-Rendite, RS-Score und den Rang über fünf Sitzungen.
+- Die Breite bleibt die des Seiten-Universums. Sie wird nicht als Nasdaq 100 beschriftet.
+- Ein Klick auf 01 bis 12 markiert diese Zahl. Die Leiste hält sie, auch wenn der Abschnitt nur knapp unter dem Balken steht.
+- Service Worker `pulse-v31`.
+
 ## 2026-12-18 – Futures-Basis, Halbtag und sichtbare Fallbacks
 
 - ES und NQ: ein Quartalskontrakt, dessen Tagesschluss am Indexdatum innerhalb von 0,15 % an der fortlaufenden Kerze liegt. 1T und 1W enden am Kassa-Schluss 16:00 ET. Ohne Treffer steht `basis: "continuous"`; in einer Rollwoche bleibt 1W leer.

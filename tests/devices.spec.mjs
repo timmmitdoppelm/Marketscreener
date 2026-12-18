@@ -52,6 +52,11 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
     await expect(page.locator("#ovBreadthTable")).toContainText("Universum-McClellan");
     await expect(page.locator("#ovMcoNote")).toContainText("nicht der NYSE-McClellan");
     await expect(page.locator("#ovLegSma200")).not.toHaveText("");
+  await expect(page.locator("#ovLeaders")).toContainText("RS-Score");
+  await expect(page.locator("#ovLeaders")).toContainText("Handelstag");
+  await expect(page.locator("#ovQqqCaption")).toContainText("Sitzungen");
+  await expect(page.locator("#ovQqqPrice")).toContainText("QQQ");
+  await expect(page.locator(".ov-split").first()).toBeVisible();
   await expect(page.locator("#ovLeaders tbody tr").first()).toBeVisible();
   await expect(page.locator("#ovCatchup tbody tr").first()).toBeVisible();
   await expect.poll(() => page.locator("#qqqChart").evaluate((c) => c.width)).toBeGreaterThan(40);
@@ -76,6 +81,10 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
     });
     expect(visible, id).toBe(true);
   }
+  await page.locator('#jumpNav a[href="#health"]').click();
+  await page.waitForTimeout(800);
+  await page.evaluate(() => window.scrollBy(0, -28));
+  await expect.poll(() => page.evaluate(() => document.querySelector("#jumpNav a[aria-current='true']")?.getAttribute("href"))).toBe("#health");
 
   await page.locator("#narrRanking [data-mode='thrust']").click();
   await expect(page.locator("#narrRanking [data-mode='thrust']")).toHaveClass(/active/);
