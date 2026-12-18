@@ -1,6 +1,6 @@
 // DOM-Tests mit jsdom (npm i -D jsdom; npm run test:dom). Lädt index.html + app.js, simuliert fetch(data.json).
 const { JSDOM } = require("jsdom"); const fs = require("fs"), assert = require("assert"), { execFileSync } = require("child_process"), os = require("os"), path = require("path");
-const root = path.join(__dirname, ".."), html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace('<script src="app.js"></script>', () => "<script>" + fs.readFileSync(path.join(root, "app.js"), "utf8") + "</script>");
+const root = path.join(__dirname, ".."), html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace(/<script src="app\.js(?:\?[^"]*)?"><\/script>/, () => "<script>" + fs.readFileSync(path.join(root, "app.js"), "utf8") + "</script>");
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-dom-")), tmp = path.join(tempDir, "data.json");
 let fixture;
 try {
@@ -9,8 +9,8 @@ try {
 } finally { fs.rmSync(tempDir, { recursive: true, force: true }); }
 const live = () => { const d = JSON.parse(fixture); d.meta.demo = false; return d; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)); let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-async function boot(data, savedCalculator, nowIso) {
-  const errs = [], chart = []; const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "http://localhost/", beforeParse(w) {
+async function boot(data, savedCalculator, nowIso, url = "http://localhost/") {
+  const errs = [], chart = []; const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url, beforeParse(w) {
     if (nowIso) {
       const fixed = new w.Date(nowIso).getTime();
       const Orig = w.Date;
@@ -151,7 +151,8 @@ async function boot(data, savedCalculator, nowIso) {
   x.screener[0].ticker = P; x.martin.leader[0].ticker = P; x.martin.leader[0].theme = P; x.changes[0].text = P; x.regime.components[0].name = P; x.regime.state = P;
   p = await boot(x); ok(p.d.querySelectorAll("img").length === 0 && !p.w.__pwn, "XSS: keine eingeschleusten Elemente");
   // ---- Banner & Leerzustände
-  p = await boot(null); ok(/^DEMO – keine data\.json/.test(p.$("#statusBanner").textContent) && /Keine data\.json/.test(p.t("mlBoard")), "Banner/Board: data.json fehlt");
+  p = await boot(null); ok(/Daten nicht erreichbar/.test(p.t("statusBanner")) && p.t("regimeScore") === "—" && !/DEMO/.test(p.t("statusBanner")) && p.t("dataBadge") === "KEINE DATEN", "Fehler zeigt keine Demo-Zahlen"); p.w.close();
+  p = await boot(null, null, null, "http://localhost/?demo=1"); ok(/demo=1/.test(p.t("statusBanner")) && p.t("regimeScore") === "49", "Demo nur mit ?demo=1"); p.w.close();
   { const demo = live(); demo.meta.demo = true; p = await boot(demo); ok(/Platzhalter/.test(p.$("#statusBanner").textContent) && /Platzhalter-data\.json/.test(p.t("mlBoard")), "Banner/Board: Platzhalter"); }
   p = await boot(live()); ok(p.$("#statusBanner").classList.contains("ok") && /^Datenstand ·/.test(p.$("#statusBanner").textContent), "Banner: Datenstand frisch");
   {
@@ -167,7 +168,7 @@ async function boot(data, savedCalculator, nowIso) {
   }
   let o = live(); o.meta.generated = new Date(Date.now() - 30 * 36e5).toISOString(); p = await boot(o); ok(/veraltet/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: > 26 h veraltet");
   o = live(); o.meta.partial = true; o.meta.failed = 3; p = await boot(o); ok(/Teilweise Daten \(3/.test(p.$("#statusBanner").textContent), "Banner: partial");
-  o = live(); o.meta.quoteFallback = 2; o.meta.quoteMiss = 1; p = await boot(o); ok(/Futures-Fallback 2×, 1 ohne Kerze/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: Futures-Fallback");
+  o = live(); o.meta.quoteFallback = 2; o.meta.quoteMiss = 1; o.meta.quoteSymbols = { fallback: ["ES=F", "NQ=F"] }; o.health.mas.atrExtension = "1.8"; p = await boot(o); ok(/Futures-Fallback 2× \(ES=F, NQ=F\), 1 ohne Kerze/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn") && p.$("#bannerExtra").hidden && /1\.8/.test(p.t("maGrid")) && p.t("regimeScore") !== "—", "Banner: Futures-Fallback einklappbar, Textzahl bleibt stehen");
   o = live(); o.meta.quoteFallback = 0; o.meta.quoteMiss = 0; o.meta.quoteRoll = 2; p = await boot(o); ok(/Roll\/offen 2×/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("ok") && !/Futures-Fallback/.test(p.$("#statusBanner").textContent), "Banner: Roll bleibt Info");
   o = live(); delete o.martin; p = await boot(o); ok(/keine Board-Daten/.test(p.t("mlBoard")), "Board: live ohne martin");
   o = live(); o.martin.premarket = []; p = await boot(o); p.click('[data-tab="premarket"]'); ok(/Daten geladen – aktuell keine Treffer/.test(p.t("mlBoard")), "Board: keine Treffer ≠ keine Daten");

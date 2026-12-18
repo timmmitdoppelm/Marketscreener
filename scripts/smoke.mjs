@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, earlyCloseYmd, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
-import { ema, ret, rankRs, coveredPct } from "./indicators.mjs";
+import { ema, ret, rankRs, coveredPct, meanFinite } from "./indicators.mjs";
 import { axisDomain, buildMomentumMap, consecutiveSessions, quadrant } from "./momentum-map.mjs";
 import { BASIS_LIMIT, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
@@ -262,6 +262,11 @@ if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precac
 const swVersion = (sw.match(/const V = "(pulse-v\d+)"/) || [])[1];
 if (!swVersion) fail("Service-Worker-Version fehlt");
 if (!fs.readFileSync("CHANGES.md", "utf8").includes(swVersion)) fail("Service-Worker-Version " + swVersion + " fehlt in CHANGES.md");
+if (!html.includes("app.js?v=" + swVersion)) fail("app.js ist nicht an die Service-Worker-Version gebunden");
+if (!sw.includes("DATA_WAIT_MS = 3500") || !sw.includes('cache: "reload"')) fail("Service Worker ohne Netzfrist oder reload");
+if (!fs.readFileSync("scripts/build-data.mjs", "utf8").includes("AbortSignal.timeout(FETCH_MS)")) fail("Build-Abrufe ohne Timeout");
+if (meanFinite([]) !== null || meanFinite([null, "nein"]) !== null || meanFinite([1, 3]) !== 2) fail("Leerer Durchschnitt muss null sein");
+if (!html.includes('name="referrer" content="no-referrer"') || !html.includes("img-src 'self' data:;")) fail("Referrer oder img-src ist offen");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });
@@ -292,6 +297,7 @@ if (!Array.isArray(d.meta.holidays) || d.meta.holidays.join() !== [...HOL].join(
 if (d.meta.method !== 2 || d.history.at(-1).method !== 2) fail("Datenstand ohne Berechnungsmethode");
 if (![d.meta.quoteExtra, d.meta.quoteMiss, d.meta.quoteFallback, d.meta.quoteRoll, d.meta.sectionFallback].every((n) => Number.isInteger(n) && n >= 0)) fail("Quote-Zähler fehlen im MOCK-Datenstand");
 if (!Array.isArray(d.meta.sectionKept)) fail("sectionKept fehlt im MOCK-Datenstand");
+if (!d.meta.quoteSymbols || !Array.isArray(d.meta.quoteSymbols.fallback) || !Array.isArray(d.meta.quoteSymbols.roll)) fail("quoteSymbols fehlt im MOCK-Datenstand");
 if (nextYmd(null) !== null || nextYmd(31) !== null) fail("nextYmd muss bei Müll null liefern");
 if (!axisDomain(null) || axisDomain("nein").min !== -5) fail("axisDomain muss ohne Array eine Skala liefern");
 const blankTape = buildTape(null, null, null, null);

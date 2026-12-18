@@ -132,6 +132,15 @@
     if (v == null || isNaN(v)) return "—";
     return Number(v).toLocaleString("de-DE");
   }
+  function asNum(v) {
+    if (typeof v === "number") return Number.isFinite(v) ? v : null;
+    if (typeof v === "string" && v.trim() !== "") { const n = Number(v); return Number.isFinite(n) ? n : null; }
+    return null;
+  }
+  function fixed(v, digits) {
+    const n = asNum(v);
+    return n == null ? null : n.toFixed(digits);
+  }
   const sym = () => (calcCcy === "USD" ? "$" : "€");
 
   // ═══════════════════════════════════════════════════════════
@@ -354,8 +363,9 @@
         : "Fallback-Daten (API nicht erreichbar)";
       const total = us.length + global.length + cmdty.length;
       if (okCount === 0) { badge.textContent = "FALLBACK"; }
-      else if (okCount < total || !crypto.length) { badge.textContent = "TEILWEISE"; }
-      else { badge.className = "badge live"; badge.textContent = staticQuotes ? "DATENSTAND" : "LIVE"; }
+      else if (staticQuotes && okCount === total) { badge.className = "badge live"; badge.textContent = crypto.length ? "Snapshot + Krypto live" : "Snapshot"; }
+      else if (okCount < total) { badge.textContent = "TEILWEISE"; }
+      else { badge.className = "badge live"; badge.textContent = staticQuotes ? "Snapshot" : "LIVE"; }
     } catch (e) {
       if (run !== marketRun) return;
       status.textContent = "Fallback-Daten aktiv";
@@ -899,7 +909,7 @@
       <div class="ma-item"><div class="label">Dist SMA50</div><div class="value ${pctClass(distTo(ma.sma50))}">${fmtPct(distTo(ma.sma50),1)}</div></div>
       <div class="ma-item"><div class="label">Dist SMA200</div><div class="value ${pctClass(distTo(ma.sma200))}">${fmtPct(distTo(ma.sma200),1)}</div></div>
       <div class="ma-item"><div class="label">ATR14</div><div class="value">${fmtPrice(ma.atr14)}</div></div>
-      <div class="ma-item"><div class="label">ATR Ext.</div><div class="value">${ma.atrExtension?.toFixed(1) ?? "—"}</div></div>`;
+      <div class="ma-item"><div class="label">ATR Ext.</div><div class="value">${fixed(ma && ma.atrExtension, 1) ?? "—"}</div></div>`;
     $("#breadthBars").innerHTML = h.breadth.map((b) => {
       const known = Number.isFinite(b.pct);
       return `
@@ -2060,6 +2070,8 @@
     const frame = document.createElement("iframe");
     frame.title = "TradingView " + sym;
     frame.src = "https://s.tradingview.com/widgetembed/?" + q.toString();
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
+    frame.setAttribute("referrerpolicy", "no-referrer");
     frame.style.cssText = "width:100%;height:100%;border:0;";
     frame.loading = "lazy";
     host.appendChild(frame);
@@ -2364,29 +2376,48 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       `<p class="hint" style="margin-top:8px">Quelle: Finnhub · Stand ${new Date(EARN.asOf).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })} · Termine können sich ändern; Stops schützen nicht vor Gaps über Earnings.</p>`;
   }
   let DATASTATE = "missing", SNAPSHOT_OFFLINE = false;
+  const DEMO_QUERY = new URLSearchParams(location.search).get("demo") === "1";
   function berlinStamp(value) {
     const date = new Date(value);
     return Number.isFinite(date.getTime()) ? date.toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }) + " · Berlin" : "unbekannt";
   }
+  function namedSymbols(list) {
+    return Array.isArray(list) && list.length ? " (" + list.join(", ") + ")" : "";
+  }
   function updateBanner() {
-    const b = $("#statusBanner"); if (!b) return; let cls = "warn", txt;
-    if (DATASTATE === "missing") txt = "DEMO – keine data.json gefunden. Datei ins Repo-Root legen und die Action „update-data“ starten.";
-    else if (DATASTATE === "demo") txt = "DEMO – Platzhalterdaten. Die Action „update-data“ ist noch nicht gelaufen.";
+    const b = $("#statusBanner"); if (!b) return;
+    const text = $("#bannerText"), extra = $("#bannerExtra"), toggle = $("#bannerToggle"), retry = $("#bannerRetry");
+    let cls = "warn", main = "", detail = "";
+    if (DATASTATE === "unreachable") main = "Daten nicht erreichbar. Erneut versuchen.";
+    else if (DATASTATE === "demo" && DEMO_QUERY && !META.generated) main = "DEMO · Beispieldaten über ?demo=1. Keine veröffentlichten Marktdaten.";
+    else if (DATASTATE === "demo") main = "DEMO – Platzhalterdaten. Die Action „update-data“ ist noch nicht gelaufen.";
+    else if (DATASTATE === "missing") main = "Daten nicht erreichbar. Erneut versuchen.";
     else {
       const hrs = (Date.now() - new Date(META.generated)) / 36e5, when = berlinStamp(META.generated);
       const lim = staleHoursLimit();
       const sessionNote = isUsExtendedWeek() ? "" : " · Wochenend-Lücke 23/5 (höhere Alters-Toleranz)";
-      if (!Number.isFinite(hrs)) txt = "Datenstand ohne gültigen Zeitstempel.";
-      else if (SNAPSHOT_OFFLINE) txt = `OFFLINE · Letzter gespeicherter Stand ${when}`;
-      else if (hrs > lim) txt = `Datenstand veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
-      else { cls = "ok"; txt = `Datenstand · ${when}${sessionNote}`; }
-      if (META.partial) { cls = "warn"; txt += ` · Teilweise Daten (${META.failed ?? "?"} Abrufe fehlgeschlagen)`; }
+      if (!Number.isFinite(hrs)) main = "Datenstand ohne gültigen Zeitstempel.";
+      else if (SNAPSHOT_OFFLINE) main = `OFFLINE · Letzter gespeicherter Stand ${when}`;
+      else if (hrs > lim) main = `Datenstand veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
+      else { cls = "ok"; main = `Datenstand · ${when}${sessionNote}`; }
+      const notes = [];
+      if (META.partial) notes.push(`Teilweise Daten (${META.failed ?? "?"} Abrufe fehlgeschlagen)`);
       const quoteMiss = META.quoteMiss || 0, quoteFallback = META.quoteFallback || 0, quoteRoll = META.quoteRoll || 0;
-      if (quoteMiss > 0 || quoteFallback > 0) { cls = "warn"; txt += ` · Futures-Fallback ${quoteFallback}×, ${quoteMiss} ohne Kerze`; }
-      if (quoteRoll > 0) txt += ` · Roll/offen ${quoteRoll}×`;
-      if ((META.sectionFallback || 0) > 0) { cls = "warn"; txt += ` · Abschnitt übernommen ${META.sectionFallback}×`; }
+      const symbols = META.quoteSymbols || {};
+      if (quoteMiss > 0 || quoteFallback > 0) notes.push(`Futures-Fallback ${quoteFallback}×${namedSymbols(symbols.fallback)}, ${quoteMiss} ohne Kerze`);
+      if ((META.sectionFallback || 0) > 0) notes.push(`Abschnitt übernommen ${META.sectionFallback}×${namedSymbols(META.sectionKept)}`);
+      if (quoteRoll > 0 && notes.length) notes.push(`Roll/offen ${quoteRoll}×${namedSymbols(symbols.roll)}`);
+      else if (quoteRoll > 0) main += ` · Roll/offen ${quoteRoll}×${namedSymbols(symbols.roll)}`;
+      if (notes.length) { cls = "warn"; detail = notes.join(" · "); main += " · Hinweise"; }
     }
-    b.className = "status-banner " + cls; b.textContent = txt;
+    if (text) text.textContent = main; else b.textContent = main;
+    if (extra) {
+      extra.textContent = detail;
+      extra.hidden = !detail || extra.dataset.open !== "1";
+    }
+    if (toggle) toggle.hidden = !detail;
+    if (retry) retry.hidden = DATASTATE !== "unreachable";
+    b.className = "status-banner " + cls;
   }
   let STATIC_Q = null, DEMO = true, META = {}, UNIVERSE = [];
   function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
@@ -2414,6 +2445,13 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
   }
   function renderSnapshot() {
     updateBanner();
+    if (DATASTATE === "unreachable") {
+      const badge = $("#dataBadge");
+      if (badge) { badge.className = "badge offline"; badge.textContent = "KEINE DATEN"; }
+      const status = $("#statusBar");
+      if (status) status.textContent = "Daten nicht erreichbar";
+      return;
+    }
     ["overview", "regime", "health", "narratives", "opportunities", "screener"].forEach((id) => {
       const h = $("#" + id + " .section-header"); if (!h) return;
       let b = h.querySelector(".snapshot-badge");
@@ -2424,34 +2462,60 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       b.className = "badge snapshot-badge " + (DEMO || SNAPSHOT_OFFLINE || META.partial || (Date.now() - Date.parse(META.generated)) / 36e5 > staleHoursLimit() ? "offline" : "live");
       b.textContent = DEMO ? "DEMO-DATEN" : "Stand " + berlinStamp(META.generated);
     });
-    renderExecutive();
-    renderRegime();
-    renderHealth();
-    renderNarratives();
-    renderOpportunities();
-    renderScreener();
-    renderEpisodic();
-    renderAnalyses();
-    renderMartin();
-    renderEarnRadar();
+    [renderExecutive, renderRegime, renderHealth, renderNarratives, renderOpportunities, renderScreener, renderEpisodic, renderAnalyses, renderMartin, renderEarnRadar].forEach((fn) => {
+      try { fn(); } catch (err) { console.error(fn.name, err); }
+    });
   }
-  async function refreshSnapshot(feedback) {
-    const buttons = [$("#refreshAllBtn"), $("#watchRefreshBtn")];
+  async function refreshSnapshot(feedback, quiet) {
+    const buttons = [$("#refreshAllBtn"), $("#watchRefreshBtn")].filter(Boolean);
     if (buttons.some((b) => b.disabled)) return;
     buttons.forEach((b) => { b.disabled = true; });
-    feedback.classList.remove("neg");
-    feedback.textContent = "Datenstand wird abgerufen …";
+    if (feedback && !quiet) {
+      feedback.classList.remove("neg");
+      feedback.textContent = "Datenstand wird abgerufen …";
+    }
     try {
       const previous = META.generated;
       const ok = await loadStaticData();
       if (ok) { renderSnapshot(); calcPosition(); }
-      feedback.textContent = (!ok && DATASTATE === "live") || (ok && SNAPSHOT_OFFLINE) ? "Abruf fehlgeschlagen. Der letzte Datenstand bleibt sichtbar."
+      const message = (!ok && DATASTATE === "live") || (ok && SNAPSHOT_OFFLINE) ? "Abruf fehlgeschlagen. Der letzte Datenstand bleibt sichtbar."
         : !ok || DEMO ? "Kein veröffentlichter Marktdatenstand verfügbar."
         : META.generated === previous ? "Kein neuerer Datenstand verfügbar."
         : "Neuer Datenstand: " + berlinStamp(META.generated);
-      loadMarketData();
-      renderWatchlist();
+      if (feedback && !quiet) feedback.textContent = message;
+      else if (ok && !DEMO && META.generated !== previous) toast(message);
+      if (DATASTATE !== "unreachable") { loadMarketData(); renderWatchlist(); }
     } finally { buttons.forEach((b) => { b.disabled = false; }); }
+  }
+  let retryAttempt = 0, retryTimer = 0;
+  async function pullData() {
+    const ok = await loadStaticData();
+    if (!ok) return false;
+    clearTimeout(retryTimer);
+    retryAttempt = 0;
+    renderSnapshot();
+    loadMarketData();
+    renderWatchlist();
+    return true;
+  }
+  function scheduleDataRetry() {
+    const waits = [2000, 5000, 15000, 30000, 60000];
+    if (DATASTATE !== "unreachable" || retryAttempt >= waits.length) return;
+    const wait = waits[retryAttempt];
+    retryAttempt += 1;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(async () => {
+      if (!document.body || !document.body.isConnected) return;
+      const ok = await pullData();
+      if (!ok && DATASTATE === "unreachable") { updateBanner(); scheduleDataRetry(); }
+    }, wait);
+  }
+  let lastAuto = 0;
+  async function autoRefresh() {
+    if (document.visibilityState === "hidden" || DATASTATE !== "live") return;
+    if (Date.now() - lastAuto < 60000) return;
+    lastAuto = Date.now();
+    await refreshSnapshot($("#refreshFeedback"), true);
   }
 
   // ── Auth gate (client-side; SHA-256, session) ──────────────
@@ -2541,9 +2605,36 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     setInterval(updateClock, 1000);
     setInterval(updateSessionClock, 30000);
     initScrollspy();
-    await loadStaticData();
+    const loaded = await loadStaticData();
+    if (!loaded) {
+      if (DEMO_QUERY) { DEMO = true; DATASTATE = "demo"; META = {}; }
+      else { DEMO = false; DATASTATE = "unreachable"; }
+    }
+    const toggle = $("#bannerToggle"), extra = $("#bannerExtra"), retry = $("#bannerRetry");
+    if (toggle && extra && !toggle.dataset.bound) {
+      toggle.dataset.bound = "1";
+      toggle.addEventListener("click", () => {
+        const open = extra.dataset.open === "1";
+        extra.dataset.open = open ? "0" : "1";
+        extra.hidden = open;
+        toggle.textContent = open ? "Details" : "Weniger";
+        toggle.setAttribute("aria-expanded", open ? "false" : "true");
+      });
+    }
+    if (retry && !retry.dataset.bound) {
+      retry.dataset.bound = "1";
+      retry.addEventListener("click", async () => {
+        retry.disabled = true;
+        const ok = await pullData();
+        if (!ok) updateBanner();
+        retry.disabled = false;
+      });
+    }
     bindChat();
     renderSnapshot(); setInterval(updateBanner, 300000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") autoRefresh(); });
+    setInterval(autoRefresh, 20 * 60 * 1000);
+    if (DATASTATE === "unreachable") scheduleDataRetry();
     loadCalcPrefs();
     bindUI();
     $$("input[type=number]").forEach((i) => (i.inputMode = "decimal"));
@@ -2553,7 +2644,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     initJournal(); initSettings(); initMartin();
     renderWatchlist();
     if ($("#apiStatus")) $("#apiStatus").textContent = apiStatusText();
-    loadMarketData();
+    if (DATASTATE !== "unreachable") loadMarketData();
     [["mlTvChart", "NASDAQ:QQQ"], ["qqTvChart", "NASDAQ:QQQ"], ["gcrTvChart", "BINANCE:BTCUSDT"]].forEach(([id, sy]) => {
       const h = document.getElementById(id); if (!h) return;
       new IntersectionObserver((en, ob) => { if (en[0].isIntersecting) { ob.disconnect(); if (!h.querySelector("iframe")) loadTradingViewInto(id, sy); } }, { rootMargin: "300px" }).observe(h);

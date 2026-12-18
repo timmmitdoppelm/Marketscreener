@@ -4,12 +4,16 @@ import fs from "node:fs";
 import { validate } from "./schema.mjs";
 import { nyYmd, cashSessionClosed, earlyCloseYmd, nyseHolidays } from "./market-session.mjs";
 import { scanEpisodic } from "./episodic.mjs";
-import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
+import { ema, sma, atr14, ret, rankRs, coveredPct, meanFinite as avg } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
 import { BASIS_LIMIT, CONTINUOUS_FUTURES, FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
+const FETCH_MS = 15000;
+function pull(url, headers) {
+  return fetch(url, { signal: AbortSignal.timeout(FETCH_MS), ...(headers ? { headers } : {}) });
+}
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
 const CFG = fs.existsSync("config.json") ? JSON.parse(fs.readFileSync("config.json", "utf8")) : {};
 const T = { avgVol: 5e5, dvLeader: 3e8, dvOther: 5e7, vol1w: 3.5, extAtr: 6, leaderRs: 70, screenRs: 60, ...(CFG.thresholds || {}) };
@@ -33,6 +37,9 @@ const QUOTES = {
 };
 let fails = 0; // fehlgeschlagene Abrufe (nach Yahoo + optional Twelve Data) → meta.partial
 let quoteExtra = 0, quoteMiss = 0, quoteFallback = 0, quoteRoll = 0, sectionFallback = 0;
+const fallbackSymbols = new Set(), rollSymbols = new Set();
+function noteFallback(symbol) { quoteFallback += 1; if (symbol) fallbackSymbols.add(symbol); }
+function noteRoll(symbol) { quoteRoll += 1; if (symbol) rollSymbols.add(symbol); }
 const sectionKept = [];
 function keepSection(name, produce, previous) {
   try {
@@ -76,7 +83,7 @@ async function requestYahoo(sym, range = "1y", interval = "1d") {
   const min = interval === "1d" ? 30 : 8;
   for (let t = 0; t < 3; t++) {
     try {
-      const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" } }); if (!r.ok) throw 0;
+      const r = await pull(u, { "User-Agent": "Mozilla/5.0" }); if (!r.ok) throw 0;
       const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
       const rows = res.timestamp.map((ts, i) => {
         const at = new Date(ts * 1000);
@@ -102,7 +109,7 @@ async function candlesTwelve(sym, outputsize = 252) {
   const u = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=1day&outputsize=${outputsize}&apikey=${encodeURIComponent(TD_KEY)}`;
   for (let t = 0; t < 2; t++) {
     try {
-      const r = await fetch(u);
+      const r = await pull(u);
       const j = await r.json();
       if (j.status === "error" || !Array.isArray(j.values) || !j.values.length) throw 0;
       // Twelve liefert neu→alt; wir brauchen alt→neu
@@ -201,8 +208,9 @@ function scorePack(stocks, etfs) {
     ...(etfBreadthScore != null ? [{ name: "ETF-Breadth", value: etfBreadthScore }] : [])
   ].filter((c) => Number.isFinite(c.value));
   const scored = comps.filter((c) => c.name !== "ETF-Breadth");
-  const score = Math.round(avg(scored.map((c) => c.value)));
-  const state = [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]].find(([m]) => score >= m)[1];
+  const scoreMean = avg(scored.map((c) => c.value));
+  const score = scoreMean == null ? null : Math.round(scoreMean);
+  const state = score == null ? "UNBEKANNT" : [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]].find(([m]) => score >= m)[1];
   const topNar = [...narratives].sort((a, b) => b.strength - a.strength)[0];
   return { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, topNar };
 }
@@ -211,16 +219,16 @@ function healthScore(Q, aboveSma200, sma50Breadth, sma200Breadth) {
   const flags = [above(Q.ema20), above(Q.sma50), aboveSma200 === true, Q.ema20 != null && Q.sma50 != null && Q.ema20 > Q.sma50];
   if (Number.isFinite(sma50Breadth)) flags.push(sma50Breadth / 100);
   if (Number.isFinite(sma200Breadth)) flags.push(sma200Breadth / 100);
-  return Math.round(avg(flags.map(Number)) * 100);
+  const mean = avg(flags.map(Number));
+  return mean == null ? null : Math.round(mean * 100);
 }
 const pct = (arr, f) => arr.length ? Math.round(arr.filter(f).length / arr.length * 100) : 0;
-const avg = (a) => { const v = a.filter((x) => Number.isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; };
 
 // Pre-Market-Veränderung (letzter Pre-Market-Kurs vs. Vortagesschluss), Yahoo 5-Min-Kerzen inkl. Pre/Post
 async function pre(sym) {
   if (MOCK) return r2((rnd() - 0.5) * 8, 2);
   try {
-    const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=5m&range=1d&includePrePost=true`, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const r = await pull(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=5m&range=1d&includePrePost=true`, { "User-Agent": "Mozilla/5.0" });
     const res = (await r.json()).chart.result[0], start = res.meta.currentTradingPeriod.regular.start, pc = res.meta.chartPreviousClose, cl = res.indicators.quote[0].close; let last = null;
     (res.timestamp || []).forEach((t, i) => { if (t < start && cl[i] != null) last = cl[i]; });
     return last && pc ? r2((last / pc - 1) * 100, 2) : null;
@@ -336,7 +344,7 @@ async function futureAlignment(symbol, liveRows, indexRows) {
   const contract = candidates.find((item) => item && item.symbol === chosen);
   const basis = chosen ? "contract" : "continuous";
   const rollWeek = basis === "continuous" && rollInWindow(liveRows, candidates, weekFrom, end);
-  if (!chosen) quoteFallback += 1;
+  if (!chosen) noteFallback(symbol);
   if (chosen) console.log(`Future ${symbol}: 1T/1W aus ${chosen}, Tageskerze ${end}`);
   else console.warn(`Future ${symbol}: kein Kontrakt zur Tageskerze ${end}${rollWeek ? ", Rollwoche, 1W leer" : ""}, fortlaufende Reihe`);
   quoteExtra += 1;
@@ -344,10 +352,10 @@ async function futureAlignment(symbol, liveRows, indexRows) {
   if (!hourly) { quoteMiss += 1; console.warn(`${symbol}: keine Stundenkerzen`); }
   const close = cashSessionClose(hourly && hourly.rows, end);
   const settle = close ? (earlyCloseYmd(end) ? "13:00" : "16:00") : "daily";
-  if (!close) { quoteFallback += 1; console.warn(`${symbol}: keine Kassa-Stundenkerze am ${end}, Rendite aus der Tageskerze`); }
+  if (!close) { noteFallback(symbol); console.warn(`${symbol}: keine Kassa-Stundenkerze am ${end}, Rendite aus der Tageskerze`); }
   const last = liveRows.at(-1);
   const sameInstrument = !contract || !last || !!selectContract(last.c, [{ symbol: contract.symbol, close: closeOnDate(contract.rows, last.d) }]);
-  if (contract && !sameInstrument) { quoteFallback += 1; console.warn(`${symbol}: letzter Kurs ist nicht mehr ${contract.symbol}, Overnight bleibt leer`); }
+  if (contract && !sameInstrument) { noteFallback(symbol); console.warn(`${symbol}: letzter Kurs ist nicht mehr ${contract.symbol}, Overnight bleibt leer`); }
   else if (rollWeek) console.warn(`${symbol}: Rollwoche, Overnight bleibt leer`);
   return futureQuoteReturns(liveRows, indexRows, { contractRows: contract ? contract.rows : null, cashClose: close ? { d: end, c: close } : null, basis, rollWeek, settle, allowOvernight: sameInstrument && !rollWeek });
 }
@@ -364,14 +372,14 @@ async function commodityRoll(symbol, liveRows) {
     return { symbol: contract, rows };
   }))).filter(Boolean);
   if (!candidates.length) {
-    quoteFallback += 1;
+    noteFallback(symbol);
     console.warn(`${symbol}: Rollprüfung ohne Kontrakt, 1W bleibt stehen`);
     return { day: false, week: false };
   }
   const week = rollInWindow(liveRows, candidates, liveRows.at(-6).d, end);
   const day = rollInWindow(liveRows, candidates, liveRows.at(-2).d, end);
   if (week || day) {
-    quoteRoll += 1;
+    noteRoll(symbol);
     console.warn(`${symbol}: Rollwoche${week ? ", 1W leer" : ""}${day ? ", 1T leer" : ""}`);
   }
   return { day, week };
@@ -386,7 +394,9 @@ for (const [g, list] of Object.entries(QUOTES)) {
     const previous = stored.get(item.symbol);
     if (!item.rows) {
       const kept = preferFreshQuote({ name: item.name, symbol: item.symbol, price: null, d1: null, w1: null, asOf: null }, previous);
-      if (kept.kept) { quoteFallback += 1; console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`); }
+      if (kept.kept) { noteFallback(item.symbol); console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`); }
+      if (fallbackSymbols.has(item.symbol)) kept.row.fallback = true;
+      if (rollSymbols.has(item.symbol)) kept.row.roll = true;
       built.push(kept.row);
       continue;
     }
@@ -400,7 +410,7 @@ for (const [g, list] of Object.entries(QUOTES)) {
         const added = completed.at(-1);
         console.log(`${item.symbol}: Tagesschluss aus der Stundenkerze ${added.utc} ${added.c}`);
         item.rows = completed;
-      } else { quoteRoll += 1; console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`); }
+      } else { noteRoll(item.symbol); console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`); }
     }
     const closes = item.rows.map((row) => row.c);
     let d1 = ret(closes, 1), w1 = ret(closes, 5), through = null, overnight = null;
@@ -424,7 +434,9 @@ for (const [g, list] of Object.entries(QUOTES)) {
     const asOf = dropsOpenCashBar(item.symbol) ? last.d : (last.utc || last.d);
     const fresh = { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(basis ? { basis } : {}), ...(settle ? { settle } : {}), ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
     const kept = preferFreshQuote(fresh, previous);
-    if (kept.kept) { quoteFallback += 1; console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`); }
+    if (kept.kept) { noteFallback(item.symbol); console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`); }
+    if (fallbackSymbols.has(item.symbol)) kept.row.fallback = true;
+    if (rollSymbols.has(item.symbol)) kept.row.roll = true;
     built.push(kept.row);
   }
   quotes[g] = built;
@@ -438,7 +450,7 @@ if (MOCK) earnings = { asOf: new Date().toISOString(), map: Object.fromEntries(t
 else if (fkey) {
   try {
     const f = new Date().toISOString().slice(0, 10), to = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
-    const r = await fetch(`https://finnhub.io/api/v1/calendar/earnings?from=${f}&to=${to}`, { headers: { "X-Finnhub-Token": fkey } });
+    const r = await pull(`https://finnhub.io/api/v1/calendar/earnings?from=${f}&to=${to}`, { "X-Finnhub-Token": fkey });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const set = new Set([...tickers, ...MEGA]), map = {};
     ((await r.json()).earningsCalendar || []).filter((e) => set.has(e.symbol)).sort((a, b) => b.date.localeCompare(a.date)).forEach((e) => (map[e.symbol] = { date: e.date, hour: e.hour || "" }));
@@ -599,7 +611,7 @@ const tape = keepSection("tape", () => {
 }, (prev.health && prev.health.tape) || emptyTape);
 
 const out = ({
-  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, quoteExtra, quoteMiss, quoteFallback, quoteRoll, sectionFallback, sectionKept, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
+  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, quoteExtra, quoteMiss, quoteFallback, quoteRoll, quoteSymbols: { fallback: [...fallbackSymbols], roll: [...rollSymbols] }, sectionFallback, sectionKept, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
   // Eine Liste: ETFs nur mit Kurs, Aktien zusätzlich mit den Setup-Feldern. scan entfällt.
   universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => {

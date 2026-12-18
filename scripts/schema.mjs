@@ -26,6 +26,8 @@ export function validate(d) {
       if (row && row.through != null && !/^\d{4}-\d{2}-\d{2}$/.test(row.through)) e.push(`quotes.${g}[${i}].through`);
       if (row && row.basis != null && !["contract", "continuous"].includes(row.basis)) e.push(`quotes.${g}[${i}].basis`);
       if (row && row.settle != null && !["16:00", "13:00", "daily"].includes(row.settle)) e.push(`quotes.${g}[${i}].settle`);
+      if (row && row.fallback != null && typeof row.fallback !== "boolean") e.push(`quotes.${g}[${i}].fallback`);
+      if (row && row.roll != null && typeof row.roll !== "boolean") e.push(`quotes.${g}[${i}].roll`);
     });
   }
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");
@@ -55,6 +57,11 @@ export function validate(d) {
     if (d.meta[key] != null && (!Number.isInteger(d.meta[key]) || d.meta[key] < 0)) e.push(`meta.${key}: erwartet Zahl ab 0`);
   }
   if (d.meta && d.meta.sectionKept != null && (!Array.isArray(d.meta.sectionKept) || d.meta.sectionKept.some((name) => typeof name !== "string"))) e.push("meta.sectionKept: erwartet Namensliste");
+  if (d.meta && d.meta.quoteSymbols != null) {
+    const flags = d.meta.quoteSymbols;
+    if (!is(flags, "object")) e.push("meta.quoteSymbols");
+    else for (const key of ["fallback", "roll"]) if (flags[key] != null && (!Array.isArray(flags[key]) || flags[key].some((symbol) => typeof symbol !== "string"))) e.push(`meta.quoteSymbols.${key}`);
+  }
   if (d.universe != null && !Array.isArray(d.universe)) e.push("universe: erwartet array");
   if (Array.isArray(d.universe)) d.universe.forEach((row, i) => {
     if (!row || typeof row.ticker !== "string") { e.push(`universe[${i}]: erwartet Titel mit ticker`); return; }

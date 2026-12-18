@@ -1,3 +1,11 @@
+## 2026-12-18 – Fehlerzustand statt Demo
+
+- Ein fehlender oder zu langsamer Datenabruf zeigt „Daten nicht erreichbar“ und versucht es mit Abstand erneut. Die Beispielzahlen gibt es nur mit `?demo=1`.
+- Der Service Worker liefert den gespeicherten Stand, wenn das Netz nach 3,5 Sekunden noch hängt oder einen Fehler meldet. `index.html` und `app.js` werden nur zusammen mit einer neuen Worker-Version ersetzt. `app.js` hängt an `?v=`.
+- Die gelbe Zeile lässt sich einklappen. Ein vollständiger Snapshot heißt „Snapshot + Krypto live“, auch wenn CoinGecko gerade fehlt. `meta.quoteSymbols` nennt die betroffenen Kurse.
+- Build-Abrufe brechen nach 15 Sekunden ab. Ein leerer Durchschnitt bleibt leer. Eine Zahl, die als Text ankommt, wirft die Seite nicht mehr um.
+- Service Worker `pulse-v34`.
+
 ## 2026-12-18 – Zeitraum, Zurück und Zähler
 
 - 1M bis 1Y klemmt den Tag auf die Länge des Zielmonats. Der 31.03.2026 geht auf den 28.02., der 31.05. auf den 30.04., der 31.03.2024 auf den 29.02.

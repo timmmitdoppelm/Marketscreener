@@ -49,6 +49,11 @@ export function rankRs(list) {
   return list;
 }
 
+export function meanFinite(values) {
+  const nums = (Array.isArray(values) ? values : []).filter((value) => Number.isFinite(value));
+  return nums.length ? nums.reduce((sum, value) => sum + value, 0) / nums.length : null;
+}
+
 export function coveredPct(list, known, pass) {
   const rows = list.filter(known);
   if (!rows.length) return null;
