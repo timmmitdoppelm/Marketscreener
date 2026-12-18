@@ -1,3 +1,8 @@
+## 2026-12-18 – Charts bleiben stehen
+
+- QQQ, Marktbreite und McClellan zeichnen auch bei einer Lücke, einem fehlenden Hoch/Tief oder einem Datum ohne ISO-Form. Der Zeitraum 1M bis 1Y kürzt das Fenster, die Durchschnitte bleiben über die ganze Reihe gerechnet. Eine schmale Fläche oder eine Drehung zeichnet die Charts neu.
+- Service Worker `pulse-v32`.
+
 ## 2026-12-18 – Market Overview und Sprungleiste
 
 - Abschnitt 01 zeigt die drei Kennzahlenkarten mit großem Wert links und den drei Details rechts, den QQQ-Chart mit EMA10, EMA20, SMA50 und SMA200 über den Kerzen, die Umschaltung 1M bis 1Y, die Marktbreite als eine SMA50-Fläche und den Universum-McClellan. Die Tabellen nennen Referenz, eigene 1M-Rendite, RS-Score und den Rang über fünf Sitzungen.

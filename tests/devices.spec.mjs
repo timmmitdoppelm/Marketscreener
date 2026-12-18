@@ -62,12 +62,56 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await expect.poll(() => page.locator("#qqqChart").evaluate((c) => c.width)).toBeGreaterThan(40);
   await expect.poll(() => page.locator("#breadthChart").evaluate((c) => c.width)).toBeGreaterThan(40);
   await expect.poll(() => page.locator("#impulseChart").evaluate((c) => c.width)).toBeGreaterThan(40);
-  await page.locator("#qqqRanges [data-qqq-range='1M']").click();
-  await expect(page.locator("#qqqRanges [data-qqq-range='1M']")).toHaveClass(/active/);
-  await page.locator("#qqqRanges [data-qqq-range='YTD']").click();
-  await expect(page.locator("#qqqRanges [data-qqq-range='YTD']")).toHaveClass(/active/);
+  const sessions = () => page.locator("#ovQqqCaption").innerText().then((text) => Number((text.match(/(\d+)\s+Sitzungen/) || [])[1]));
+  const ink = (id) => page.locator(id).evaluate((canvas) => {
+    const ctx = canvas.getContext("2d");
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let n = 0;
+    for (let i = 0; i < data.length; i += 16) if (data[i + 3] > 40 && (data[i] > 30 || data[i + 1] > 30 || data[i + 2] > 30)) n++;
+    return n;
+  });
+  const year = await sessions();
+  expect(year).toBeGreaterThan(200);
+  await expect.poll(() => ink("#qqqChart")).toBeGreaterThan(80);
+  await expect.poll(() => ink("#breadthChart")).toBeGreaterThan(40);
+  await expect.poll(() => ink("#impulseChart")).toBeGreaterThan(20);
+  for (const range of ["1M", "3M", "6M", "YTD"]) {
+    await page.locator(`#qqqRanges [data-qqq-range='${range}']`).click();
+    await expect(page.locator(`#qqqRanges [data-qqq-range='${range}']`)).toHaveClass(/active/);
+    await expect.poll(() => ink("#qqqChart")).toBeGreaterThan(40);
+  }
+  const month = await (async () => {
+    await page.locator("#qqqRanges [data-qqq-range='1M']").click();
+    return sessions();
+  })();
+  const quarter = await (async () => {
+    await page.locator("#qqqRanges [data-qqq-range='3M']").click();
+    return sessions();
+  })();
+  const half = await (async () => {
+    await page.locator("#qqqRanges [data-qqq-range='6M']").click();
+    return sessions();
+  })();
+  expect(month).toBeGreaterThan(12);
+  expect(month).toBeLessThan(quarter);
+  expect(quarter).toBeLessThan(half);
+  expect(half).toBeLessThan(year);
+  await expect(page.locator("#ovLegEma10")).toHaveText(/\d+,\d{2}/);
+  await expect(page.locator("#ovLegSma200")).toHaveText(/\d+,\d{2}/);
   await page.locator("#qqqRanges [data-qqq-range='1Y']").click();
   await expect(page.locator("#qqqRanges [data-qqq-range='1Y']")).toHaveClass(/active/);
+  await expect.poll(sessions).toBe(year);
+  if ((page.viewportSize()?.width || 0) > 1000) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    const narrow = await page.locator("#qqqChart").evaluate((c) => c.getBoundingClientRect().width);
+    expect(narrow).toBeGreaterThan(240);
+    expect(narrow).toBeLessThan(390);
+    expect(await fits(page)).toBe(true);
+    await expect.poll(() => ink("#qqqChart")).toBeGreaterThan(40);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(250);
+  }
   expect(await fits(page)).toBe(true);
 
   for (const id of ["regime", "health", "narratives", "opportunities", "screener", "calculator", "tools", "martin", "qulla", "gcr", "journal"]) {

@@ -452,21 +452,39 @@
     return last - prev;
   }
   function rangeStart(dates, range) {
+    const bars = { "1M": 21, "3M": 63, "6M": 126, "1Y": 252 }[range] || 252;
+    const fallback = Math.max(0, dates.length - bars);
     const asOf = dates.at(-1);
-    if (!asOf) return 0;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(asOf || ""))) return fallback;
     const end = new Date(`${asOf}T12:00:00Z`);
+    if (Number.isNaN(end.getTime())) return fallback;
     const start = new Date(end);
     if (range === "YTD") start.setUTCMonth(0, 1);
     else start.setUTCMonth(start.getUTCMonth() - ({ "1M": 1, "3M": 3, "6M": 6, "1Y": 12 }[range] || 12));
-    const from = start.toISOString().slice(0, 10);
-    const index = dates.findIndex((day) => day >= from);
+    let from = "";
+    try { from = start.toISOString().slice(0, 10); } catch { return fallback; }
+    const index = dates.findIndex((day) => String(day) >= from);
     return index < 0 ? 0 : index;
   }
   function chartPack() {
     const chart = DATA.health && DATA.health.chart;
-    if (chart && Array.isArray(chart.c) && chart.c.length > 1 && Array.isArray(chart.dates) && chart.dates.length === chart.c.length) return chart;
     const closes = (DATA.health && DATA.health.series) || [];
-    return { dates: closes.map((_, i) => String(i)), o: closes, h: closes, l: closes, c: closes, v: closes.map(() => 0) };
+    const base = chart && Array.isArray(chart.c) && chart.c.length > 1 && Array.isArray(chart.dates) && chart.dates.length === chart.c.length
+      ? chart
+      : { dates: closes.map((_, i) => String(i)), c: closes };
+    const n = Array.isArray(base.c) ? base.c.length : 0;
+    const num = (arr, i, fallback) => {
+      const v = arr && arr[i];
+      return Number.isFinite(v) ? v : fallback;
+    };
+    return {
+      dates: Array.from({ length: n }, (_, i) => base.dates && base.dates[i] != null ? String(base.dates[i]) : String(i)),
+      c: Array.from({ length: n }, (_, i) => num(base.c, i, null)),
+      o: Array.from({ length: n }, (_, i) => num(base.o, i, num(base.c, i, null))),
+      h: Array.from({ length: n }, (_, i) => num(base.h, i, num(base.c, i, null))),
+      l: Array.from({ length: n }, (_, i) => num(base.l, i, num(base.c, i, null))),
+      v: Array.from({ length: n }, (_, i) => num(base.v, i, 0)),
+    };
   }
   function setSigned(id, value, text) {
     const el = document.getElementById(id);
@@ -496,14 +514,23 @@
   }
   function smaLine(values, n) {
     const out = new Array(values.length).fill(null);
-    let sum = 0;
+    const window = [];
+    let sum = 0, finite = 0;
     values.forEach((v, i) => {
-      if (!Number.isFinite(v)) return;
-      sum += v;
-      if (i >= n) sum -= values[i - n];
-      if (i >= n - 1) out[i] = sum / n;
+      const x = Number.isFinite(v) ? v : null;
+      window.push(x);
+      if (x != null) { sum += x; finite += 1; }
+      if (window.length > n) {
+        const old = window.shift();
+        if (old != null) { sum -= old; finite -= 1; }
+      }
+      if (window.length === n && finite === n) out[i] = sum / n;
     });
     return out;
+  }
+  function lastFinite(values) {
+    for (let i = (values || []).length - 1; i >= 0; i--) if (Number.isFinite(values[i])) return values[i];
+    return null;
   }
   function impulseOf(values) {
     const change = values.map((v, i) => i && Number.isFinite(v) && Number.isFinite(values[i - 1]) ? v - values[i - 1] : null);
@@ -520,9 +547,21 @@
     canvas.width = Math.max(1, Math.round(width * dpr));
     canvas.height = Math.max(1, Math.round(height * dpr));
     const ctx = canvas.getContext("2d");
+    if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, width, height);
-    draw(ctx, width, height);
+    try { draw(ctx, width, height); }
+    catch {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#8a8a99";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("Chart gerade nicht zeichnenbar.", 12, 28);
+    }
   }
   function strokeSeries(ctx, xs, ys, color, width) {
     ctx.beginPath();
@@ -548,61 +587,75 @@
   }
   function drawOverviewCharts() {
     const pack = chartPack();
-    const asOf = /^\d{4}-\d{2}-\d{2}$/.test(pack.dates.at(-1)) ? pack.dates.at(-1) : ((DATA.history || []).at(-1) || {}).date;
+    const closes = pack.c, dates = pack.dates;
     const priceEl = $("#ovQqqPrice");
-    if (priceEl) priceEl.textContent = pack.c && pack.c.length ? "QQQ " + fmtPrice(pack.c.at(-1)) : "QQQ";
+    const lastClose = lastFinite(closes);
+    if (priceEl) priceEl.textContent = lastClose == null ? "QQQ" : "QQQ " + fmtPrice(lastClose);
+    const start = dates.length ? rangeStart(dates, qqqRange) : 0;
+    const viewDates = dates.slice(start);
+    const e10 = emaLine(closes, 10), e20 = emaLine(closes, 20), s50 = smaLine(closes, 50), s200 = smaLine(closes, 200);
+    const setLeg = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = Number.isFinite(value) ? value.toFixed(2).replace(".", ",") : "—"; };
+    setLeg("ovLegEma10", lastFinite(e10)); setLeg("ovLegEma20", lastFinite(e20)); setLeg("ovLegSma50", lastFinite(s50)); setLeg("ovLegSma200", lastFinite(s200));
+    const caption = $("#ovQqqCaption");
+    const finiteBars = viewDates.filter((_, i) => Number.isFinite(closes[start + i])).length;
+    if (caption) caption.textContent = viewDates.length
+      ? (viewDates[0] || "") + " – " + (viewDates.at(-1) || "") + " · " + finiteBars + " Sitzungen"
+      : "Noch keine QQQ-Kurse.";
     paintCanvas($("#qqqChart"), 280, (ctx, w, h) => {
-      const dates = pack.dates, closes = pack.c;
-      if (!closes || closes.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch keine QQQ-Kurse.", 12, 28); return; }
-      const start = rangeStart(dates, qqqRange);
-      const slice = (arr) => (arr || []).slice(start);
-      const viewDates = slice(dates), o = slice(pack.o), hi = slice(pack.h), lo = slice(pack.l), c = slice(closes), vol = slice(pack.v);
-      const e10 = emaLine(closes, 10).slice(start), e20 = emaLine(closes, 20).slice(start);
-      const s50 = smaLine(closes, 50).slice(start), s200 = smaLine(closes, 200).slice(start);
-      const setLeg = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = Number.isFinite(value) ? value.toFixed(2).replace(".", ",") : ""; };
-      setLeg("ovLegEma10", e10.at(-1)); setLeg("ovLegEma20", e20.at(-1)); setLeg("ovLegSma50", s50.at(-1)); setLeg("ovLegSma200", s200.at(-1));
-      const left = 8, right = 58, top = 10, bottom = 16, volH = 34;
+      const c = closes.slice(start);
+      if (c.filter((v) => Number.isFinite(v)).length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch keine QQQ-Kurse.", 12, 28); return; }
+      const o = pack.o.slice(start), hi = pack.h.slice(start), lo = pack.l.slice(start), vol = pack.v.slice(start);
+      const ve10 = e10.slice(start), ve20 = e20.slice(start), vs50 = s50.slice(start), vs200 = s200.slice(start);
+      const left = 8, right = 58, top = 10, bottom = 8, volH = 34;
       const iw = Math.max(10, w - left - right), priceH = Math.max(20, h - top - bottom - volH - 6);
-      const map = yMap([c, hi, lo, e10, e20, s50, s200], top, priceH);
+      const map = yMap([c, hi, lo, ve10, ve20, vs50, vs200], top, priceH);
       if (!map) return;
       const xs = c.map((_, i) => left + (c.length === 1 ? iw / 2 : i / (c.length - 1) * iw));
-      const bw = Math.max(1, Math.min(7, iw / c.length * 0.62));
+      const bw = Math.max(1, Math.min(7, iw / Math.max(1, c.length) * 0.62));
       ctx.strokeStyle = "#222228"; ctx.lineWidth = 1;
       for (let g = 0; g < 4; g++) { const y = top + priceH * g / 3; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + iw, y); ctx.stroke(); }
-      const maxV = Math.max(1, ...vol.filter((v) => Number.isFinite(v)));
+      let maxV = 1;
+      vol.forEach((v) => { if (Number.isFinite(v) && v > maxV) maxV = v; });
       const volTop = top + priceH + 6;
       c.forEach((close, i) => {
+        if (!Number.isFinite(close)) return;
         const open = Number.isFinite(o[i]) ? o[i] : close;
+        const high = Number.isFinite(hi[i]) ? hi[i] : Math.max(open, close);
+        const low = Number.isFinite(lo[i]) ? lo[i] : Math.min(open, close);
         const up = close >= open;
         ctx.strokeStyle = ctx.fillStyle = up ? "#e8e8ed" : "#6b6b78";
         ctx.beginPath();
-        ctx.moveTo(xs[i], map(hi[i])); ctx.lineTo(xs[i], map(lo[i])); ctx.stroke();
+        ctx.moveTo(xs[i], map(high)); ctx.lineTo(xs[i], map(low)); ctx.stroke();
         const y1 = map(open), y2 = map(close);
         ctx.fillRect(xs[i] - bw / 2, Math.min(y1, y2), bw, Math.max(1, Math.abs(y2 - y1)));
-        const vh = (Number(vol[i]) || 0) / maxV * volH;
+        const vh = (Number.isFinite(vol[i]) ? vol[i] : 0) / maxV * volH;
         ctx.globalAlpha = 0.45;
         ctx.fillRect(xs[i] - bw / 2, volTop + volH - vh, bw, Math.max(1, vh));
         ctx.globalAlpha = 1;
       });
       const ys = (arr) => arr.map((v) => Number.isFinite(v) ? map(v) : null);
-      strokeSeries(ctx, xs, ys(s200), "#a1a1aa", 1.3);
-      strokeSeries(ctx, xs, ys(s50), "#f87171", 1.3);
-      strokeSeries(ctx, xs, ys(e20), "#fb923c", 1.3);
-      strokeSeries(ctx, xs, ys(e10), "#fbbf24", 1.3);
-      ctx.fillStyle = "#e8e8ed"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText(fmtPrice(c.at(-1)), left + iw + 6, map(c.at(-1)) + 4);
-      const caption = $("#ovQqqCaption");
-      if (caption) caption.textContent = (viewDates[0] || "") + " – " + (viewDates.at(-1) || "") + " · " + c.length + " Sitzungen";
+      strokeSeries(ctx, xs, ys(vs200), "#a1a1aa", 1.3);
+      strokeSeries(ctx, xs, ys(vs50), "#f87171", 1.3);
+      strokeSeries(ctx, xs, ys(ve20), "#fb923c", 1.3);
+      strokeSeries(ctx, xs, ys(ve10), "#fbbf24", 1.3);
+      if (lastClose != null) {
+        ctx.fillStyle = "#e8e8ed"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
+        const ly = Math.max(top + 11, Math.min(top + priceH - 2, map(lastClose) + 4));
+        ctx.fillText(fmtPrice(lastClose), left + iw + 6, ly);
+      }
     });
     const tape = DATA.health && DATA.health.tape;
-    const breadthDates = tape && Array.isArray(tape.dates) ? tape.dates : (DATA.history || []).filter((h) => Number.isFinite(h.breadth)).map((h) => h.date);
-    const breadthSeries = tape && Array.isArray(tape.sma50) ? tape.sma50 : (DATA.history || []).map((h) => h.breadth);
+    const rawDates = tape && Array.isArray(tape.dates) ? tape.dates : (DATA.history || []).filter((h) => Number.isFinite(h.breadth)).map((h) => h.date);
+    const rawSeries = tape && Array.isArray(tape.sma50) ? tape.sma50 : (DATA.history || []).map((h) => h.breadth);
+    const breadthCount = Math.min(rawSeries.length, rawDates.length || rawSeries.length);
+    const breadthSeries = rawSeries.slice(-breadthCount);
+    const breadthDates = (rawDates.length ? rawDates : breadthSeries.map(() => "")).slice(-breadthCount);
     paintCanvas($("#breadthChart"), 150, (ctx, w, h) => {
       const nums = breadthSeries.filter((v) => Number.isFinite(v));
       if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Breitenverlauf.", 12, 28); return; }
-      const left = 28, right = 8, top = 8, bottom = 18;
+      const left = 32, right = 8, top = 8, bottom = 18;
       const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
-      const map = (v) => top + (1 - v / 100) * ih;
+      const map = (v) => top + (1 - Math.max(0, Math.min(100, v)) / 100) * ih;
       const n = breadthSeries.length;
       const xs = breadthSeries.map((_, i) => left + (n === 1 ? iw / 2 : i / (n - 1) * iw));
       const ys = breadthSeries.map((v) => Number.isFinite(v) ? map(v) : null);
@@ -612,42 +665,57 @@
         ctx.beginPath(); ctx.moveTo(left, map(level)); ctx.lineTo(left + iw, map(level)); ctx.stroke();
       });
       ctx.setLineDash([]);
-      ctx.beginPath();
-      let open = false;
-      ys.forEach((y, i) => {
-        if (y == null) { open = false; return; }
-        if (!open) { ctx.moveTo(xs[i], map(0)); open = true; }
-        ctx.lineTo(xs[i], y);
-      });
-      for (let i = ys.length - 1; i >= 0; i--) if (ys[i] != null) { ctx.lineTo(xs[i], map(0)); break; }
-      ctx.closePath();
-      ctx.fillStyle = "rgba(232,232,237,.08)";
-      ctx.fill();
+      ctx.fillStyle = "rgba(232,232,237,.12)";
+      let run = [];
+      const flush = () => {
+        if (run.length < 2) { run = []; return; }
+        ctx.beginPath();
+        ctx.moveTo(run[0][0], map(0));
+        run.forEach(([x, y]) => ctx.lineTo(x, y));
+        ctx.lineTo(run.at(-1)[0], map(0));
+        ctx.closePath();
+        ctx.fill();
+        run = [];
+      };
+      ys.forEach((y, i) => { if (y == null) flush(); else run.push([xs[i], y]); });
+      flush();
       strokeSeries(ctx, xs, ys, "#e8e8ed", 1.4);
       ctx.fillStyle = "#8a8a99"; ctx.font = "11px sans-serif"; ctx.textAlign = "right";
       [100, 50, 0].forEach((level) => ctx.fillText(String(level), left - 6, map(level) + 4));
-      const stamp = (day) => /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? day.slice(8) + "." + day.slice(5, 7) + "." : String(day || "");
+      const stamp = (day) => /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? day.slice(8) + "." + day.slice(5, 7) + "." : "";
+      const a = stamp(breadthDates[0]), b = stamp(breadthDates.at(-1));
       ctx.textAlign = "left";
-      ctx.fillText(stamp(breadthDates[0]), left, h - 4);
-      ctx.textAlign = "right"; ctx.fillText(stamp(breadthDates.at(-1)), left + iw, h - 4);
+      if (a && (!b || ctx.measureText(a).width + ctx.measureText(b).width + 16 < iw)) ctx.fillText(a, left, h - 4);
+      if (b) { ctx.textAlign = "right"; ctx.fillText(b, left + iw, h - 4); }
     });
-    const mco = tape && Array.isArray(tape.mco) ? tape.mco : impulseOf(((DATA.history || []).map((h) => h.breadth)).filter((v) => Number.isFinite(v)));
-    paintCanvas($("#impulseChart"), 120, (ctx, w, h) => {
+    const mco = tape && Array.isArray(tape.mco) ? tape.mco : impulseOf(((DATA.history || []).map((row) => row.breadth)).filter((v) => Number.isFinite(v)));
+    const mcoDates = tape && Array.isArray(tape.dates) && tape.dates.length === mco.length ? tape.dates : [];
+    paintCanvas($("#impulseChart"), 130, (ctx, w, h) => {
       const nums = mco.filter((v) => Number.isFinite(v));
       if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Universum-McClellan.", 12, 28); return; }
-      const left = 8, right = 8, top = 8, bottom = 8;
+      const left = 8, right = 8, top = 8, bottom = mcoDates.length ? 18 : 8;
       const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
-      const max = Math.max(...nums.map((v) => Math.abs(v)), 1);
+      let max = 1;
+      nums.forEach((v) => { const a = Math.abs(v); if (a > max) max = a; });
       const y0 = top + ih / 2;
-      const bw = Math.max(1, iw / mco.length - 0.6);
+      const slot = iw / mco.length;
+      const bw = Math.max(0.6, Math.min(6, slot * 0.72));
       ctx.strokeStyle = "#2a2a32";
       ctx.beginPath(); ctx.moveTo(left, y0); ctx.lineTo(left + iw, y0); ctx.stroke();
       mco.forEach((v, i) => {
         if (!Number.isFinite(v)) return;
-        const bh = Math.abs(v) / max * (ih / 2);
+        const bh = Math.min(ih / 2, Math.abs(v) / max * (ih / 2));
         ctx.fillStyle = v >= 0 ? "#6ee7b7" : "#f87171";
-        ctx.fillRect(left + i / mco.length * iw, v >= 0 ? y0 - bh : y0, bw, Math.max(1, bh));
+        ctx.fillRect(left + i * slot, v >= 0 ? y0 - bh : y0, bw, Math.max(1, bh));
       });
+      if (mcoDates.length) {
+        const stamp = (day) => /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? day.slice(8) + "." + day.slice(5, 7) + "." : "";
+        ctx.fillStyle = "#8a8a99"; ctx.font = "11px sans-serif";
+        const a = stamp(mcoDates[0]), b = stamp(mcoDates.at(-1));
+        ctx.textAlign = "left";
+        if (a && ctx.measureText(a).width + ctx.measureText(b).width + 16 < iw) ctx.fillText(a, left, h - 4);
+        if (b) { ctx.textAlign = "right"; ctx.fillText(b, left + iw, h - 4); }
+      }
     });
   }
   function renderOverviewBoard() {
@@ -836,12 +904,21 @@
 
   function drawChart() {
     const c = $("#mcclellanChart"); if (!c) return;
-    const s = DATA.health.series, ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, w = c.getBoundingClientRect().width, h = 160;
-    c.width = w * dpr; c.height = h * dpr; ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
-    if (!s || s.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Verlaufsdaten (data.json fehlt)", 12, 24); return; }
-    const mn = Math.min(...s), mx = Math.max(...s);
+    const s = (DATA.health && DATA.health.series) || [], ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, w = c.getBoundingClientRect().width, h = 160;
+    if (!(w >= 24) || !ctx) return;
+    c.style.height = h + "px";
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    const nums = s.filter((v) => Number.isFinite(v));
+    if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Verlaufsdaten (data.json fehlt)", 12, 24); return; }
+    let mn = nums[0], mx = nums[0];
+    nums.forEach((v) => { if (v < mn) mn = v; if (v > mx) mx = v; });
     ctx.strokeStyle = "#6ee7b7"; ctx.lineWidth = 1.5; ctx.beginPath();
-    s.forEach((v, i) => { const x = i / (s.length - 1) * w, y = h - 8 - (v - mn) / (mx - mn || 1) * (h - 16); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    let moved = false;
+    s.forEach((v, i) => {
+      if (!Number.isFinite(v)) { moved = false; return; }
+      const x = i / (s.length - 1) * w, y = h - 8 - (v - mn) / (mx - mn || 1) * (h - 16);
+      if (moved) ctx.lineTo(x, y); else { ctx.moveTo(x, y); moved = true; }
+    });
     ctx.stroke();
   }
 
@@ -2463,7 +2540,16 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
         if (event.data && event.data.type === "pulse-update") toast("Neue Version liegt bereit. Einmal neu laden.");
       });
     }
-    { let t; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { drawChart(); drawOverviewCharts(); }, 150); }); }
+    { let t; const redraw = () => { clearTimeout(t); t = setTimeout(() => { drawChart(); drawHist(); drawOverviewCharts(); }, 150); };
+      window.addEventListener("resize", redraw);
+      if (window.ResizeObserver) {
+        const watch = new ResizeObserver(redraw);
+        ["qqqChart", "breadthChart", "impulseChart", "mcclellanChart", "regimeHist"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el && el.parentElement) watch.observe(el.parentElement);
+        });
+      }
+    }
   }
 
   function boot() {
