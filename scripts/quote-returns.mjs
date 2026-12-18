@@ -1,11 +1,13 @@
 // Datumsgenaue Renditen. Futures behalten die laufende Kerze für den Overnight-Preis.
 // 1T und 1W kommen aus einem einzigen Kontrakt und enden am Kassa-Schluss (16:00 ET),
 // nicht an der fortlaufenden Reihe und nicht an der Abend-Session ab 18:00 ET.
-import { nyParts } from "./market-session.mjs";
+import { earlyCloseYmd, nyParts, nyYmd } from "./market-session.mjs";
 
 export const BASIS_LIMIT = 1.5;
-export const FUTURES = { "ES=F": "^GSPC", "NQ=F": "^IXIC" };
-const US_CASH_INDEX = new Set(["^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX"]);
+export const FUTURES = { "ES=F": "^GSPC", "NQ=F": "^NDX" };
+export const CONTINUOUS_FUTURES = new Set(["GC=F", "SI=F", "CL=F"]);
+const US_CASH_INDEX = new Set(["^GSPC", "^IXIC", "^NDX", "^DJI", "^RUT", "^VIX"]);
+const SESSION_SETTLE_MS = 3 * 60 * 60 * 1000;
 const QUARTERS = [[3, "H"], [6, "M"], [9, "U"], [12, "Z"]];
 
 export function dropsOpenCashBar(sym) {
@@ -45,27 +47,48 @@ export function quarterlySymbols(root, ymd) {
     }
   }
   list.sort((a, b) => a.expiry.localeCompare(b.expiry));
-  const at = list.findIndex((contract) => contract.expiry >= ymd);
-  const start = Math.max(0, (at < 0 ? list.length - 1 : at) - 1);
-  return list.slice(start, start + 3).map((contract) => contract.symbol);
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  const floor = new Date(Date.UTC(y, m - 1, d - 10)).toISOString().slice(0, 10);
+  return list.filter((contract) => contract.expiry >= floor).slice(0, 3).map((contract) => contract.symbol);
 }
 
-// Der Abendkurs liegt bis zu etwa 0,5 % vom 16:00-Schluss desselben Kontrakts.
-// Der benachbarte Quartalskontrakt liegt etwa 0,9 % daneben. 0,75 % trennt beides.
-const CONTRACT_MATCH = 0.0075;
+// Dieselbe Tageskerze: fortlaufende Reihe und richtiger Kontrakt liegen praktisch aufeinander.
+// 0,15 % lässt einen Druckunterschied durch und weist den nächsten Quartalskontrakt ab.
+const CONTRACT_MATCH = 0.0015;
 
-export function selectContract(liveClose, candidates) {
-  if (!(liveClose > 0)) return null;
+export function closeOnDate(rows, date) {
+  let close = null;
+  for (const row of rows || []) {
+    if (row && row.d === date && row.c > 0) close = row.c;
+  }
+  return close;
+}
+
+export function selectContract(referenceClose, candidates) {
+  if (!(referenceClose > 0)) return null;
   let best = null;
   for (const candidate of candidates || []) {
     if (!candidate || !(candidate.close > 0)) continue;
-    const gap = Math.abs(candidate.close / liveClose - 1);
+    const gap = Math.abs(candidate.close / referenceClose - 1);
     if (!best || gap < best.gap) best = { symbol: candidate.symbol, gap };
   }
   return best && best.gap < CONTRACT_MATCH ? best.symbol : null;
 }
 
-export function appendSessionClose(dailyRows, hourlyRows) {
+export function rollInWindow(continuousRows, candidates, fromDate, toDate) {
+  let prev = null;
+  for (const row of continuousRows || []) {
+    if (!row || row.d < fromDate || row.d > toDate || !(row.c > 0)) continue;
+    const options = (candidates || []).map((candidate) => ({ symbol: candidate.symbol, close: closeOnDate(candidate.rows, row.d) })).filter((candidate) => candidate.close > 0);
+    const match = selectContract(row.c, options);
+    if (!match) continue;
+    if (prev && match !== prev) return true;
+    prev = match;
+  }
+  return false;
+}
+
+export function appendSessionClose(dailyRows, hourlyRows, now = Date.now()) {
   if (!Array.isArray(dailyRows) || !dailyRows.length || !Array.isArray(hourlyRows)) return dailyRows;
   const last = [...dailyRows].reverse().find((row) => row && row.c > 0 && (row.utc || row.d));
   if (!last) return dailyRows;
@@ -79,22 +102,29 @@ export function appendSessionClose(dailyRows, hourlyRows) {
     bucket.push(row);
     byDay.set(day, bucket);
   }
-  const days = [...byDay.keys()].sort();
+  const days = [...byDay.keys()].sort().filter((day) => {
+    const session = byDay.get(day);
+    const ts = session[session.length - 1].ts;
+    return typeof ts === "number" && now - ts * 1000 >= SESSION_SETTLE_MS;
+  });
   if (!days.length) return dailyRows;
   const extra = days.map((day) => {
     const session = byDay.get(day);
     const closeBar = session[session.length - 1];
-    return { ...closeBar, o: session[0].o ?? closeBar.c };
+    // Tageskerzen von Nikkei & Co. sind auf 00:00 UTC gestempelt. d folgt dieser Konvention, utc bleibt der Börsentag.
+    const d = nyYmd(new Date(`${day}T00:00:00Z`));
+    return { ...closeBar, d, utc: day, o: session[0].o ?? closeBar.c };
   });
   return [...dailyRows, ...extra];
 }
 
 export function cashSessionClose(rows, date) {
+  const target = earlyCloseYmd(date) ? 12 * 60 : 15 * 60;
   let close = null;
   for (const row of rows || []) {
     if (!row || !(row.c > 0) || typeof row.ts !== "number") continue;
     const parts = nyParts(new Date(row.ts * 1000));
-    if (parts.ymd === date && parts.mins === 15 * 60) close = row.c;
+    if (parts.ymd === date && parts.mins === target) close = row.c;
   }
   return close;
 }
@@ -121,12 +151,15 @@ export function futureQuoteReturns(futureRows, indexRows, extras = {}) {
   } else if (cash && cash.d === end && cash.c > 0 && last && last.c > 0 && Math.abs(last.c / cash.c - 1) > 0.0015) {
     overnight = { price: last.c, change: (last.c / cash.c - 1) * 100, asOf: last.utc || last.d };
   }
+  if (extras.allowOvernight === false) overnight = null;
   return {
     through: end,
     d1: returnBetween(rows, dayFrom, end),
-    w1: returnBetween(rows, weekFrom, end),
+    w1: extras.rollWeek ? null : returnBetween(rows, weekFrom, end),
     indexDay: returnBetween(indexRows, dayFrom, end),
     indexWeek: returnBetween(indexRows, weekFrom, end),
+    basis: extras.basis || (priced === futureRows ? "continuous" : "contract"),
+    settle: extras.settle || (cash && cash.c > 0 ? (earlyCloseYmd(end) ? "13:00" : "16:00") : "daily"),
     overnight
   };
 }

@@ -3,10 +3,10 @@ import { execFileSync } from "node:child_process"; import fs from "node:fs"; imp
 import assert from "node:assert/strict";
 import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
-import { HOL, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
+import { HOL, earlyCloseYmd, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
 import { ema, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { axisDomain, buildMomentumMap, consecutiveSessions, quadrant } from "./momentum-map.mjs";
-import { BASIS_LIMIT, appendSessionClose, cashSessionClose, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, selectContract } from "./quote-returns.mjs";
+import { BASIS_LIMIT, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
@@ -62,8 +62,9 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
   if (!aligned || aligned.through !== "2026-03-13" || Math.abs(aligned.w1 - aligned.indexWeek) > 0.01) fail("Future-Woche endet nicht am Indexdatum");
   if (Math.abs(aligned.w1 - (96 / 100 - 1) * 100) > 0.01) fail("Future-Woche rechnet die Overnight-Kerze mit");
   if (!aligned.overnight || Math.abs(aligned.overnight.change - (105 / 96 - 1) * 100) > 0.01) fail("Overnight-Move fehlt");
+  if (futureQuoteReturns(future, index, { allowOvernight: false }).overnight) fail("Overnight nach einem Rollenwechsel darf nicht gegen den alten Kontrakt rechnen");
   if (dropsOpenCashBar("BTC-USD") || dropsOpenCashBar("ES=F") || dropsOpenCashBar("^N225")) fail("Krypto, Future oder Auslandsindex darf die offene Kassa-Kerze nicht verwerfen");
-  if (!dropsOpenCashBar("AAPL") || !dropsOpenCashBar("BRK-B") || !dropsOpenCashBar("BF-B") || !dropsOpenCashBar("^GSPC")) fail("US-Kassa inklusive Klassenkürzel muss die offene Kerze verwerfen");
+  if (!dropsOpenCashBar("AAPL") || !dropsOpenCashBar("BRK-B") || !dropsOpenCashBar("BF-B") || !dropsOpenCashBar("^GSPC") || !dropsOpenCashBar("^NDX")) fail("US-Kassa inklusive Klassenkürzel muss die offene Kerze verwerfen");
   const rolled = dates.map((day, i) => ({ d: day, c: i === dates.length - 1 ? 110 : 100 }));
   const oneContract = dates.map((day, i) => ({ d: day, c: i === dates.length - 1 ? 96 : 100 }));
   const sameSession = futureQuoteReturns(rolled, index, { contractRows: oneContract, cashClose: { d: "2026-03-13", c: 96 } });
@@ -75,16 +76,29 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
   if (Math.abs(afterClose.w1 - (96 / 100 - 1) * 100) > 0.01) fail("1W muss am 16:00-Schluss enden");
   const symbols = quarterlySymbols("ES=F", "2026-12-17");
   if (!symbols.includes("ESZ26.CME") || !symbols.includes("ESH27.CME")) fail("Quartalskontrakte um den 17.12.2026: " + symbols.join(","));
-  if (selectContract(7232, [{ symbol: "ESZ26.CME", close: 7170 }, { symbol: "ESH27.CME", close: 7232 }]) !== "ESH27.CME") fail("Kontrakt muss zum letzten Future-Kurs passen");
-  if (selectContract(7229, [{ symbol: "ESZ26.CME", close: 7165.5 }, { symbol: "ESH27.CME", close: 7267.75 }]) !== "ESH27.CME") fail("Abendkurs muss den 16:00-Schluss desselben Kontrakts treffen");
+  if (selectContract(7232, [{ symbol: "ESZ26.CME", close: 7170 }, { symbol: "ESH27.CME", close: 7232 }]) !== "ESH27.CME") fail("Kontrakt muss zur Tageskerze desselben Datums passen");
+  if (selectContract(7229, [{ symbol: "ESZ26.CME", close: 7165.5 }, { symbol: "ESH27.CME", close: 7267.75 }]) !== null) fail("Abendkurs darf nicht gegen einen anderen Druck der Tageskerze gematcht werden");
   if (selectContract(7229, [{ symbol: "ESZ26.CME", close: 7165.5 }]) !== null) fail("Der benachbarte Quartalskontrakt darf nicht als Treffer gelten");
-  const dailyAsia = [{ d: "2026-12-16", utc: "2026-12-16", c: 58033 }];
-  const hourlyAsia = [{ d: "2026-12-17", utc: "2026-12-17", c: 59000, o: 58100 }, { d: "2026-12-17", utc: "2026-12-17", c: 59766, o: 59000 }];
-  const filledAsia = appendSessionClose(dailyAsia, hourlyAsia);
-  if (filledAsia.length !== 2 || filledAsia.at(-1).c !== 59766 || filledAsia.at(-1).utc !== "2026-12-17") fail("Fehlender Tagesschluss muss aus der letzten Stundenkerze kommen");
-  if (appendSessionClose(filledAsia, hourlyAsia) !== filledAsia) fail("Vorhandener Tagesschluss darf nicht doppelt angehängt werden");
+  const december = dates.map((day, i) => ({ d: day, c: i === dates.length - 1 ? 100 : 100 }));
+  const march = dates.map((day, i) => ({ d: day, c: i === dates.length - 1 ? 110 : 200 }));
+  if (!rollInWindow(rolled, [{ symbol: "ESZ26.CME", rows: december }, { symbol: "ESH27.CME", rows: march }], dates.at(-6), dates.at(-1))) fail("Rollenwechsel in der Woche fehlt");
+  if (rollInWindow(oneContract, [{ symbol: "ESH27.CME", rows: oneContract }], dates.at(-6), dates.at(-1))) fail("Gleicher Kontrakt ist kein Rollenwechsel");
+  const rolledWeek = futureQuoteReturns(rolled, index, { rollWeek: true, basis: "continuous" });
+  if (!rolledWeek || rolledWeek.w1 != null || rolledWeek.basis !== "continuous") fail("Rollwoche der fortlaufenden Reihe darf keine 1W ausweisen");
+  const dailyAsia = [{ d: "2026-12-15", utc: "2026-12-16", c: 58033 }];
+  const hourlyAsia = [{ d: "2026-12-17", utc: "2026-12-17", c: 59000, o: 58100, ts: 1 }, { d: "2026-12-17", utc: "2026-12-17", c: 59766, o: 59000, ts: 2 }];
+  const filledAsia = appendSessionClose(dailyAsia, hourlyAsia, Date.parse("2026-12-18T00:00:00Z"));
+  const sessionDate = nyYmd(new Date("2026-12-17T00:00:00Z"));
+  if (filledAsia.length !== 2 || filledAsia.at(-1).c !== 59766 || filledAsia.at(-1).utc !== "2026-12-17" || filledAsia.at(-1).d !== sessionDate) fail("Fehlender Tagesschluss muss die Datumskonvention der Tageskerze tragen: " + JSON.stringify(filledAsia.at(-1)));
+  if (appendSessionClose(filledAsia, hourlyAsia, Date.parse("2026-12-18T00:00:00Z")) !== filledAsia) fail("Vorhandener Tagesschluss darf nicht doppelt angehängt werden");
+  const openHour = [{ utc: "2026-12-17", c: 59000, ts: Date.parse("2026-12-17T06:30:00Z") / 1000 }];
+  if (appendSessionClose(dailyAsia, openHour, Date.parse("2026-12-17T07:00:00Z")) !== dailyAsia) fail("Laufende Sitzung darf kein Schluss sein");
   const hourly = [{ ts: Date.parse("2026-12-16T20:00:00Z") / 1000, c: 96 }, { ts: Date.parse("2026-12-16T21:00:00Z") / 1000, c: 99 }];
   if (cashSessionClose(hourly, "2026-12-16") !== 96) fail("Kassa-Schluss ist die 15:00-ET-Stunde");
+  const half = [{ ts: Date.parse("2026-12-24T17:00:00Z") / 1000, c: 50 }, { ts: Date.parse("2026-12-24T20:00:00Z") / 1000, c: 55 }];
+  if (!earlyCloseYmd("2026-12-24") || earlyCloseYmd("2026-12-25") || earlyCloseYmd("2027-12-24") || !earlyCloseYmd("2026-11-27") || !earlyCloseYmd("2026-07-02") || earlyCloseYmd("2026-07-03")) fail("Halbtage: Heiligabend, Black Friday, Tag vor dem 4. Juli");
+  if (cashSessionClose(half, "2026-12-24") !== 50) fail("Halbtag endet um 13:00 ET");
+  if (closeOnDate(oneContract, "2026-03-13") !== 96) fail("Tagesschluss muss das Datum treffen");
   const stale = preferFreshQuote({ symbol: "^N225", price: 58033, asOf: "2026-12-16" }, { symbol: "^N225", price: 59766, asOf: "2026-12-17" });
   if (!stale.kept || stale.row.price !== 59766) fail("Älteres asOf darf einen neueren Asien-Kurs nicht überschreiben");
   if (preferFreshQuote({ symbol: "^N225", price: 59000, asOf: "2026-12-18" }, { symbol: "^N225", price: 59766, asOf: "2026-12-17" }).kept) fail("Neueres asOf muss den Kurs ersetzen");
@@ -234,7 +248,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v28")) fail("Service-Worker-Version ist nicht pulse-v28");
+if (!sw.includes("pulse-v29")) fail("Service-Worker-Version ist nicht pulse-v29");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });
@@ -270,13 +284,17 @@ if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemi
   const es = (live.quotes.us || []).find((row) => row.symbol === "ES=F");
   const spx = (live.quotes.us || []).find((row) => row.symbol === "^GSPC");
   const nq = (live.quotes.us || []).find((row) => row.symbol === "NQ=F");
-  const ixic = (live.quotes.us || []).find((row) => row.symbol === "^IXIC");
+  const ndx = (live.quotes.us || []).find((row) => row.symbol === "^NDX");
   const weekOk = (future, index, label) => {
     if (!future || !index || future.through !== index.asOf) fail(label + " endet nicht am Indexdatum: " + JSON.stringify({ through: future && future.through, asOf: index && index.asOf }));
     else if (future.w1 != null && (index.w1 == null || Math.abs(future.w1 - index.w1) > BASIS_LIMIT)) fail(label + " weicht ab: " + JSON.stringify({ future: future.w1, index: index.w1 }));
   };
   weekOk(es, spx, "ES-Woche");
-  weekOk(nq, ixic, "NQ-Woche");
+  weekOk(nq, ndx, "NQ-Woche");
+  for (const symbol of ["GC=F", "SI=F", "CL=F"]) {
+    const row = (live.quotes.cmdty || []).find((item) => item.symbol === symbol);
+    if (!row || row.basis !== "continuous") fail(symbol + " ist nicht als fortlaufend gekennzeichnet");
+  }
   const row = (live.screener || []).find((item) => item.atrExt <= 5 && Math.abs(item.distEma20) <= 3);
   if (!row) fail("Kein einstiegsnaher Screener-Titel");
   const mrna = localAnswer(live, "Hat " + row.ticker + " eine Kaufzone?");

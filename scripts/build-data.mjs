@@ -2,12 +2,12 @@
 // Test ohne Netz: MOCK=1 OUT=/tmp/data.json node scripts/build-data.mjs
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
-import { nyYmd, cashSessionClosed, nyseHolidays } from "./market-session.mjs";
+import { nyYmd, cashSessionClosed, earlyCloseYmd, nyseHolidays } from "./market-session.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
-import { BASIS_LIMIT, FUTURES, appendSessionClose, cashSessionClose, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, selectContract } from "./quote-returns.mjs";
+import { BASIS_LIMIT, CONTINUOUS_FUTURES, FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
@@ -27,11 +27,12 @@ const REGIME_ETFS = CFG.regimeEtfs || ["SPY", "QQQ", "IWM", "DIA", "XLF", "XLE",
 // Die 10 größten US-Titel nach Marktkapitalisierung (FTSE Russell, Rank-Day 30.10.2026) – bei Bedarf anpassen
 const MEGA = CFG.mega || ["AAPL","NVDA","MSFT","GOOGL","AMZN","SPCX","TSLA","META","AVGO","LLY"];
 const QUOTES = {
-  us: [["^GSPC","S&P 500"],["^IXIC","Nasdaq Composite"],["^DJI","Dow Jones"],["^RUT","Russell 2000"],["QQQ","QQQ"],["ES=F","ES Future"],["NQ=F","NQ Future"]],
+  us: [["^GSPC","S&P 500"],["^IXIC","Nasdaq Composite"],["^NDX","Nasdaq 100"],["^DJI","Dow Jones"],["^RUT","Russell 2000"],["QQQ","QQQ"],["ES=F","ES Future"],["NQ=F","NQ Future"]],
   global: [["^GDAXI","DAX 40"],["^FCHI","CAC 40"],["^FTSE","FTSE 100"],["^N225","Nikkei 225"],["^HSI","Hang Seng"]],
   cmdty: [["GC=F","Gold"],["SI=F","Silber"],["CL=F","WTI Crude"],["EURUSD=X","EUR/USD"],["^VIX","VIX"]]
 };
 let fails = 0; // fehlgeschlagene Abrufe (nach Yahoo + optional Twelve Data) → meta.partial
+let quoteExtra = 0, quoteMiss = 0;
 let srcYahoo = 0, srcTwelve = 0;
 const TD_KEY = process.env.TWELVE_DATA_KEY || "";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -72,7 +73,9 @@ async function requestYahoo(sym, range = "1y", interval = "1d") {
         return { d: nyYmd(at), utc: at.toISOString().slice(0, 10), ts, o: q.open?.[i] ?? close, c: close, h: q.high?.[i] ?? close, l: q.low?.[i] ?? close, v: q.volume?.[i] };
       }).filter(Boolean);
       if (rows.length < min) throw 0;
-      return { rows: settleBars(rows, sym), name: res.meta.shortName || sym };
+      const lastTs = res.timestamp.at(-1);
+      const pending = q.close.at(-1) == null && lastTs ? new Date(lastTs * 1000).toISOString().slice(0, 10) : null;
+      return { rows: settleBars(rows, sym), name: res.meta.shortName || sym, pending };
     } catch { await sleep(800 * (t + 1)); }
   }
   return null;
@@ -304,26 +307,38 @@ const etfs = E.map((u) => ({ ...row(u), name: u.name, rel: spy ? r2(u.r21 - spy.
 const martin = { etfs, mega, leader, themeCount, potent, premarket, premktAt: new Date().toISOString() };
 
 async function futureAlignment(symbol, liveRows, indexRows) {
-  if (MOCK || !FUTURES[symbol] || !liveRows || !indexRows) return null;
-  const live = liveRows.at(-1);
-  const candidates = await Promise.all(quarterlySymbols(symbol, nyYmd()).map(async (contract) => {
+  if (MOCK || !FUTURES[symbol] || !liveRows || !indexRows || indexRows.length < 6) return null;
+  const end = indexRows.at(-1) && indexRows.at(-1).d;
+  if (!end) return null;
+  const weekFrom = indexRows.at(-6).d;
+  const reference = closeOnDate(liveRows, end);
+  const candidates = (await Promise.all(quarterlySymbols(symbol, end).map(async (contract) => {
+    quoteExtra += 1;
     const pack = await candlesYahoo(contract, "3mo");
     const rows = pack && pack.rows;
-    return rows && rows.length ? { symbol: contract, close: rows.at(-1).c, rows } : null;
-  }));
-  const chosen = selectContract(live && live.c, candidates.filter(Boolean));
+    if (!rows || !rows.length) { quoteMiss += 1; console.warn(`${symbol}: ${contract} ohne Tageskerze`); return null; }
+    return { symbol: contract, close: closeOnDate(rows, end), rows };
+  }))).filter(Boolean);
+  const chosen = selectContract(reference, candidates);
   const contract = candidates.find((item) => item && item.symbol === chosen);
-  const priced = contract ? contract.rows : liveRows;
-  if (chosen) console.log(`Future ${symbol}: 1T/1W aus ${chosen} bis zum Kassa-Schluss`);
-  else console.warn(`Future ${symbol}: kein passender Kontrakt, Rendite aus der fortlaufenden Reihe`);
+  const basis = chosen ? "contract" : "continuous";
+  const rollWeek = basis === "continuous" && rollInWindow(liveRows, candidates, weekFrom, end);
+  if (chosen) console.log(`Future ${symbol}: 1T/1W aus ${chosen}, Tageskerze ${end}`);
+  else console.warn(`Future ${symbol}: kein Kontrakt zur Tageskerze ${end}${rollWeek ? ", Rollwoche, 1W leer" : ""}, fortlaufende Reihe`);
+  quoteExtra += 1;
   const hourly = await candlesYahoo(chosen || symbol, "10d", "1h");
-  const end = indexRows.at(-1) && indexRows.at(-1).d;
+  if (!hourly) { quoteMiss += 1; console.warn(`${symbol}: keine Stundenkerzen`); }
   const close = cashSessionClose(hourly && hourly.rows, end);
-  return futureQuoteReturns(liveRows, indexRows, { contractRows: priced, cashClose: close ? { d: end, c: close } : null });
+  const settle = close ? (earlyCloseYmd(end) ? "13:00" : "16:00") : "daily";
+  if (!close) console.warn(`${symbol}: keine Kassa-Stundenkerze am ${end}, Rendite aus der Tageskerze`);
+  const last = liveRows.at(-1);
+  const sameInstrument = !contract || !last || !!selectContract(last.c, [{ symbol: contract.symbol, close: closeOnDate(contract.rows, last.d) }]);
+  if (contract && !sameInstrument) console.warn(`${symbol}: letzter Kurs ist nicht mehr ${contract.symbol}, Overnight bleibt leer`);
+  return futureQuoteReturns(liveRows, indexRows, { contractRows: contract ? contract.rows : null, cashClose: close ? { d: end, c: close } : null, basis, rollWeek, settle, allowOvernight: sameInstrument });
 }
 const quotes = {};
 for (const [g, list] of Object.entries(QUOTES)) {
-  const loaded = await pool(list, async ([symbol, name]) => ({ name, symbol, rows: (await candles(symbol))?.rows || null }), 3);
+  const loaded = await pool(list, async ([symbol, name]) => { const pack = await candles(symbol); return { name, symbol, rows: pack?.rows || null, pending: pack?.pending || null }; }, 3);
   const bySym = new Map(loaded.filter((item) => item.rows).map((item) => [item.symbol, item.rows]));
   const stored = new Map(((prev.quotes && prev.quotes[g]) || []).map((row) => [row.symbol, row]));
   const built = [];
@@ -335,35 +350,43 @@ for (const [g, list] of Object.entries(QUOTES)) {
       built.push(kept.row);
       continue;
     }
-    if (!dropsOpenCashBar(item.symbol) && !item.symbol.includes("=")) {
+    const lastUtc = item.rows.at(-1).utc || item.rows.at(-1).d;
+    if (!dropsOpenCashBar(item.symbol) && !item.symbol.includes("=") && item.pending && lastUtc < item.pending) {
+      quoteExtra += 1;
       const hourly = await candlesYahoo(item.symbol, "5d", "1h");
+      if (!hourly) { quoteMiss += 1; console.warn(`${item.symbol}: Stundenkerze für den fehlenden Tagesschluss fehlt`); }
       const completed = appendSessionClose(item.rows, hourly && hourly.rows);
       if (completed !== item.rows) {
         const added = completed.at(-1);
-        console.log(`${item.symbol}: Tagesschluss aus der Stundenkerze ${added.utc || added.d} ${added.c}`);
+        console.log(`${item.symbol}: Tagesschluss aus der Stundenkerze ${added.utc} ${added.c}`);
         item.rows = completed;
-      }
+      } else console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`);
     }
     const closes = item.rows.map((row) => row.c);
     let d1 = ret(closes, 1), w1 = ret(closes, 5), through = null, overnight = null;
+    let basis = CONTINUOUS_FUTURES.has(item.symbol) ? "continuous" : null;
+    let settle = null;
     const aligned = await futureAlignment(item.symbol, item.rows, bySym.get(FUTURES[item.symbol]));
     if (aligned) {
       d1 = aligned.d1;
       w1 = aligned.w1;
       through = aligned.through;
+      basis = aligned.basis || basis;
+      settle = aligned.settle;
       if (aligned.d1 != null && aligned.indexDay != null && Math.abs(aligned.d1 - aligned.indexDay) > BASIS_LIMIT) d1 = null;
       if (aligned.w1 != null && aligned.indexWeek != null && Math.abs(aligned.w1 - aligned.indexWeek) > BASIS_LIMIT) w1 = null;
       if (aligned.overnight) overnight = { price: r2(aligned.overnight.price, 4), change: r2(aligned.overnight.change, 2), asOf: aligned.overnight.asOf };
     }
     const last = item.rows.at(-1);
     const asOf = dropsOpenCashBar(item.symbol) ? last.d : (last.utc || last.d);
-    const fresh = { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
+    const fresh = { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(basis ? { basis } : {}), ...(settle ? { settle } : {}), ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
     const kept = preferFreshQuote(fresh, previous);
     if (kept.kept) console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`);
     built.push(kept.row);
   }
   quotes[g] = built;
 }
+console.log(`Quotes: ${quoteExtra} Zusatzabrufe, ${quoteMiss} ohne Kerze`);
 
 // Earnings-Kalender (Finnhub, optional): Secret FINNHUB_KEY in der Action setzen; bei Fehler bleibt der alte Stand
 let earnings = prev.earnings || null;

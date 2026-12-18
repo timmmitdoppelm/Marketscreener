@@ -16,6 +16,7 @@ export function validate(d) {
   }
   if (r && r.rspVsSpy != null && typeof r.rspVsSpy !== "number") e.push("regime.rspVsSpy");
   for (const k of ["narratives", "opportunities", "screener"]) need(d, k, "array");
+  // scan bleibt nur für ältere Archive gültig. Neue Stände tragen die Setup-Felder am Universum.
   if (d.scan != null && (!Array.isArray(d.scan) || d.scan.some((row) => !row || typeof row.ticker !== "string" || !Number.isFinite(row.close)))) e.push("scan: erwartet Titel mit Kurs");
   const q = need(d, "quotes", "object"); for (const g of ["us", "global", "cmdty"]) {
     const rows = need(q, g, "array", "quotes.");
@@ -23,6 +24,8 @@ export function validate(d) {
     rows.forEach((row, i) => {
       if (row && row.overnight != null && (!is(row.overnight, "object") || !Number.isFinite(row.overnight.price) || !Number.isFinite(row.overnight.change))) e.push(`quotes.${g}[${i}].overnight`);
       if (row && row.through != null && !/^\d{4}-\d{2}-\d{2}$/.test(row.through)) e.push(`quotes.${g}[${i}].through`);
+      if (row && row.basis != null && !["contract", "continuous"].includes(row.basis)) e.push(`quotes.${g}[${i}].basis`);
+      if (row && row.settle != null && !["16:00", "13:00", "daily"].includes(row.settle)) e.push(`quotes.${g}[${i}].settle`);
     });
   }
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");
@@ -48,7 +51,13 @@ export function validate(d) {
   });
   if (is(d.martin, "object")) for (const k of ["leader", "potent", "premarket", "mega", "etfs"]) if (!Array.isArray(d.martin[k])) e.push(`martin.${k}: erwartet array`);
   if (d.meta && d.meta.holidays != null && (!Array.isArray(d.meta.holidays) || d.meta.holidays.some((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day)))) e.push("meta.holidays: erwartet Datumsliste");
-  if (d.universe != null && (!Array.isArray(d.universe) || d.universe.some((row) => !row || typeof row.ticker !== "string"))) e.push("universe: erwartet Titel mit ticker");
+  if (d.universe != null && !Array.isArray(d.universe)) e.push("universe: erwartet array");
+  if (Array.isArray(d.universe)) d.universe.forEach((row, i) => {
+    if (!row || typeof row.ticker !== "string") { e.push(`universe[${i}]: erwartet Titel mit ticker`); return; }
+    if (row.adr == null && row.perf6m == null && row.rs == null) return;
+    if (!("adr" in row) || !("dv" in row) || !("perf6m" in row) || typeof row.stack !== "boolean" || row.price == null) e.push(`universe[${i}]: Setup ohne ADR, Umsatz, 6M oder EMA-Stapel`);
+    for (const key of ["adr", "dv", "perf6m", "rs", "price"]) if (row[key] != null && !Number.isFinite(row[key])) e.push(`universe[${i}].${key}`);
+  });
   if (d.momentumMap != null) {
     if (!is(d.momentumMap, "object") || !Array.isArray(d.momentumMap.points)) e.push("momentumMap.points");
     if (d.momentumMap.xDomain != null && !(Number.isFinite(d.momentumMap.xDomain.min) && Number.isFinite(d.momentumMap.xDomain.max) && d.momentumMap.xDomain.step > 0)) e.push("momentumMap.xDomain");

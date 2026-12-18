@@ -101,6 +101,25 @@ export function nextYmd(ymd) {
   return ymdUTC(new Date(Date.UTC(year, month - 1, day + 1)));
 }
 
+function previousWeekday(ymd) {
+  const [year, month, day] = ymd.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  do { date.setUTCDate(date.getUTCDate() - 1); } while (date.getUTCDay() === 0 || date.getUTCDay() === 6);
+  return ymdUTC(date);
+}
+
+/** NYSE-Halbtag, Schluss 13:00 ET: Tag vor dem 4. Juli, Freitag nach Thanksgiving, Heiligabend wenn gehandelt wird. */
+export function earlyCloseYmd(ymd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || "")) || HOL.has(ymd)) return false;
+  const [year, month, day] = ymd.split("-").map(Number);
+  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  if (dow === 0 || dow === 6) return false;
+  if (month === 12 && day === 24) return true;
+  if (ymd === nextYmd(nthWeekday(year, 11, 4, 4))) return true;
+  const july4 = observed(year, 7, 4);
+  return !!(july4 && ymd === previousWeekday(july4));
+}
+
 export function isExtendedWeek(d = new Date()) {
   const { ymd, day, mins } = nyParts(d);
   if (HOL.has(ymd)) return false;

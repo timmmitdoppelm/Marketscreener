@@ -369,17 +369,26 @@
   // ═══════════════════════════════════════════════════════════
   // RENDER
   // ═══════════════════════════════════════════════════════════
+  function quoteMarks(r) {
+    const bits = [];
+    if (r.basis === "contract") bits.push("Kontrakt");
+    if (r.basis === "continuous") bits.push("fortlaufend");
+    if (r.settle === "13:00") bits.push("Halbtag 13:00");
+    if (r.settle === "daily") bits.push("Tageskerze");
+    return bits;
+  }
   function renderTable(id, rows) {
     const tbody = $(`#${id} tbody`);
     if (!tbody) return;
     tbody.innerHTML = rows.map((r) => {
       const inv = r.symbol === "^VIX";
+      const settleTitle = r.settle === "13:00" ? "Kassa-Schluss 13:00 ET" : r.settle === "daily" ? "Tageskerze, ohne Kassa-Schluss" : "Kassa-Schluss";
       return `
       <tr>
-        <td>${esc(r.name)}${r.asOf ? `<div class="muted" style="font-size:11px">${esc(r.asOf)}</div>` : ""}</td>
+        <td>${esc(r.name)}${r.asOf ? `<div class="muted" style="font-size:11px;white-space:nowrap">${esc(fmtDay(r.asOf))}</div>` : ""}${quoteMarks(r).map((bit) => `<div class="muted" style="font-size:11px;white-space:nowrap">${esc(bit)}</div>`).join("")}</td>
         <td>${fmtPrice(r.price, /=X$/.test(r.symbol || "") ? 4 : undefined)}${r.overnight ? `<div class="muted" style="font-size:11px">Overnight ${fmtPct(r.overnight.change)}</div>` : ""}</td>
         <td class="${pctClass(r.d1, inv)}">${fmtPct(r.d1)}</td>
-        <td class="${pctClass(r.w1, inv)}">${r.w1 != null ? fmtPct(r.w1) : "—"}${r.through ? `<div class="muted" style="font-size:11px;white-space:nowrap" title="Kassa-Schluss ${esc(r.through)}">${esc(fmtDay(r.through))}</div>` : ""}</td>
+        <td class="${pctClass(r.w1, inv)}">${r.w1 != null ? fmtPct(r.w1) : "—"}${r.through ? `<div class="muted" style="font-size:11px;white-space:nowrap" title="${esc(settleTitle)} ${esc(r.through)}">${esc(fmtDay(r.through))}</div>` : ""}</td>
       </tr>`;
     }).join("");
   }
@@ -969,6 +978,7 @@
       by.set(t, row);
     };
     (DATA.universe || []).forEach((r) => { if (r.rs != null || r.adr != null || r.perf1m != null) absorb(r, "Universum"); });
+    // Ältere data.json hat die Setup-Felder noch unter scan. Neue Stände nicht.
     (DATA.scan || []).forEach((r) => absorb(r, "Universum"));
     (DATA.screener || []).forEach((r) => absorb(r, "Screener"));
     (DATA.opportunities || []).forEach((r) => absorb(r, "Opp"));
