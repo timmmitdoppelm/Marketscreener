@@ -1,3 +1,12 @@
+## 2026-12-18 – Futures-Basis, Halbtag und sichtbare Fallbacks
+
+- ES und NQ: ein Quartalskontrakt, dessen Tagesschluss am Indexdatum innerhalb von 0,15 % an der fortlaufenden Kerze liegt. 1T und 1W enden am Kassa-Schluss 16:00 ET. Ohne Treffer steht `basis: "continuous"`; in einer Rollwoche bleibt 1W leer.
+- Overnight nur, solange der letzte Kurs noch derselbe Kontrakt ist. An der Quartalsgrenze (Abendkurs schon der nächste Kontrakt) bleibt Overnight leer.
+- Halbtag 13:00 ET am 3. Juli nur, wenn der 3. und der 4. Juli Werktage sind. Der 2.7.2026, der 2.7.2027 und der 1.7.2022 sind volle Tage. Dazu Black Friday und Heiligabend, sofern gehandelt wird.
+- Öl bleibt fortlaufend. In der Rollwoche (Monatswechsel, z. B. `CLF27.NYM` auf `CLG27.NYM`) wird 1W ausgeblendet, am Rolltag auch 1T. Gold und Silber bleiben mit ausgewiesener Woche als fortlaufend gekennzeichnet.
+- `meta.quoteExtra`, `meta.quoteMiss` und `meta.quoteFallback` zählen Zusatzabrufe, fehlende Kerzen und Fallbacks. Banner und `verify-pages` warnen, wenn eine Kerze fehlt oder ein Fallback greift.
+- Service Worker `pulse-v30`.
+
 ## 2026-12-14 – Rechner, Datenaktualisierung und Bedienung
 
 - Positionsrechner: prüft Pflichtfelder und Stop-Reihenfolge; die auf ganze Stücke verteilten Stops bleiben innerhalb des Risikobudgets. Der Plan zeigt die tatsächlichen Anteile und den geplanten Verlust.

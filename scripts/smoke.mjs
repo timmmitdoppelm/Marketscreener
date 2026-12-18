@@ -6,7 +6,7 @@ import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, earlyCloseYmd, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
 import { ema, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { axisDomain, buildMomentumMap, consecutiveSessions, quadrant } from "./momentum-map.mjs";
-import { BASIS_LIMIT, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
+import { BASIS_LIMIT, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
@@ -96,8 +96,19 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
   const hourly = [{ ts: Date.parse("2026-12-16T20:00:00Z") / 1000, c: 96 }, { ts: Date.parse("2026-12-16T21:00:00Z") / 1000, c: 99 }];
   if (cashSessionClose(hourly, "2026-12-16") !== 96) fail("Kassa-Schluss ist die 15:00-ET-Stunde");
   const half = [{ ts: Date.parse("2026-12-24T17:00:00Z") / 1000, c: 50 }, { ts: Date.parse("2026-12-24T20:00:00Z") / 1000, c: 55 }];
-  if (!earlyCloseYmd("2026-12-24") || earlyCloseYmd("2026-12-25") || earlyCloseYmd("2027-12-24") || !earlyCloseYmd("2026-11-27") || !earlyCloseYmd("2026-07-02") || earlyCloseYmd("2026-07-03")) fail("Halbtage: Heiligabend, Black Friday, Tag vor dem 4. Juli");
+  if (!earlyCloseYmd("2026-12-24") || earlyCloseYmd("2026-12-25") || earlyCloseYmd("2027-12-24") || !earlyCloseYmd("2026-11-27")) fail("Halbtage: Heiligabend und Black Friday");
+  if (earlyCloseYmd("2026-07-02") || earlyCloseYmd("2027-07-02") || earlyCloseYmd("2022-07-01") || earlyCloseYmd("2026-07-03") || !earlyCloseYmd("2025-07-03") || !earlyCloseYmd("2028-07-03")) fail("4. Juli: Halbtag nur am 3. Juli, wenn der 4. Juli auch ein Werktag ist");
   if (cashSessionClose(half, "2026-12-24") !== 50) fail("Halbtag endet um 13:00 ET");
+  const julyFull = [{ ts: Date.parse("2026-07-02T16:00:00Z") / 1000, c: 12 }, { ts: Date.parse("2026-07-02T19:00:00Z") / 1000, c: 16 }];
+  if (cashSessionClose(julyFull, "2026-07-02") !== 16) fail("2.7.2026 ist ein voller Handelstag, Schluss 16:00 ET");
+  const oilDates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
+  const oil = oilDates.map((day, i) => ({ d: day, c: i === oilDates.length - 1 ? 80.64 : 81.51 }));
+  const january = oilDates.map((day, i) => ({ d: day, c: i === oilDates.length - 1 ? 81.23 : 81.51 }));
+  const february = oilDates.map((day, i) => ({ d: day, c: i === oilDates.length - 1 ? 80.64 : 80.91 }));
+  const oilContracts = [{ symbol: "CLF27.NYM", rows: january }, { symbol: "CLG27.NYM", rows: february }];
+  if (monthlySymbols("CL=F", "2026-12-18").join() !== "CLF27.NYM,CLG27.NYM") fail("Öl-Kontrakte am 18.12.2026: " + monthlySymbols("CL=F", "2026-12-18").join(","));
+  if (!rollInWindow(oil, oilContracts, oilDates[0], oilDates.at(-1)) || !rollInWindow(oil, oilContracts, oilDates.at(-2), oilDates.at(-1))) fail("Öl-Rollenwechsel am letzten Tag fehlt");
+  if (rollInWindow(oil.slice(0, -1), oilContracts, oilDates[0], oilDates.at(-2))) fail("Öl vor dem Rollenwechsel darf keine Rollwoche sein");
   if (closeOnDate(oneContract, "2026-03-13") !== 96) fail("Tagesschluss muss das Datum treffen");
   const stale = preferFreshQuote({ symbol: "^N225", price: 58033, asOf: "2026-12-16" }, { symbol: "^N225", price: 59766, asOf: "2026-12-17" });
   if (!stale.kept || stale.row.price !== 59766) fail("Älteres asOf darf einen neueren Asien-Kurs nicht überschreiben");
@@ -248,7 +259,7 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v29")) fail("Service-Worker-Version ist nicht pulse-v29");
+if (!sw.includes("pulse-v30")) fail("Service-Worker-Version ist nicht pulse-v30");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });
@@ -277,6 +288,7 @@ if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodi
 if (!d.episodic || !d.episodic.backtest || !d.episodic.backtest.video) fail("MOCK-Datenlauf ohne Episodic-Backtest");
 if (!Array.isArray(d.meta.holidays) || d.meta.holidays.join() !== [...HOL].join()) fail("Feiertage im Datenstand weichen vom Generator ab");
 if (d.meta.method !== 2 || d.history.at(-1).method !== 2) fail("Datenstand ohne Berechnungsmethode");
+if (![d.meta.quoteExtra, d.meta.quoteMiss, d.meta.quoteFallback].every((n) => Number.isInteger(n) && n >= 0)) fail("Quote-Zähler fehlen im MOCK-Datenstand");
 const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {
@@ -291,6 +303,9 @@ if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemi
   };
   weekOk(es, spx, "ES-Woche");
   weekOk(nq, ndx, "NQ-Woche");
+  for (const key of ["quoteExtra", "quoteMiss", "quoteFallback"]) {
+    if (!Number.isInteger(live.meta[key]) || live.meta[key] < 0) fail("meta." + key + " fehlt im Datenstand");
+  }
   for (const symbol of ["GC=F", "SI=F", "CL=F"]) {
     const row = (live.quotes.cmdty || []).find((item) => item.symbol === symbol);
     if (!row || row.basis !== "continuous") fail(symbol + " ist nicht als fortlaufend gekennzeichnet");

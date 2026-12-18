@@ -37,6 +37,9 @@ async function check(attempt) {
   console.log("source:", meta.source || "—", "| generated:", meta.generated, "| age_h:", hours.toFixed(2));
   console.log("extended_week_23_5:", tradingWeek, "| regime:", regime.state, regime.score);
   if (meta.partial) console.warn("WARN: meta.partial=true, failed=", meta.failed);
+  if ((meta.quoteMiss || 0) > 0 || (meta.quoteFallback || 0) > 0) {
+    console.warn(`WARN: Futures quoteExtra=${meta.quoteExtra ?? "—"} quoteMiss=${meta.quoteMiss ?? "—"} quoteFallback=${meta.quoteFallback ?? "—"}`);
+  }
   console.log(expected ? "OK: data.json stimmt mit dem Pages-Artefakt überein" : "OK: Pages-Daten frisch genug");
 }
 

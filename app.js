@@ -2248,6 +2248,8 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       else if (hrs > lim) txt = `Datenstand veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
       else { cls = "ok"; txt = `Datenstand · ${when}${sessionNote}`; }
       if (META.partial) { cls = "warn"; txt += ` · Teilweise Daten (${META.failed ?? "?"} Abrufe fehlgeschlagen)`; }
+      const quoteMiss = META.quoteMiss || 0, quoteFallback = META.quoteFallback || 0;
+      if (quoteMiss > 0 || quoteFallback > 0) { cls = "warn"; txt += ` · Futures-Fallback ${quoteFallback}×, ${quoteMiss} ohne Kerze`; }
     }
     b.className = "status-banner " + cls; b.textContent = txt;
   }

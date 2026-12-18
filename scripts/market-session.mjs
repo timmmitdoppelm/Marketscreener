@@ -101,14 +101,7 @@ export function nextYmd(ymd) {
   return ymdUTC(new Date(Date.UTC(year, month - 1, day + 1)));
 }
 
-function previousWeekday(ymd) {
-  const [year, month, day] = ymd.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  do { date.setUTCDate(date.getUTCDate() - 1); } while (date.getUTCDay() === 0 || date.getUTCDay() === 6);
-  return ymdUTC(date);
-}
-
-/** NYSE-Halbtag, Schluss 13:00 ET: Tag vor dem 4. Juli, Freitag nach Thanksgiving, Heiligabend wenn gehandelt wird. */
+/** NYSE-Halbtag, Schluss 13:00 ET. Der 3. Juli zählt nur, wenn der 3. und der 4. Juli Werktage sind. Dazu der Freitag nach Thanksgiving und Heiligabend, sofern gehandelt wird. */
 export function earlyCloseYmd(ymd) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || "")) || HOL.has(ymd)) return false;
   const [year, month, day] = ymd.split("-").map(Number);
@@ -116,8 +109,9 @@ export function earlyCloseYmd(ymd) {
   if (dow === 0 || dow === 6) return false;
   if (month === 12 && day === 24) return true;
   if (ymd === nextYmd(nthWeekday(year, 11, 4, 4))) return true;
-  const july4 = observed(year, 7, 4);
-  return !!(july4 && ymd === previousWeekday(july4));
+  if (month !== 7 || day !== 3) return false;
+  const july4 = new Date(Date.UTC(year, 6, 4)).getUTCDay();
+  return july4 >= 1 && july4 <= 5;
 }
 
 export function isExtendedWeek(d = new Date()) {

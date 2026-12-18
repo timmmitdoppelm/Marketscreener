@@ -1,7 +1,7 @@
 // Datumsgenaue Renditen. Futures behalten die laufende Kerze für den Overnight-Preis.
 // 1T und 1W kommen aus einem einzigen Kontrakt und enden am Kassa-Schluss (16:00 ET),
 // nicht an der fortlaufenden Reihe und nicht an der Abend-Session ab 18:00 ET.
-import { earlyCloseYmd, nyParts, nyYmd } from "./market-session.mjs";
+import { HOL, earlyCloseYmd, nyParts, nyYmd } from "./market-session.mjs";
 
 export const BASIS_LIMIT = 1.5;
 export const FUTURES = { "ES=F": "^GSPC", "NQ=F": "^NDX" };
@@ -34,6 +34,52 @@ function thirdFriday(year, month) {
   const dow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
   const day = 1 + ((5 - dow + 7) % 7) + 14;
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+const CL_MONTHS = "FGHJKMNQUVXZ";
+
+function shiftYmd(ymd, days) {
+  const [year, month, day] = String(ymd).split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+function businessDay(ymd) {
+  const [year, month, day] = String(ymd).split("-").map(Number);
+  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return dow !== 0 && dow !== 6 && !HOL.has(ymd);
+}
+
+// CL verfällt drei Handelstage vor dem 25. des Vormonats, vier wenn der 25. kein Handelstag ist.
+function crudeExpiry(year, month) {
+  const prior = new Date(Date.UTC(year, month - 1, 1));
+  prior.setUTCMonth(prior.getUTCMonth() - 1);
+  const anchor = new Date(Date.UTC(prior.getUTCFullYear(), prior.getUTCMonth(), 25)).toISOString().slice(0, 10);
+  let left = businessDay(anchor) ? 3 : 4;
+  let cursor = anchor;
+  while (left > 0) {
+    cursor = shiftYmd(cursor, -1);
+    if (businessDay(cursor)) left -= 1;
+  }
+  return cursor;
+}
+
+export function monthlySymbols(root, ymd) {
+  const prefix = String(root || "").replace(/=F$/, "");
+  const [year, month] = String(ymd).split("-").map(Number);
+  if (!prefix || !Number.isInteger(year) || !Number.isInteger(month)) return [];
+  const list = [];
+  for (let offset = -2; offset <= 4; offset++) {
+    const date = new Date(Date.UTC(year, month - 1 + offset, 1));
+    const contractYear = date.getUTCFullYear();
+    const contractMonth = date.getUTCMonth() + 1;
+    list.push({
+      expiry: crudeExpiry(contractYear, contractMonth),
+      symbol: `${prefix}${CL_MONTHS[contractMonth - 1]}${String(contractYear).slice(2)}.NYM`
+    });
+  }
+  list.sort((a, b) => a.expiry.localeCompare(b.expiry));
+  const floor = shiftYmd(ymd, -10);
+  return list.filter((contract) => contract.expiry >= floor).slice(0, 2).map((contract) => contract.symbol);
 }
 
 export function quarterlySymbols(root, ymd) {

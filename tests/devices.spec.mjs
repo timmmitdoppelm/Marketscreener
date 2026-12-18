@@ -33,6 +33,7 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await expect(page.locator("#execRegimeValue")).not.toHaveText("—", { timeout: 15000 });
   await expect(page.locator("#tableUS tbody tr")).not.toHaveCount(0);
   await expect(page.getByText("Kassa-Schluss 16:00 ET")).toBeVisible();
+  await expect(page.getByText("bei Öl bleibt 1W in der Rollwoche leer")).toBeVisible();
   await expect(page.locator("#tableUS")).toContainText("Nasdaq 100");
   await expect(page.locator("#tableUS")).toContainText("Kontrakt");
   await expect(page.locator("#tableCmdty")).toContainText("fortlaufend");

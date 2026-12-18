@@ -7,7 +7,7 @@ import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
-import { BASIS_LIMIT, CONTINUOUS_FUTURES, FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
+import { BASIS_LIMIT, CONTINUOUS_FUTURES, FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
 // Optional: config.json im Repo-Root überschreibt { themes, mega, thresholds } (siehe config.example.json)
@@ -32,7 +32,7 @@ const QUOTES = {
   cmdty: [["GC=F","Gold"],["SI=F","Silber"],["CL=F","WTI Crude"],["EURUSD=X","EUR/USD"],["^VIX","VIX"]]
 };
 let fails = 0; // fehlgeschlagene Abrufe (nach Yahoo + optional Twelve Data) → meta.partial
-let quoteExtra = 0, quoteMiss = 0;
+let quoteExtra = 0, quoteMiss = 0, quoteFallback = 0;
 let srcYahoo = 0, srcTwelve = 0;
 const TD_KEY = process.env.TWELVE_DATA_KEY || "";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -323,6 +323,7 @@ async function futureAlignment(symbol, liveRows, indexRows) {
   const contract = candidates.find((item) => item && item.symbol === chosen);
   const basis = chosen ? "contract" : "continuous";
   const rollWeek = basis === "continuous" && rollInWindow(liveRows, candidates, weekFrom, end);
+  if (!chosen) quoteFallback += 1;
   if (chosen) console.log(`Future ${symbol}: 1T/1W aus ${chosen}, Tageskerze ${end}`);
   else console.warn(`Future ${symbol}: kein Kontrakt zur Tageskerze ${end}${rollWeek ? ", Rollwoche, 1W leer" : ""}, fortlaufende Reihe`);
   quoteExtra += 1;
@@ -330,11 +331,37 @@ async function futureAlignment(symbol, liveRows, indexRows) {
   if (!hourly) { quoteMiss += 1; console.warn(`${symbol}: keine Stundenkerzen`); }
   const close = cashSessionClose(hourly && hourly.rows, end);
   const settle = close ? (earlyCloseYmd(end) ? "13:00" : "16:00") : "daily";
-  if (!close) console.warn(`${symbol}: keine Kassa-Stundenkerze am ${end}, Rendite aus der Tageskerze`);
+  if (!close) { quoteFallback += 1; console.warn(`${symbol}: keine Kassa-Stundenkerze am ${end}, Rendite aus der Tageskerze`); }
   const last = liveRows.at(-1);
   const sameInstrument = !contract || !last || !!selectContract(last.c, [{ symbol: contract.symbol, close: closeOnDate(contract.rows, last.d) }]);
-  if (contract && !sameInstrument) console.warn(`${symbol}: letzter Kurs ist nicht mehr ${contract.symbol}, Overnight bleibt leer`);
-  return futureQuoteReturns(liveRows, indexRows, { contractRows: contract ? contract.rows : null, cashClose: close ? { d: end, c: close } : null, basis, rollWeek, settle, allowOvernight: sameInstrument });
+  if (contract && !sameInstrument) { quoteFallback += 1; console.warn(`${symbol}: letzter Kurs ist nicht mehr ${contract.symbol}, Overnight bleibt leer`); }
+  else if (rollWeek) console.warn(`${symbol}: Rollwoche, Overnight bleibt leer`);
+  return futureQuoteReturns(liveRows, indexRows, { contractRows: contract ? contract.rows : null, cashClose: close ? { d: end, c: close } : null, basis, rollWeek, settle, allowOvernight: sameInstrument && !rollWeek });
+}
+
+async function commodityRoll(symbol, liveRows) {
+  if (MOCK || symbol !== "CL=F" || !liveRows || liveRows.length < 6) return { day: false, week: false };
+  const end = liveRows.at(-1).d;
+  const names = monthlySymbols(symbol, end);
+  const candidates = (await Promise.all(names.map(async (contract) => {
+    quoteExtra += 1;
+    const pack = await candlesYahoo(contract, "3mo");
+    const rows = pack && pack.rows;
+    if (!rows || !rows.length) { quoteMiss += 1; console.warn(`${symbol}: ${contract} ohne Tageskerze`); return null; }
+    return { symbol: contract, rows };
+  }))).filter(Boolean);
+  if (!candidates.length) {
+    quoteFallback += 1;
+    console.warn(`${symbol}: Rollprüfung ohne Kontrakt, 1W bleibt stehen`);
+    return { day: false, week: false };
+  }
+  const week = rollInWindow(liveRows, candidates, liveRows.at(-6).d, end);
+  const day = rollInWindow(liveRows, candidates, liveRows.at(-2).d, end);
+  if (week || day) {
+    quoteFallback += 1;
+    console.warn(`${symbol}: Rollwoche${week ? ", 1W leer" : ""}${day ? ", 1T leer" : ""}`);
+  }
+  return { day, week };
 }
 const quotes = {};
 for (const [g, list] of Object.entries(QUOTES)) {
@@ -346,7 +373,7 @@ for (const [g, list] of Object.entries(QUOTES)) {
     const previous = stored.get(item.symbol);
     if (!item.rows) {
       const kept = preferFreshQuote({ name: item.name, symbol: item.symbol, price: null, d1: null, w1: null, asOf: null }, previous);
-      if (kept.kept) console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`);
+      if (kept.kept) { quoteFallback += 1; console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`); }
       built.push(kept.row);
       continue;
     }
@@ -360,13 +387,16 @@ for (const [g, list] of Object.entries(QUOTES)) {
         const added = completed.at(-1);
         console.log(`${item.symbol}: Tagesschluss aus der Stundenkerze ${added.utc} ${added.c}`);
         item.rows = completed;
-      } else console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`);
+      } else { quoteFallback += 1; console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`); }
     }
     const closes = item.rows.map((row) => row.c);
     let d1 = ret(closes, 1), w1 = ret(closes, 5), through = null, overnight = null;
     let basis = CONTINUOUS_FUTURES.has(item.symbol) ? "continuous" : null;
     let settle = null;
     const aligned = await futureAlignment(item.symbol, item.rows, bySym.get(FUTURES[item.symbol]));
+    const rolled = aligned ? null : await commodityRoll(item.symbol, item.rows);
+    if (rolled && rolled.day) d1 = null;
+    if (rolled && rolled.week) w1 = null;
     if (aligned) {
       d1 = aligned.d1;
       w1 = aligned.w1;
@@ -381,12 +411,12 @@ for (const [g, list] of Object.entries(QUOTES)) {
     const asOf = dropsOpenCashBar(item.symbol) ? last.d : (last.utc || last.d);
     const fresh = { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(basis ? { basis } : {}), ...(settle ? { settle } : {}), ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
     const kept = preferFreshQuote(fresh, previous);
-    if (kept.kept) console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`);
+    if (kept.kept) { quoteFallback += 1; console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`); }
     built.push(kept.row);
   }
   quotes[g] = built;
 }
-console.log(`Quotes: ${quoteExtra} Zusatzabrufe, ${quoteMiss} ohne Kerze`);
+console.log(`Quotes: ${quoteExtra} Zusatzabrufe, ${quoteMiss} ohne Kerze, ${quoteFallback} Fallbacks`);
 
 // Earnings-Kalender (Finnhub, optional): Secret FINNHUB_KEY in der Action setzen; bei Fehler bleibt der alte Stand
 let earnings = prev.earnings || null;
@@ -551,7 +581,7 @@ if (prevTape && Array.isArray(prevTape.dates) && Array.isArray(prevTape.sma200))
 }
 
 const out = ({
-  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
+  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, quoteExtra, quoteMiss, quoteFallback, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
   // Eine Liste: ETFs nur mit Kurs, Aktien zusätzlich mit den Setup-Feldern. scan entfällt.
   universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => {

@@ -33,6 +33,12 @@ If Gemini 3.5 Flash-Lite is unavailable, the chat tries Gemini 3.1 Flash-Lite
 and then the Flash-Lite alias. Each part names its source. `chat.js`
 loads on the first open and is not part of the service-worker precache.
 
+## Futures
+
+ES and NQ use one quarterly contract (`ESZ26.CME` and the same pattern). The build picks the contract whose daily close matches the continuous bar on the cash-index date, within 0.15%. Day and week returns end at the NYSE cash close: 16:00 ET, or 13:00 ET on a half day. The July half day is July 3 only when both July 3 and July 4 are weekdays. Overnight is the move after that close, and only while the latest price is still that same contract. Around a quarterly roll the evening price is already the next contract, so overnight stays empty.
+
+If no contract matches, the quote is marked `continuous`. When that miss falls in a roll week, the week return is left blank. Gold and silver stay on the continuous series and are labeled as such. Crude oil does too (`CLF27.NYM`); a detected roll blanks the week, and the day as well when the roll is on the last session. `meta.quoteExtra`, `meta.quoteMiss` and `meta.quoteFallback` count the extra Yahoo requests, missing candles, and these fallbacks. The status banner and `verify-pages` warn when a miss or a fallback is present. The 0.15% match stays tight on purpose: a near miss is safer as a visible fallback than as a wrong contract.
+
 ## GitHub Pages pipeline
 
 - **A normal push to `main`** packages the current site and checked-in data
@@ -66,7 +72,8 @@ loads on the first open and is not part of the service-worker precache.
 - After deployment, the workflow retries the public `data.json` request
   until the bytes match the artifact or the retry limit is reached. The
   independent `verify-pages` schedule still checks age (30 hours during
-  the extended market week, 80 hours otherwise) and reports partial data.
+  the extended market week, 80 hours otherwise), reports partial data,
+  and warns when futures quotes missed a candle or used a fallback.
   To run the age check locally: `npm run verify:pages`.
 
 ## Rollout from `main` / `(root)` to GitHub Actions
