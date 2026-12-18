@@ -58,9 +58,13 @@ function share(maps, date, key) {
 }
 
 export function buildTape(stocks, etfs, dates, longRows = new Map()) {
-  const stockMaps = stocks.map((series) => {
+  const stockList = (Array.isArray(stocks) ? stocks : []).filter((series) => series && Array.isArray(series.rows));
+  const etfList = (Array.isArray(etfs) ? etfs : []).filter((series) => series && Array.isArray(series.rows));
+  const days = Array.isArray(dates) ? dates : [];
+  const longs = longRows instanceof Map ? longRows : new Map();
+  const stockMaps = stockList.map((series) => {
     const map = tracks(series.rows);
-    const longer = longRows.get(series.t);
+    const longer = longs.get(series.t);
     if (!longer) return map;
     const extra = tracks(longer);
     for (const [day, row] of map) {
@@ -69,8 +73,8 @@ export function buildTape(stocks, etfs, dates, longRows = new Map()) {
     }
     return map;
   });
-  const etfMaps = etfs.map((series) => tracks(series.rows));
-  const nets = dates.map((date) => {
+  const etfMaps = etfList.map((series) => tracks(series.rows));
+  const nets = days.map((date) => {
     let adv = 0, dec = 0, highs = 0, lows = 0, participants = 0;
     for (const map of stockMaps) {
       const row = map.get(date);
@@ -88,7 +92,7 @@ export function buildTape(stocks, etfs, dates, longRows = new Map()) {
   const fast = rolling(nets.map((row) => row.net), 19, "ema");
   const slow = rolling(nets.map((row) => row.net), 39, "ema");
   const tape = { dates: [], ema10: [], ema20: [], ema21: [], sma50: [], sma200: [], mco: [], hl: [], etfSma50: [], etfEma20: [], etfCount: [] };
-  dates.forEach((date, i) => {
+  days.forEach((date, i) => {
     tape.dates.push(date);
     tape.ema10.push(share(stockMaps, date, "ema10"));
     tape.ema20.push(share(stockMaps, date, "ema20"));

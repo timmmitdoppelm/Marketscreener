@@ -168,6 +168,7 @@ async function boot(data, savedCalculator, nowIso) {
   let o = live(); o.meta.generated = new Date(Date.now() - 30 * 36e5).toISOString(); p = await boot(o); ok(/veraltet/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: > 26 h veraltet");
   o = live(); o.meta.partial = true; o.meta.failed = 3; p = await boot(o); ok(/Teilweise Daten \(3/.test(p.$("#statusBanner").textContent), "Banner: partial");
   o = live(); o.meta.quoteFallback = 2; o.meta.quoteMiss = 1; p = await boot(o); ok(/Futures-Fallback 2×, 1 ohne Kerze/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: Futures-Fallback");
+  o = live(); o.meta.quoteFallback = 0; o.meta.quoteMiss = 0; o.meta.quoteRoll = 2; p = await boot(o); ok(/Roll\/offen 2×/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("ok") && !/Futures-Fallback/.test(p.$("#statusBanner").textContent), "Banner: Roll bleibt Info");
   o = live(); delete o.martin; p = await boot(o); ok(/keine Board-Daten/.test(p.t("mlBoard")), "Board: live ohne martin");
   o = live(); o.martin.premarket = []; p = await boot(o); p.click('[data-tab="premarket"]'); ok(/Daten geladen – aktuell keine Treffer/.test(p.t("mlBoard")), "Board: keine Treffer ≠ keine Daten");
   // ---- History: chart gaps, real zeros and different chart/table windows

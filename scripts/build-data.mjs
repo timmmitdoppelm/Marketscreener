@@ -32,7 +32,20 @@ const QUOTES = {
   cmdty: [["GC=F","Gold"],["SI=F","Silber"],["CL=F","WTI Crude"],["EURUSD=X","EUR/USD"],["^VIX","VIX"]]
 };
 let fails = 0; // fehlgeschlagene Abrufe (nach Yahoo + optional Twelve Data) → meta.partial
-let quoteExtra = 0, quoteMiss = 0, quoteFallback = 0;
+let quoteExtra = 0, quoteMiss = 0, quoteFallback = 0, quoteRoll = 0, sectionFallback = 0;
+const sectionKept = [];
+function keepSection(name, produce, previous) {
+  try {
+    const value = produce();
+    if (value == null) throw new Error("leer");
+    return value;
+  } catch (err) {
+    sectionFallback += 1;
+    sectionKept.push(name);
+    console.warn(`${name}: Abschnitt fehlgeschlagen (${err && err.message ? err.message : err}), behalte den letzten Stand`);
+    return previous ?? null;
+  }
+}
 let srcYahoo = 0, srcTwelve = 0;
 const TD_KEY = process.env.TWELVE_DATA_KEY || "";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -239,10 +252,10 @@ const etfSeries = etfSyms.map((t, i) => etfRaw[i] && etfRaw[i].rows.length > 40 
 const etfRows = etfSeries.map((s) => ({ t: s.t, name: s.name, ...stats(s.rows) }));
 const themeBySym = new Map(Object.entries(ETF_THEMES).map(([name, sym]) => [sym, name]));
 const spySeries = etfSeries.find((s) => s.t === "SPY");
-const momentumMap = buildMomentumMap(
+const momentumMap = keepSection("momentumMap", () => buildMomentumMap(
   etfSeries.filter((s) => themeBySym.has(s.t)).map((s) => ({ symbol: s.t, name: themeBySym.get(s.t), rows: s.rows })),
   spySeries ? spySeries.rows : []
-);
+), prev.momentumMap || { points: [], xDomain: { min: -5, max: 5, step: 2.5 }, yDomain: { min: -5, max: 5, step: 2.5 } });
 const spyE = etfRows.find((e) => e.t === "SPY");
 const rspPack = await candles("RSP");
 let rspVsSpy = null;
@@ -358,7 +371,7 @@ async function commodityRoll(symbol, liveRows) {
   const week = rollInWindow(liveRows, candidates, liveRows.at(-6).d, end);
   const day = rollInWindow(liveRows, candidates, liveRows.at(-2).d, end);
   if (week || day) {
-    quoteFallback += 1;
+    quoteRoll += 1;
     console.warn(`${symbol}: Rollwoche${week ? ", 1W leer" : ""}${day ? ", 1T leer" : ""}`);
   }
   return { day, week };
@@ -387,7 +400,7 @@ for (const [g, list] of Object.entries(QUOTES)) {
         const added = completed.at(-1);
         console.log(`${item.symbol}: Tagesschluss aus der Stundenkerze ${added.utc} ${added.c}`);
         item.rows = completed;
-      } else { quoteFallback += 1; console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`); }
+      } else { quoteRoll += 1; console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`); }
     }
     const closes = item.rows.map((row) => row.c);
     let d1 = ret(closes, 1), w1 = ret(closes, 5), through = null, overnight = null;
@@ -416,7 +429,7 @@ for (const [g, list] of Object.entries(QUOTES)) {
   }
   quotes[g] = built;
 }
-console.log(`Quotes: ${quoteExtra} Zusatzabrufe, ${quoteMiss} ohne Kerze, ${quoteFallback} Fallbacks`);
+console.log(`Quotes: ${quoteExtra} Zusatzabrufe, ${quoteMiss} ohne Kerze, ${quoteFallback} Fallbacks, ${quoteRoll} Roll/offen`);
 
 // Earnings-Kalender (Finnhub, optional): Secret FINNHUB_KEY in der Action setzen; bei Fehler bleibt der alte Stand
 let earnings = prev.earnings || null;
@@ -562,26 +575,31 @@ if (!MOCK) {
   }, 4);
 }
 const chartRows = qqqLong && qqqLong.rows.length > qqq.rows.length ? qqqLong.rows : qqq.rows;
-const chart = {
+const emptyChart = { dates: [], o: [], h: [], l: [], c: [], v: [] };
+const chart = keepSection("chart", () => ({
   dates: chartRows.map((row) => row.d),
   o: chartRows.map((row) => r2(row.o ?? row.c, 2)),
   h: chartRows.map((row) => r2(row.h, 2)),
   l: chartRows.map((row) => r2(row.l, 2)),
   c: chartRows.map((row) => r2(row.c, 2)),
   v: chartRows.map((row) => Math.round(row.v || 0))
-};
-const tape = buildTape(stockSeries, etfSeries, tapeDates, longRows);
-const prevTape = prev.health && prev.health.tape;
-if (prevTape && Array.isArray(prevTape.dates) && Array.isArray(prevTape.sma200)) {
-  const prevAt = new Map(prevTape.dates.map((day, i) => [day, i]));
-  tape.dates.forEach((day, i) => {
-    const at = prevAt.get(day);
-    if (tape.sma200[i] == null && at != null && prevTape.sma200[at] != null) tape.sma200[i] = prevTape.sma200[at];
-  });
-}
+}), (prev.health && prev.health.chart) || emptyChart);
+const emptyTape = { dates: [], ema10: [], ema20: [], ema21: [], sma50: [], sma200: [], mco: [], hl: [], etfSma50: [], etfEma20: [], etfCount: [] };
+const tape = keepSection("tape", () => {
+  const built = buildTape(stockSeries, etfSeries, tapeDates, longRows);
+  const prevTape = prev.health && prev.health.tape;
+  if (prevTape && Array.isArray(prevTape.dates) && Array.isArray(prevTape.sma200) && built && Array.isArray(built.dates)) {
+    const prevAt = new Map(prevTape.dates.map((day, i) => [day, i]));
+    built.dates.forEach((day, i) => {
+      const at = prevAt.get(day);
+      if (built.sma200[i] == null && at != null && prevTape.sma200[at] != null) built.sma200[i] = prevTape.sma200[at];
+    });
+  }
+  return built;
+}, (prev.health && prev.health.tape) || emptyTape);
 
 const out = ({
-  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, quoteExtra, quoteMiss, quoteFallback, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
+  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, quoteExtra, quoteMiss, quoteFallback, quoteRoll, sectionFallback, sectionKept, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
   changes, history, earnings, quotes,
   // Eine Liste: ETFs nur mit Kurs, Aktien zusätzlich mit den Setup-Feldern. scan entfällt.
   universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => {

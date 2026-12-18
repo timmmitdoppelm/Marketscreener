@@ -20,7 +20,7 @@ export function direction(momentum) {
 }
 
 export function axisDomain(values) {
-  const usable = values.filter(finite);
+  const usable = (Array.isArray(values) ? values : []).filter(finite);
   if (!usable.length || usable.every((v) => v === 0)) return { min: -5, max: 5, step: 2.5 };
   const lo = Math.min(0, ...usable);
   const hi = Math.max(0, ...usable);

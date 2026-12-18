@@ -458,9 +458,19 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(asOf || ""))) return fallback;
     const end = new Date(`${asOf}T12:00:00Z`);
     if (Number.isNaN(end.getTime())) return fallback;
-    const start = new Date(end);
-    if (range === "YTD") start.setUTCMonth(0, 1);
-    else start.setUTCMonth(start.getUTCMonth() - ({ "1M": 1, "3M": 3, "6M": 6, "1Y": 12 }[range] || 12));
+    let start;
+    if (range === "YTD") {
+      start = new Date(end);
+      start.setUTCMonth(0, 1);
+    } else {
+      const months = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12 }[range] || 12;
+      const day = end.getUTCDate();
+      start = new Date(end);
+      start.setUTCDate(1);
+      start.setUTCMonth(start.getUTCMonth() - months);
+      const last = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+      start.setUTCDate(Math.min(day, last));
+    }
     let from = "";
     try { from = start.toISOString().slice(0, 10); } catch { return fallback; }
     const index = dates.findIndex((day) => String(day) >= from);
@@ -1696,13 +1706,23 @@
       window.scrollTo(0, Math.max(0, target.getBoundingClientRect().top + window.scrollY - edge - 12));
       root.style.scrollBehavior = previous;
     };
-    const jump = (id) => {
+    const focusSection = (id) => {
       stickUntil = performance.now() + 700;
       mark(id);
       scrollToId(id);
-      history.pushState(null, "", "#" + id);
       setTimeout(() => { stickUntil = 0; schedule(); }, 740);
     };
+    const jump = (id) => {
+      const next = "#" + id;
+      if (location.hash === next) history.replaceState(null, "", next);
+      else history.pushState(null, "", next);
+      focusSection(id);
+    };
+    window.addEventListener("hashchange", () => {
+      const id = location.hash.replace(/^#/, "");
+      if (id && document.getElementById(id)) focusSection(id);
+      else { stickUntil = 0; schedule(); }
+    });
     nav?.addEventListener("click", (e) => {
       const link = e.target.closest("a[href^='#']");
       const id = link && (link.getAttribute("href") || "").slice(1);
@@ -1740,6 +1760,8 @@
       sections.forEach((section) => watch.observe(section));
     }
     apply();
+    const opening = location.hash.replace(/^#/, "");
+    if (opening && document.getElementById(opening)) focusSection(opening);
   }
 
   // ── Watchlist (localStorage) ───────────────────────────────
@@ -2359,8 +2381,10 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       else if (hrs > lim) txt = `Datenstand veraltet (Stand ${when}, vor ${Math.round(hrs)} Std.).`;
       else { cls = "ok"; txt = `Datenstand · ${when}${sessionNote}`; }
       if (META.partial) { cls = "warn"; txt += ` · Teilweise Daten (${META.failed ?? "?"} Abrufe fehlgeschlagen)`; }
-      const quoteMiss = META.quoteMiss || 0, quoteFallback = META.quoteFallback || 0;
+      const quoteMiss = META.quoteMiss || 0, quoteFallback = META.quoteFallback || 0, quoteRoll = META.quoteRoll || 0;
       if (quoteMiss > 0 || quoteFallback > 0) { cls = "warn"; txt += ` · Futures-Fallback ${quoteFallback}×, ${quoteMiss} ohne Kerze`; }
+      if (quoteRoll > 0) txt += ` · Roll/offen ${quoteRoll}×`;
+      if ((META.sectionFallback || 0) > 0) { cls = "warn"; txt += ` · Abschnitt übernommen ${META.sectionFallback}×`; }
     }
     b.className = "status-banner " + cls; b.textContent = txt;
   }

@@ -129,6 +129,25 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await page.waitForTimeout(800);
   await page.evaluate(() => window.scrollBy(0, -28));
   await expect.poll(() => page.evaluate(() => document.querySelector("#jumpNav a[aria-current='true']")?.getAttribute("href"))).toBe("#health");
+  await page.locator('#jumpNav a[href="#regime"]').click();
+  await page.locator('#jumpNav a[href="#health"]').click();
+  const historyDepth = await page.evaluate(() => history.length);
+  await page.locator('#jumpNav a[href="#health"]').click();
+  expect(await page.evaluate(() => history.length)).toBe(historyDepth);
+  await page.goBack();
+  await expect.poll(() => page.evaluate(() => document.querySelector("#jumpNav a[aria-current='true']")?.getAttribute("href"))).toBe("#regime");
+  await expect.poll(() => page.evaluate(() => {
+    const bar = document.querySelector("#jumpBar").getBoundingClientRect().bottom;
+    const top = document.getElementById("regime").getBoundingClientRect().top;
+    return top >= bar - 1 && top <= bar + 24;
+  })).toBe(true);
+  await page.evaluate(() => { location.hash = "screener"; });
+  await expect.poll(() => page.evaluate(() => document.querySelector("#jumpNav a[aria-current='true']")?.getAttribute("href"))).toBe("#screener");
+  await expect.poll(() => page.evaluate(() => {
+    const bar = document.querySelector("#jumpBar").getBoundingClientRect().bottom;
+    const top = document.getElementById("screener").getBoundingClientRect().top;
+    return top >= bar - 1 && top <= bar + 24;
+  })).toBe(true);
 
   await page.locator("#narrRanking [data-mode='thrust']").click();
   await expect(page.locator("#narrRanking [data-mode='thrust']")).toHaveClass(/active/);

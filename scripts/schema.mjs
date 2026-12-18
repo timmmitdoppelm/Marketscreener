@@ -51,9 +51,10 @@ export function validate(d) {
   });
   if (is(d.martin, "object")) for (const k of ["leader", "potent", "premarket", "mega", "etfs"]) if (!Array.isArray(d.martin[k])) e.push(`martin.${k}: erwartet array`);
   if (d.meta && d.meta.holidays != null && (!Array.isArray(d.meta.holidays) || d.meta.holidays.some((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day)))) e.push("meta.holidays: erwartet Datumsliste");
-  if (d.meta) for (const key of ["quoteExtra", "quoteMiss", "quoteFallback"]) {
+  if (d.meta) for (const key of ["quoteExtra", "quoteMiss", "quoteFallback", "quoteRoll", "sectionFallback"]) {
     if (d.meta[key] != null && (!Number.isInteger(d.meta[key]) || d.meta[key] < 0)) e.push(`meta.${key}: erwartet Zahl ab 0`);
   }
+  if (d.meta && d.meta.sectionKept != null && (!Array.isArray(d.meta.sectionKept) || d.meta.sectionKept.some((name) => typeof name !== "string"))) e.push("meta.sectionKept: erwartet Namensliste");
   if (d.universe != null && !Array.isArray(d.universe)) e.push("universe: erwartet array");
   if (Array.isArray(d.universe)) d.universe.forEach((row, i) => {
     if (!row || typeof row.ticker !== "string") { e.push(`universe[${i}]: erwartet Titel mit ticker`); return; }

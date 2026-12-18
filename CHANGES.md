@@ -1,3 +1,11 @@
+## 2026-12-18 – Zeitraum, Zurück und Zähler
+
+- 1M bis 1Y klemmt den Tag auf die Länge des Zielmonats. Der 31.03.2026 geht auf den 28.02., der 31.05. auf den 30.04., der 31.03.2024 auf den 29.02.
+- Dieselbe Sprungmarke ersetzt den History-Eintrag. Zurück, Vor und ein gesetzter Hash markieren den Abschnitt und legen ihn unter die Leiste.
+- Chart, Tape und Momentum-Map fallen bei einem Fehler auf den letzten Datenstand zurück. `meta.sectionFallback` zählt das.
+- `meta.quoteRoll` zählt die Öl-Rollwoche und eine noch offene Auslands-Sitzung. Nur `quoteFallback` und fehlende Kerzen färben das Banner gelb.
+- Service Worker `pulse-v33`.
+
 ## 2026-12-18 – Charts bleiben stehen
 
 - QQQ, Marktbreite und McClellan zeichnen auch bei einer Lücke, einem fehlenden Hoch/Tief oder einem Datum ohne ISO-Form. Der Zeitraum 1M bis 1Y kürzt das Fenster, die Durchschnitte bleiben über die ganze Reihe gerechnet. Eine schmale Fläche oder eine Drehung zeichnet die Charts neu.

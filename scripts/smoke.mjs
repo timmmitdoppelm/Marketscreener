@@ -259,7 +259,9 @@ if (/wikipedia\.org/.test(csp + "\n" + chat)) fail("Wikipedia ist noch verdrahte
 const sw = fs.readFileSync("sw.js", "utf8");
 const shell = (sw.match(/SHELL = \[([^\]]+)\]/) || [])[1] || "";
 if (shell.includes("chat.js")) fail("chat.js darf nicht im Service-Worker-Precache stehen");
-if (!sw.includes("pulse-v32")) fail("Service-Worker-Version ist nicht pulse-v32");
+const swVersion = (sw.match(/const V = "(pulse-v\d+)"/) || [])[1];
+if (!swVersion) fail("Service-Worker-Version fehlt");
+if (!fs.readFileSync("CHANGES.md", "utf8").includes(swVersion)) fail("Service-Worker-Version " + swVersion + " fehlt in CHANGES.md");
 if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodic")) fail("Episodic-Pivot-Tab fehlt");
 {
   const flat = (close, volume = 1e6) => ({ o: close, h: close * 1.04, l: close * 0.96, c: close, v: volume });
@@ -288,7 +290,33 @@ if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodi
 if (!d.episodic || !d.episodic.backtest || !d.episodic.backtest.video) fail("MOCK-Datenlauf ohne Episodic-Backtest");
 if (!Array.isArray(d.meta.holidays) || d.meta.holidays.join() !== [...HOL].join()) fail("Feiertage im Datenstand weichen vom Generator ab");
 if (d.meta.method !== 2 || d.history.at(-1).method !== 2) fail("Datenstand ohne Berechnungsmethode");
-if (![d.meta.quoteExtra, d.meta.quoteMiss, d.meta.quoteFallback].every((n) => Number.isInteger(n) && n >= 0)) fail("Quote-Zähler fehlen im MOCK-Datenstand");
+if (![d.meta.quoteExtra, d.meta.quoteMiss, d.meta.quoteFallback, d.meta.quoteRoll, d.meta.sectionFallback].every((n) => Number.isInteger(n) && n >= 0)) fail("Quote-Zähler fehlen im MOCK-Datenstand");
+if (!Array.isArray(d.meta.sectionKept)) fail("sectionKept fehlt im MOCK-Datenstand");
+if (nextYmd(null) !== null || nextYmd(31) !== null) fail("nextYmd muss bei Müll null liefern");
+if (!axisDomain(null) || axisDomain("nein").min !== -5) fail("axisDomain muss ohne Array eine Skala liefern");
+const blankTape = buildTape(null, null, null, null);
+if (!blankTape || !Array.isArray(blankTape.dates) || blankTape.dates.length !== 0) fail("buildTape muss ohne Arrays eine leere Reihe liefern");
+{
+  const src = fs.readFileSync("app.js", "utf8");
+  const body = src.match(/function rangeStart\(dates, range\) \{[\s\S]*?\n  \}/);
+  if (!body) fail("rangeStart fehlt");
+  const rangeStart = eval("(" + body[0] + ")");
+  const span = (from, to) => {
+    const out = [];
+    let cursor = from;
+    while (cursor <= to) {
+      out.push(cursor);
+      const [year, month, day] = cursor.split("-").map(Number);
+      cursor = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+    }
+    return out;
+  };
+  const startOn = (asOf, range) => { const dates = span("2020-01-01", asOf); return dates[rangeStart(dates, range)]; };
+  if (startOn("2026-03-31", "1M") !== "2026-02-28") fail("1M am 31.03.2026 startet bei " + startOn("2026-03-31", "1M"));
+  if (startOn("2026-05-31", "1M") !== "2026-04-30") fail("1M am 31.05.2026 startet bei " + startOn("2026-05-31", "1M"));
+  if (startOn("2024-03-31", "1M") !== "2024-02-29") fail("1M am 31.03.2024 startet bei " + startOn("2024-03-31", "1M"));
+  if (startOn("2026-12-31", "6M") !== "2026-06-30") fail("6M am 31.12.2026 startet bei " + startOn("2026-12-31", "6M"));
+}
 const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
 {
