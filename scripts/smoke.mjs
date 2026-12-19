@@ -265,6 +265,7 @@ if (swVersion !== expectedShell) fail("Shell-Version " + swVersion + " passt nic
 if (!shell.includes("chat.js?v=")) fail("chat.js fehlt im Service-Worker-Precache");
 if (!html.includes("app.js?v=" + swVersion)) fail("app.js ist nicht an die Service-Worker-Version gebunden");
 if (!app.includes('const SHELL_V = "' + swVersion + '"')) fail("chat.js ist nicht an die Service-Worker-Version gebunden");
+if (!app.includes("function offerReload(") || !app.includes('bar.id = "updateReady"') || !app.includes('button.textContent = "Neu laden"') || /pulse-update"\)\s*toast\(/.test(app) || !html.includes(".update-ready")) fail("Update-Hinweis muss stehen bleiben, bis Neu laden bedient wird");
 if (!sw.includes("DATA_WAIT_MS = 3500") || !sw.includes('cache: "reload"') || !sw.includes('cache: "no-cache"') || !sw.includes("response.clone()")) fail("Service Worker ohne Netzfrist, Klon oder Revalidate");
 if (!fs.readFileSync("scripts/build-data.mjs", "utf8").includes("AbortSignal.timeout(FETCH_MS)")) fail("Build-Abrufe ohne Timeout");
 if (meanFinite([]) !== null || meanFinite([null, "nein"]) !== null || meanFinite([1, 3]) !== 2) fail("Leerer Durchschnitt muss null sein");

@@ -2421,6 +2421,21 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
   }
   let STATIC_Q = null, DEMO = true, META = {}, UNIVERSE = [];
   function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+  function offerReload() {
+    if (document.getElementById("updateReady")) return;
+    const bar = document.createElement("div");
+    bar.id = "updateReady";
+    bar.className = "update-ready";
+    bar.setAttribute("role", "status");
+    const text = document.createElement("span");
+    text.textContent = "Neue Version liegt bereit.";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Neu laden";
+    button.addEventListener("click", () => { button.disabled = true; location.reload(); });
+    bar.append(text, button);
+    document.body.appendChild(bar);
+  }
   const clean = (v) => (typeof v === "string" ? v.replace(/[<>`]/g, "") : Array.isArray(v) ? v.map(clean) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
   async function loadStaticData() {
     try {
@@ -2596,7 +2611,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-fe43c944";
+        const SHELL_V = "pulse-130b7bd2";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";
@@ -2668,7 +2683,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       navigator.serviceWorker.register("sw.js").catch(() => {});
       navigator.serviceWorker.addEventListener("message", (event) => {
-        if (event.data && event.data.type === "pulse-update") toast("Neue Version liegt bereit. Einmal neu laden.");
+        if (event.data && event.data.type === "pulse-update") offerReload();
       });
     }
     { let t; const redraw = () => { clearTimeout(t); t = setTimeout(() => { drawChart(); drawHist(); drawOverviewCharts(); }, 150); };

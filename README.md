@@ -12,6 +12,10 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory "$site"
 
 Open `http://127.0.0.1:8787`. Use `npm test` for a market-data mock build and
 smoke checks; the mock build does not overwrite the checked-in snapshot.
+After a change to `index.html`, `app.js`, `chat.js`, the manifest, or the
+icons, run `npm run build:shell`. `npm ci` points Git at `.githooks`, so a
+commit rewrites that hash and stops if the files still need staging. The
+deploy step runs the same smoke check before it packages the site.
 
 The screener tab **Episodic Pivot** lists gaps of at least 10% from the
 snapshot, with the buy stop at the gap day's high and the sell stop at its

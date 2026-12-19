@@ -257,6 +257,31 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   expect(errors).toEqual([]);
 });
 
+test("Der Update-Hinweis bleibt stehen", async ({ page }) => {
+  await page.addInitScript(() => { try { sessionStorage.setItem("pulse_gate_ok", "1"); } catch (_) {} });
+  await page.goto("/");
+  await expect(page.locator("#authGate")).toBeHidden();
+  await page.evaluate(() => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "pulse-update" } }));
+    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "pulse-update" } }));
+  });
+  const bar = page.locator("#updateReady");
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toContainText("Neue Version liegt bereit.");
+  const button = bar.getByRole("button", { name: "Neu laden" });
+  await expect(button).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect(bar).toBeVisible();
+  const box = await bar.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box.x).toBeGreaterThanOrEqual(-1);
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
+  await button.click();
+  await page.waitForLoadState("domcontentloaded");
+  await expect(page.locator("#updateReady")).toHaveCount(0);
+});
+
 async function fits(page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= Math.ceil(window.visualViewport?.width || window.innerWidth) + 1);
 }

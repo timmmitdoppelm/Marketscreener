@@ -1,0 +1,11 @@
+#!/bin/sh
+# Schreibt den Shell-Hash neu. Der Commit stoppt nur, wenn sich die Dateien
+# dadurch geändert haben und neu gestaged werden müssen.
+set -e
+before=$(git hash-object sw.js index.html app.js)
+node scripts/shell-version.mjs
+after=$(git hash-object sw.js index.html app.js)
+if [ "$before" != "$after" ]; then
+  echo "Der Shell-Hash hat sich geändert. Die Dateien sind aktualisiert. Bitte erneut stagen und committen."
+  exit 1
+fi

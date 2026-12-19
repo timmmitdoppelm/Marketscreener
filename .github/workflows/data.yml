@@ -121,6 +121,7 @@ jobs:
         id: stage
         if: steps.source.outputs.enabled == 'true'
         run: |
+          node scripts/smoke.mjs
           dir="$RUNNER_TEMP/marketscreener-pages"
           node scripts/stage-pages.mjs "$dir"
           sha=$(git rev-parse HEAD)

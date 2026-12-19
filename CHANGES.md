@@ -1,3 +1,9 @@
+## 2026-12-19 – Deploy prüft die Shell, der Hinweis bleibt
+
+- Der Deploy führt `node scripts/smoke.mjs` aus, bevor die Seite gepackt wird. Ein vergessener Shell-Hash geht nicht mehr live.
+- `npm run build:shell` schreibt den Hash. `npm ci` aktiviert den Pre-Commit-Hook dafür.
+- „Neue Version liegt bereit“ bleibt mit dem Knopf „Neu laden“ stehen, bis er bedient wird.
+
 ## 2026-12-19 – Update-Hinweis und Shell-Hash
 
 - Der Hinweis „Neue Version liegt bereit“ vergleicht eine Kopie, bevor die Seite den Cache-Body liest.
