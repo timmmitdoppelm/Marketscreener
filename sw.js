@@ -1,12 +1,15 @@
-const V = "pulse-v34", DATA_WAIT_MS = 3500;
-const SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js?v=" + V];
+const V = "pulse-fe43c944", DATA_WAIT_MS = 3500;
+const SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js?v=" + V, "chat.js?v=" + V];
+function retired(name) {
+  return name !== V && (/^pulse-[0-9a-f]{8}$/.test(name) || /^pulse-v\d+$/.test(name));
+}
 self.addEventListener("install", (e) => e.waitUntil((async () => {
   const cache = await caches.open(V);
   await cache.addAll(SHELL.map((url) => new Request(url, { cache: "reload" })));
   await cache.add(new Request("data.json", { cache: "reload" })).catch(() => {});
   await self.skipWaiting();
 })()));
-self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => /^pulse-v\d+$/.test(x) && x !== V).map((x) => caches.delete(x)))).then(() => clients.claim())));
+self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter(retired).map((key) => caches.delete(key)))).then(() => clients.claim())));
 async function fromCache(request) {
   const cache = await caches.open(V);
   return (await cache.match(request)) || (request.mode === "navigate" ? cache.match("./") : null);
@@ -22,17 +25,19 @@ self.addEventListener("fetch", (e) => {
   if (r.method !== "GET" || !r.url.startsWith(self.registration.scope)) return;
   const data = new URL(r.url).pathname.endsWith("/data.json");
   if (!data) {
-    const cachedPromise = fromCache(r);
+    // Der Vergleichs-Klon entsteht, bevor respondWith den Body liest.
+    const hitPromise = fromCache(r).then((response) => (response ? { response, compare: response.clone() } : null));
     const update = (async () => {
       try {
-        const cached = await cachedPromise;
-        const res = await fetch(new Request(r, { cache: "reload" })).catch(() => null);
-        if (!res || !res.ok) return;
+        const hit = await hitPromise;
+        const res = await fetch(new Request(r, { cache: "no-cache" })).catch(() => null);
+        if (!res || !res.ok || res.status === 304) return;
         const path = new URL(r.url).pathname;
-        const shellFile = r.mode === "navigate" || /\/(?:app\.js|index\.html)$/.test(path);
-        if (cached && shellFile) {
+        const shellFile = r.mode === "navigate" || /\/(?:app\.js|chat\.js|index\.html)$/.test(path);
+        if (hit && shellFile) {
           const fresh = await res.clone().text();
-          const previous = await cached.clone().text();
+          if (!fresh) return;
+          const previous = await hit.compare.text();
           if (fresh !== previous) {
             const open = await self.clients.matchAll({ type: "window" });
             open.forEach((client) => client.postMessage({ type: "pulse-update" }));
@@ -44,7 +49,12 @@ self.addEventListener("fetch", (e) => {
       } catch { /* Hintergrund-Update bleibt folgenlos */ }
     })();
     e.waitUntil(update);
-    e.respondWith((async () => (await cachedPromise) || (await update, await fromCache(r)) || Response.error())());
+    e.respondWith((async () => {
+      const hit = await hitPromise;
+      if (hit) return hit.response;
+      await update;
+      return (await fromCache(r)) || Response.error();
+    })());
     return;
   }
   const network = fetch(r).then((res) => ({ res, copy: res.ok ? res.clone() : null })).catch(() => null);

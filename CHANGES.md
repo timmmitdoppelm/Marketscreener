@@ -1,3 +1,11 @@
+## 2026-12-19 – Update-Hinweis und Shell-Hash
+
+- Der Hinweis „Neue Version liegt bereit“ vergleicht eine Kopie, bevor die Seite den Cache-Body liest.
+- Die Service-Worker-Version ist der Hash aus index.html, app.js, chat.js, Manifest und Icons. `node scripts/shell-version.mjs` schreibt sie. Ein vergessener Sprung fällt im Smoke-Test auf.
+- Die Hintergrundprüfung fragt mit `no-cache` nach. `chat.js` trägt dieselbe Version und liegt im Precache.
+- Im Fehlerzustand starten Sichtbarkeit und das Event `online` die Abrufe neu.
+- Service Worker folgt dem Shell-Hash.
+
 ## 2026-12-18 – Fehlerzustand statt Demo
 
 - Ein fehlender oder zu langsamer Datenabruf zeigt „Daten nicht erreichbar“ und versucht es mit Abstand erneut. Die Beispielzahlen gibt es nur mit `?demo=1`.

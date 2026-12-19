@@ -166,7 +166,7 @@ async function boot(data, savedCalculator, nowIso, url = "http://localhost/") {
     onHoliday.w.close();
     without.w.close();
   }
-  let o = live(); o.meta.generated = new Date(Date.now() - 30 * 36e5).toISOString(); p = await boot(o); ok(/veraltet/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: > 26 h veraltet");
+  let o = live(); o.meta.generated = new Date(Date.now() - 90 * 36e5).toISOString(); p = await boot(o); ok(/veraltet/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn"), "Banner: älter als die Wochenend-Toleranz");
   o = live(); o.meta.partial = true; o.meta.failed = 3; p = await boot(o); ok(/Teilweise Daten \(3/.test(p.$("#statusBanner").textContent), "Banner: partial");
   o = live(); o.meta.quoteFallback = 2; o.meta.quoteMiss = 1; o.meta.quoteSymbols = { fallback: ["ES=F", "NQ=F"] }; o.health.mas.atrExtension = "1.8"; p = await boot(o); ok(/Futures-Fallback 2× \(ES=F, NQ=F\), 1 ohne Kerze/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("warn") && p.$("#bannerExtra").hidden && /1\.8/.test(p.t("maGrid")) && p.t("regimeScore") !== "—", "Banner: Futures-Fallback einklappbar, Textzahl bleibt stehen");
   o = live(); o.meta.quoteFallback = 0; o.meta.quoteMiss = 0; o.meta.quoteRoll = 2; p = await boot(o); ok(/Roll\/offen 2×/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("ok") && !/Futures-Fallback/.test(p.$("#statusBanner").textContent), "Banner: Roll bleibt Info");

@@ -2487,16 +2487,22 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       if (DATASTATE !== "unreachable") { loadMarketData(); renderWatchlist(); }
     } finally { buttons.forEach((b) => { b.disabled = false; }); }
   }
-  let retryAttempt = 0, retryTimer = 0;
-  async function pullData() {
-    const ok = await loadStaticData();
-    if (!ok) return false;
-    clearTimeout(retryTimer);
-    retryAttempt = 0;
-    renderSnapshot();
-    loadMarketData();
-    renderWatchlist();
-    return true;
+  let retryAttempt = 0, retryTimer = 0, dataFlight = null;
+  function pullData() {
+    if (dataFlight) return dataFlight;
+    dataFlight = (async () => {
+      try {
+        const ok = await loadStaticData();
+        if (!ok) return false;
+        clearTimeout(retryTimer);
+        retryAttempt = 0;
+        renderSnapshot();
+        loadMarketData();
+        renderWatchlist();
+        return true;
+      } finally { dataFlight = null; }
+    })();
+    return dataFlight;
   }
   function scheduleDataRetry() {
     const waits = [2000, 5000, 15000, 30000, 60000];
@@ -2516,6 +2522,15 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     if (Date.now() - lastAuto < 60000) return;
     lastAuto = Date.now();
     await refreshSnapshot($("#refreshFeedback"), true);
+  }
+  function wakeData() {
+    if (document.visibilityState === "hidden") return;
+    if (DATASTATE !== "unreachable") { autoRefresh(); return; }
+    clearTimeout(retryTimer);
+    retryAttempt = 0;
+    pullData().then((ok) => {
+      if (!ok && document.body && document.body.isConnected && DATASTATE === "unreachable") { updateBanner(); scheduleDataRetry(); }
+    });
   }
 
   // ── Auth gate (client-side; SHA-256, session) ──────────────
@@ -2581,8 +2596,8 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       }
       open.disabled = true;
       try {
-        const src = document.querySelector("script[src$='app.js']")?.src;
-        const mod = await import(new URL("chat.js", src || location.href).href);
+        const SHELL_V = "pulse-fe43c944";
+        const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";
         panel.hidden = false;
@@ -2632,7 +2647,8 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     }
     bindChat();
     renderSnapshot(); setInterval(updateBanner, 300000);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") autoRefresh(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wakeData(); });
+    window.addEventListener("online", wakeData);
     setInterval(autoRefresh, 20 * 60 * 1000);
     if (DATASTATE === "unreachable") scheduleDataRetry();
     loadCalcPrefs();

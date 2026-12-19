@@ -139,8 +139,10 @@ test("Seite lädt, Historie, Watchlist, Chart-iframe, keine CSP-Violations", asy
   await page.fill("#calcAccount", "10000"); await page.fill("#calcRisk", "100"); await page.fill("#calcEntry", "100"); await page.fill("#calcStop", "95");
   await expect(page.locator("#calcShares")).toHaveText("20");
   await page.locator("#mlTvChart").scrollIntoViewIfNeeded();
-  const src = await page.locator("#mlTvChart iframe").getAttribute("src");
+  const frame = page.locator("#mlTvChart iframe");
+  const src = await frame.getAttribute("src");
   expect(src).toContain("https://s.tradingview.com/widgetembed/?");
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
   await page.setViewportSize({ width: 390, height: 800 });
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
@@ -318,8 +320,9 @@ test("Die Momentum-Map zeigt 1M gegen 3M", async ({ page }) => {
   await expect(panel.locator("[data-map-id='SOXX']")).toHaveCount(1);
   const narrow = await page.evaluate(() => document.documentElement.scrollWidth <= 390);
   expect(narrow).toBe(true);
+  const rising = JSON.parse(readFileSync(new URL("../data.json", import.meta.url), "utf8")).momentumMap.points.filter((point) => point.direction === "rising");
   await panel.locator("[data-map-filter='rising']").click();
-  await expect(panel.locator(".map-point")).toHaveCount(5);
+  await expect(panel.locator(".map-point")).toHaveCount(rising.length);
   await panel.locator("[data-map-id='SOXX']").evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   await expect(panel.locator("#momMapTip")).toContainText("Halbleiter");
   await expect(panel.locator("[data-map-id='SOXX']")).toHaveClass(/selected/);
