@@ -2763,7 +2763,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-822f3bcd";
+        const SHELL_V = "pulse-931ce647";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";

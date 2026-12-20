@@ -1,3 +1,10 @@
+## 2026-12-20 – Stufen im Fehlerkatalog und alte Stream-Zahlen
+
+- Der Fehlerkatalog ist eine eigene Ableitung (E). Die Fälle stehen auf C, GME wie im Hintergrund-Kasten.
+- 0,3–0,4 % und ~20–23 % sind als Stream-Zusammenfassung 2026 beschriftet. Die Kacheln bleiben beim späteren Interview.
+- Der Qullamaggie-Chart nennt nur EMA 10/20 und SMA 50. Die Risikokachel trägt für „0,5 % oder weniger“ die Stufe A.
+- Der doppelte Teilverkauf steht nur noch in der Exit-Karte.
+
 ## 2026-12-20 – Playbooks Luk/Qullamaggie aus der Warum-Analyse
 
 - Tab 09 und Tab 10 tragen die belegten Zahlen mit Stufe P, A, B, C oder E. Widersprüchliche Stop-Angaben stehen beide.
