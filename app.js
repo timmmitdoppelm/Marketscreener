@@ -1,5 +1,5 @@
 // Pulse Dashboard – App-Logik (ausgelagert für strikte CSP)
-(function(){var g=function(i){return parseFloat(document.getElementById(i).value)||0},o=document.getElementById("rkOut"),f=function(v){return v.toFixed(2).replace(".",",")+" %"};function u(){o.textContent="Geplant: "+f(g("rkPos")*g("rkStop")/100)+" des Kontos · bei Gap: "+f(g("rkPos")*g("rkGap")/100)}["rkPos","rkStop","rkGap"].forEach(function(i){document.getElementById(i).addEventListener("input",u)});u()})();
+(function(){var g=function(i){return parseFloat(document.getElementById(i).value)||0},o=document.getElementById("rkOut"),implied=document.getElementById("rkImplied"),f=function(v){return v.toFixed(2).replace(".",",")+" %"},one=function(v){return v.toFixed(1).replace(".",",")+" %"};function u(){o.textContent="Geplant: "+f(g("rkPos")*g("rkStop")/100)+" des Kontos · bei Gap: "+f(g("rkPos")*g("rkGap")/100);if(!implied)return;var stop=g("rkStop"),risk=g("rkRisk");if(!(stop>0)){implied.textContent="Aus Risiko und Stop ergibt sich eine Position von —";return}var pos=risk/stop*100,note="Aus Risiko und Stop ergibt sich eine Position von "+one(pos)+" des Kontos";if(pos>35)note+=" · über 35 % (Luk-Short-Cap, C)";else if(pos>30)note+=" · über 30 % overnight (Qullamaggie, P)";implied.textContent=note}["rkPos","rkStop","rkGap","rkRisk"].forEach(function(i){var el=document.getElementById(i);if(el)el.addEventListener("input",u)});u()})();
 
 (function () {
   "use strict";
@@ -556,6 +556,105 @@
     const change = values.map((v, i) => i && Number.isFinite(v) && Number.isFinite(values[i - 1]) ? v - values[i - 1] : null);
     const fast = emaLine(change, 19), slow = emaLine(change, 39);
     return fast.map((v, i) => v == null || slow[i] == null ? null : v - slow[i]);
+  }
+  const LUK_USIC_2025 = [{ m: "Aug", v: 260.3 }, { m: "Sep", v: 581.0 }, { m: "Okt", v: 841.5 }, { m: "Nov", v: 1358.2 }, { m: "Dez", v: 969.8 }];
+  const LUK_USIC_2026 = [{ m: "Jul", v: 868.6 }, { m: "Aug", v: 844.5 }, { m: "Sep", v: 785.8 }, { m: "Okt", v: 2115.4 }];
+  const QQ_MILESTONES = [{ t: "2011", v: 5e3 }, { t: "Jan 2020", v: 3.5e6 }, { t: "Dez 2020", v: 36e6 }, { t: "Nov 2021", v: 105e6 }, { t: "Mitte 2022", v: 45e6 }];
+  function playExpectancy() {
+    const out = $("#exOut");
+    if (!out) return;
+    const p = (parseFloat($("#exWin")?.value) || 0) / 100;
+    const w = parseFloat($("#exAvgR")?.value) || 0;
+    const lossRaw = $("#exLoss")?.value;
+    const loss = lossRaw === "" || lossRaw == null ? 1 : (parseFloat(lossRaw) || 0);
+    const n = parseInt($("#exN")?.value, 10) || 10;
+    const e = p * w - (1 - p) * loss;
+    const be = p > 0 ? ((1 - p) * loss) / p : null;
+    const streak = Math.pow(1 - p, n);
+    const num = (v, d) => v.toFixed(d).replace(".", ",");
+    out.textContent = "Erwartungswert " + (e >= 0 ? "+" : "") + num(e, 2) + "R · Break-even " + (be == null ? "—" : num(be, 2) + "R") + " · P(" + n + " Verluste) " + num(streak * 100, 1) + " %";
+    drawPlaybookCharts();
+  }
+  function drawPlaybookCharts() {
+    const css = getComputedStyle(document.body);
+    const accent = css.getPropertyValue("--accent").trim() || "#6ee7b7";
+    const blue = css.getPropertyValue("--blue").trim() || "#60a5fa";
+    const gold = css.getPropertyValue("--gold").trim() || "#e5c07b";
+    const muted = css.getPropertyValue("--text-muted").trim() || "#8a8a99";
+    const grid = css.getPropertyValue("--border").trim() || "#2a2a32";
+    paintCanvas($("#mlUsicChart"), 200, (ctx, w, h) => {
+      const groups = [{ name: "2025", rows: LUK_USIC_2025, color: accent }, { name: "2026", rows: LUK_USIC_2026, color: blue }];
+      const bars = groups.flatMap((g) => g.rows.map((r) => ({ ...r, color: g.color, year: g.name })));
+      const max = Math.max(...bars.map((b) => b.v));
+      const left = 36, bottom = 36, top = 12, gap = 6;
+      const bw = (w - left - 8 - gap * bars.length) / bars.length;
+      ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left, h - bottom); ctx.lineTo(w - 4, h - bottom); ctx.stroke();
+      ctx.fillStyle = muted; ctx.font = "11px sans-serif"; ctx.textAlign = "right";
+      ctx.fillText("0", left - 4, h - bottom); ctx.fillText(String(Math.round(max)), left - 4, top + 8);
+      ctx.textAlign = "left"; ctx.fillStyle = accent; ctx.fillText("2025", left + 8, top + 14);
+      ctx.fillStyle = blue; ctx.fillText("2026 vorläufig", left + 52, top + 14);
+      bars.forEach((b, i) => {
+        const x = left + gap + i * (bw + gap);
+        const bh = (b.v / max) * (h - bottom - top);
+        ctx.fillStyle = b.color;
+        ctx.fillRect(x, h - bottom - bh, bw, bh);
+        ctx.fillStyle = muted; ctx.textAlign = "center";
+        ctx.fillText(b.m, x + bw / 2, h - bottom + 14);
+      });
+    });
+    paintCanvas($("#mlStopChart"), 200, (ctx, w, h) => {
+      const gains = [{ g: 25, color: muted }, { g: 50, color: accent }, { g: 75, color: gold }];
+      const left = 32, bottom = 28, top = 12, right = 8;
+      const stops = [];
+      for (let s = 0.75; s <= 8.01; s += 0.25) stops.push(s);
+      const maxR = 75 / 0.75;
+      const xOf = (s) => left + (s - 0.75) / (8 - 0.75) * (w - left - right);
+      const yOf = (r) => top + (1 - r / maxR) * (h - bottom - top);
+      ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left, h - bottom); ctx.lineTo(w - right, h - bottom); ctx.stroke();
+      gains.forEach(({ g, color }) => {
+        ctx.strokeStyle = color; ctx.beginPath();
+        stops.forEach((s, i) => { const x = xOf(s), y = yOf(g / s); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+        ctx.stroke();
+        ctx.fillStyle = color; ctx.font = "11px sans-serif"; ctx.fillText("+" + g + " %", xOf(6.2), yOf(g / 6.2) - 4);
+      });
+      ctx.fillStyle = muted; ctx.fillText("Stop %", w - 52, h - 8);
+    });
+    paintCanvas($("#qqMilestoneChart"), 200, (ctx, w, h) => {
+      const left = 52, bottom = 28, top = 12, right = 8;
+      const logs = QQ_MILESTONES.map((p) => Math.log10(p.v));
+      const min = Math.min(...logs), max = Math.max(...logs);
+      const xOf = (i) => left + i / (QQ_MILESTONES.length - 1) * (w - left - right);
+      const yOf = (v) => top + (1 - (Math.log10(v) - min) / (max - min)) * (h - bottom - top);
+      ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left, h - bottom); ctx.lineTo(w - right, h - bottom); ctx.stroke();
+      ctx.strokeStyle = accent; ctx.beginPath();
+      QQ_MILESTONES.forEach((p, i) => { const x = xOf(i), y = yOf(p.v); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      QQ_MILESTONES.forEach((p, i) => { ctx.beginPath(); ctx.arc(xOf(i), yOf(p.v), 3, 0, Math.PI * 2); ctx.fill(); });
+      ctx.fillStyle = muted; ctx.font = "11px sans-serif"; ctx.textAlign = "center";
+      QQ_MILESTONES.forEach((p, i) => ctx.fillText(p.t, xOf(i), h - 8));
+      ctx.textAlign = "right"; ctx.fillText("log", left - 4, top + 8);
+    });
+    paintCanvas($("#qqExpectancyChart"), 200, (ctx, w, h) => {
+      const rates = [{ p: 0.222, color: muted, be: 3.5 }, { p: 0.27, color: accent, be: 2.7 }, { p: 0.35, color: gold, be: 1.9 }];
+      const left = 32, bottom = 28, top = 12, right = 8;
+      const minE = 0.222 * 1 - 0.778, maxE = 0.35 * 8 - 0.65;
+      const xOf = (r) => left + (r - 1) / 7 * (w - left - right);
+      const yOf = (e) => top + (1 - (e - minE) / (maxE - minE)) * (h - bottom - top);
+      ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(left, yOf(0)); ctx.lineTo(w - right, yOf(0)); ctx.stroke();
+      rates.forEach(({ p, color, be }) => {
+        ctx.strokeStyle = color; ctx.beginPath();
+        for (let r = 1; r <= 8.01; r += 0.25) {
+          const e = p * r - (1 - p);
+          const x = xOf(r), y = yOf(e);
+          if (r === 1) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = color; ctx.font = "11px sans-serif";
+        ctx.fillText(Math.round(p * 1000) / 10 + "%", xOf(be) + 4, yOf(0) - 6);
+      });
+      ctx.fillStyle = muted; ctx.fillText("Ø Gewinn R", w - 78, h - 8);
+    });
   }
   function paintCanvas(canvas, height, draw) {
     if (!canvas) return;
@@ -1476,7 +1575,7 @@
   // ═══════════════════════════════════════════════════════════
   // TRADE CALCULATOR (1- & 2-STOP)
   // ═══════════════════════════════════════════════════════════
-  let calcDir = "long", calcCcy = "USD", twoStop = false;
+  let calcDir = "long", calcCcy = "USD", twoStop = false, calcProfile = "eigen";
 
   function calcDecimal(value) {
     const number = Number(value);
@@ -1560,6 +1659,18 @@
     if (account > 0n && posValue > account) msgs.push("Positionswert übersteigt das Konto (Hebel nötig).");
     else if (account > 0n && posValue * 4n > account) msgs.push("Positionsgewicht > 25 % – Konzentrationsrisiko.");
     if (shares === 0n) msgs.push("Das Risikobudget reicht nicht für ein Stück.");
+    const adrRaw = $("#calcAdr")?.value ?? "";
+    const adr = adrRaw === "" ? null : Number(adrRaw);
+    const stopPct = entry > 0n ? Number(risk1) / Number(entry) * 100 : null;
+    const posPct = account > 0n ? Number(posValue) / Number(account) * 100 : null;
+    if (calcProfile === "qulla") {
+      if (posPct > 30) msgs.push("Über 30 % overnight (Qullamaggie-Grenze, P).");
+      if (adr > 0 && stopPct > adr) msgs.push("Stop breiter als 1× ADR.");
+    } else if (calcProfile === "luk") {
+      if (adr > 0 && stopPct > adr / 2) msgs.push("Stop über ½ ADR.");
+      if (stopPct > 5) msgs.push("Stop über 5 %.");
+      if (posPct > 35) msgs.push("Position über 35 % (Luk-Short-Cap, C).");
+    }
     warn.textContent = msgs.join(" ");
 
     const money = (n) => n < 0n ? "-" + sym() + calcFormat(-n, scale) : sym() + calcFormat(n, scale);
@@ -1912,7 +2023,23 @@
       if ($("#momDv")) $("#momDv").value = 3;
       if ($("#momStack")) $("#momStack").checked = true;
       renderMomentum();
-      toast("Qullamaggie: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA-Stapel, RS ab 80");
+      toast("Qullamaggie: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA-Stapel, RS ab 80. ADR 4 % ist eine Näherung.");
+    });
+    $("#momLukPullbackBtn")?.addEventListener("click", () => {
+      setMom(0, 0, 0);
+      clearExtras("mom");
+      if ($("#momAdr20")) $("#momAdr20").value = 5;
+      if ($("#momDv")) $("#momDv").value = 300;
+      if ($("#momAvgVol")) $("#momAvgVol").value = 500000;
+      renderMomentum();
+      toast("Martin Pullback: ADR ab 5 %, erster Rücksetzer. EMA 9 liegt nicht im Datensatz.");
+    });
+    $("#momQulla3mBtn")?.addEventListener("click", () => {
+      setMom(0, 0, 90);
+      clearExtras("mom");
+      if ($("#momAdr20")) $("#momAdr20").value = 5;
+      renderMomentum();
+      toast("Qullamaggie 3M-Leader: RS ab 90, ADR ab 5 %");
     });
     $("#corrApplyBtn")?.addEventListener("click", () => renderCorrection());
     $("#qqEpOpen")?.addEventListener("click", () => {
@@ -1963,9 +2090,22 @@
       twoStop = true; $("#stopTwo").classList.add("active"); $("#stopSingle").classList.remove("active");
       $("#stop2Row").style.display = "grid"; calcPosition();
     });
-    ["calcEntry","calcStop","calcStop2","calcStop1Pct","calcRisk","calcAccount"].forEach((id) => {
+    ["calcEntry","calcStop","calcStop2","calcStop1Pct","calcRisk","calcAccount","calcAdr"].forEach((id) => {
       $(`#${id}`)?.addEventListener("input", calcPosition);
     });
+    $$("#calcProfiles [data-profile]").forEach((btn) => btn.addEventListener("click", () => {
+      calcProfile = btn.dataset.profile;
+      $$("#calcProfiles [data-profile]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      const pct = calcProfile === "qulla" ? "0.5" : calcProfile === "luk" ? "0.4" : null;
+      if (pct && $("#calcRiskPct")) { $("#calcRiskPct").value = pct; $("#calcRiskPct").dispatchEvent(new Event("input", { bubbles: true })); }
+      else calcPosition();
+    }));
+    ["exWin", "exAvgR", "exLoss", "exN"].forEach((id) => $(`#${id}`)?.addEventListener("input", playExpectancy));
+    playExpectancy();
 
     $("#watchTable")?.addEventListener("click", (e) => {
       const b = e.target.closest(".watch-del"); if (!b) return;
@@ -2262,7 +2402,7 @@
       } catch (err) { toast(err && (err.name === "QuotaExceededError" || err.code === 22) ? "Speichern nicht möglich (Speicher voll)." : "Ungültige Datei"); }
     });
   }
-let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
+let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
   // Konfigurierbare Schwellen für Setup-Tags und Rotation (Texte in analyze() nennen die Standardwerte)
   const TH = { nearHigh: 3, pullbackPct: 2, extPct: 12, extAtr: 6, rotation: 2 };
   const med = (a) => { const v = a.filter(Number.isFinite).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
@@ -2272,6 +2412,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     { const e = earnInfo(r.ticker); if (e && e.days <= 7) t.push("Earnings " + (e.days === 0 ? "heute" : "in " + e.days + " T.")); }
     if (r.distHigh != null && r.distHigh >= -TH.nearHigh) t.push("Nahe 52W-Hoch");
     if (r.distEma21 != null && Math.abs(r.distEma21) <= TH.pullbackPct && (r.distEma50 == null || r.distEma50 > 0)) t.push("EMA21-Pullback");
+    if (Number(r.vol1w) >= 3.5 && r.distEma21 != null && Math.abs(r.distEma21) <= TH.pullbackPct) t.push("Pullback + bewegt sich");
     if (r.distEma21 >= TH.extPct || r.atrExt >= TH.extAtr) t.push("Extended");
     if (r.premkt != null && Math.abs(r.premkt) >= 3) t.push(r.premkt > 0 ? "Gap ↑" : "Gap ↓");
     return t;
@@ -2289,11 +2430,14 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       L.push(head, `<b>Sektoren:</b> ${tt.length} Themen vertreten, angeführt von ${esc(tt[0][0])} (${tt[0][1]} von ${n}). ` + (Math.max(0, ...Object.values(MARTIN.themeCount || {})) >= 3 ? "Ein Thema taucht ≥ 3× in den Top 10 auf – nach seiner Lesart ein starker Sektor." : "Kein Thema taucht ≥ 3× in den Top 10 auf – die Führung ist breit gestreut."),
         `<b>Stärkste 1M:</b> ${top("perf1m", 1)}. <b>Relative Stärke (RS-Rang im Universum) ≥ 90:</b> ${lst(T((r) => r.rs >= 90))}.`,
         `<b>Nahe 52W-Hoch (≤ 3 %):</b> ${lst(hi)}.`, `<b>Pullback-Zone (±2 % um EMA21, über EMA50):</b> ${lst(pull)} – dort auf schnelle Reaktion am Support achten.`,
+        `<b>Pullback + bewegt sich (Spanne ≥ 3,5 % und nah an EMA21):</b> ${lst(T((r) => tagsOf(r).includes("Pullback + bewegt sich")))}.`,
         `<b>Extended (≥ 12 % über EMA21 oder ATR-Ext. ≥ 6):</b> ${lst(ext)} – Rücksetzer-Risiko; für Pullback-Ansatz eher abwarten.`);
     } else if (tab === "potent") {
       L.push(head, `<b>Überschneidung mit Leader:</b> ${lst(T((r) => lead.has(r.ticker)))} – Stärke und Beweglichkeit zugleich.`,
         `<b>Höchste Wochenvolatilität:</b> ${top("vol1w", 1)} – größte Chance, aber auch größte Streuung; Stopabstand und Größe daran anpassen.`,
-        `<b>Pullback-Zone:</b> ${lst(pull)}. <b>Extended:</b> ${lst(ext)}.`, `<b>Sektoren:</b> ${tt.slice(0, 3).map(([k, v]) => esc(k) + " ×" + v).join(", ")}.`);
+        `<b>Pullback-Zone:</b> ${lst(pull)}. <b>Extended:</b> ${lst(ext)}.`,
+        `<b>Pullback + bewegt sich:</b> ${lst(T((r) => tagsOf(r).includes("Pullback + bewegt sich")))}.`,
+        `<b>Sektoren:</b> ${tt.slice(0, 3).map(([k, v]) => esc(k) + " ×" + v).join(", ")}.`);
     } else if (tab === "premarket") {
       const up = rows.filter((r) => r.premkt > 0).length, am = med(rows.map((r) => Math.abs(r.premkt)));
       L.push(head, `<b>Richtung:</b> ${up} Titel im Plus, ${n - up} im Minus; Median der Bewegung ${fmtPrice(am, 1)} %. ` + (up >= 0.7 * n ? "Deutlich bullische Vorbörse." : up <= 0.3 * n ? "Deutlich bärische Vorbörse." : "Gemischte Vorbörse."),
@@ -2323,6 +2467,10 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     $$("#mlBoardTabs .btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === mTab));
     if (!MARTIN) { box.innerHTML = '<p class="hint">' + ({ missing: "Keine data.json gefunden – Datei ins Repo-Root legen.", demo: "Platzhalter-data.json – die Action „update-data“ ist noch nicht gelaufen.", live: "Diese data.json enthält keine Board-Daten (älterer Stand) – Action neu starten." }[DATASTATE]) + "</p>"; $("#mlBoardMeta").textContent = ""; return; }
     const all = MARTIN[mTab] || [], pm = mTab === "premarket"; let rows = mTheme ? all.filter((r) => r.theme === mTheme) : [...all];
+    const leadSet = new Set((MARTIN.leader || []).map((r) => r.ticker)), potSet = new Set((MARTIN.potent || []).map((r) => r.ticker));
+    if (mChip === "pull") rows = rows.filter((r) => tagsOf(r).includes("EMA21-Pullback"));
+    else if (mChip === "noext") rows = rows.filter((r) => !tagsOf(r).includes("Extended"));
+    else if (mChip === "both") rows = rows.filter((r) => leadSet.has(r.ticker) && potSet.has(r.ticker));
     if (mSort) rows.sort((a, b) => mSort.d * (mSort.k === "ticker" || mSort.k === "theme" ? String(a[mSort.k]).localeCompare(b[mSort.k]) : (a[mSort.k] ?? -1e9) - (b[mSort.k] ?? -1e9)));
     const hits = {}; ["leader", "potent", "premarket"].forEach((k) => (MARTIN[k] || []).forEach((r) => (hits[r.ticker] = (hits[r.ticker] || []).concat({ leader: "Leader", potent: "Potent", premarket: "Pre-Market" }[k]))));
     const multi = Object.entries(hits).filter(([, v]) => v.length >= 2).map(([t, v]) => `<span class="badge live" style="margin:0 6px 6px 0">${esc(t)} · ${v.join("+")}</span>`).join("");
@@ -2330,7 +2478,10 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     const chips = Object.entries(th).sort((a, b) => b[1] - a[1]).map(([t, c]) => `<span class="badge ${mTheme === t ? "live" : "offline"}" data-th="${esc(t)}" style="margin:0 6px 6px 0;cursor:pointer">${esc(t)} ×${c}</span>`).join("");
     const cols = [["ticker", "Ticker"], ["theme", "Thema"], ["close", "Kurs"], ...(pm ? [["premkt", "Pre-Mkt %"]] : []), ["perf1w", "1W %"], ["perf1m", "1M %"], ...(mTab === "etfs" ? [["rel", "vs SPY 1M"]] : []), ["rs", "RS-Rang"], ["distHigh", "vs 52W-Hoch"], ["distEma21", "Δ EMA21"], ["vol1w", "Vol. 1W %"], ["dv", "Mio $/Tag"]];
     const pc = (v) => `<td class="${pctClass(v)}">${fmtPct(v)}</td>`;
+    const filters = [["pull", "nur EMA21-Pullback"], ["noext", "ohne Extended"], ["both", "nur Leader ∩ Potent"]];
+    const filterHtml = filters.map(([k, label]) => `<button type="button" class="btn${mChip === k ? " active" : ""}" data-mf="${k}">${label}</button>`).join("");
     box.innerHTML = (multi ? `<div style="margin-bottom:8px"><span class="hint">Mehrfach-Treffer über die Screener:</span><br>${multi}</div>` : "") +
+      `<div class="controls" style="margin-bottom:8px">${filterHtml}</div>` +
       `<div style="margin-bottom:6px"><span class="hint">Themen (Klick = filtern):</span><br>${chips}</div>` +
       `<div class="controls" style="margin-bottom:8px"><button class="btn btn-link" data-act="all">Alle → Watchlist</button><button class="btn btn-link" data-act="csv">CSV</button></div>` +
       (rows.length ? `<div class="table-wrap"><table class="data-table"><thead><tr>${cols.map(([k, l]) => `<th data-k="${k}" style="cursor:pointer" title="Sortieren">${l}${mSort && mSort.k === k ? (mSort.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}<th>Setup</th><th></th></tr></thead><tbody>` +
@@ -2345,6 +2496,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
     $("#mlBoardTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { mTab = b.dataset.tab; mTheme = null; mSort = null; renderMartin(); } });
     $("#mlBoard").addEventListener("click", (e) => {
       const hd = e.target.closest("th[data-k]"); if (hd) { const k = hd.dataset.k; mSort = mSort && mSort.k === k ? { k, d: -mSort.d } : { k, d: k === "ticker" || k === "theme" ? 1 : -1 }; renderMartin(); return; }
+      const mf = e.target.closest("[data-mf]"); if (mf) { mChip = mChip === mf.dataset.mf ? "" : mf.dataset.mf; renderMartin(); return; }
       const chp = e.target.closest("[data-th]"); if (chp) { mTheme = mTheme === chp.dataset.th ? null : chp.dataset.th; renderMartin(); return; }
       const ac = e.target.closest("[data-act]");
       if (ac) {
@@ -2611,7 +2763,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-130b7bd2";
+        const SHELL_V = "pulse-822f3bcd";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";
@@ -2686,11 +2838,12 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null;
         if (event.data && event.data.type === "pulse-update") offerReload();
       });
     }
-    { let t; const redraw = () => { clearTimeout(t); t = setTimeout(() => { drawChart(); drawHist(); drawOverviewCharts(); }, 150); };
+    drawPlaybookCharts();
+    { let t; const redraw = () => { clearTimeout(t); t = setTimeout(() => { drawChart(); drawHist(); drawOverviewCharts(); drawPlaybookCharts(); }, 150); };
       window.addEventListener("resize", redraw);
       if (window.ResizeObserver) {
         const watch = new ResizeObserver(redraw);
-        ["qqqChart", "breadthChart", "impulseChart", "mcclellanChart", "regimeHist"].forEach((id) => {
+        ["qqqChart", "breadthChart", "impulseChart", "mcclellanChart", "regimeHist", "mlUsicChart", "mlStopChart", "qqMilestoneChart", "qqExpectancyChart"].forEach((id) => {
           const el = document.getElementById(id);
           if (el && el.parentElement) watch.observe(el.parentElement);
         });

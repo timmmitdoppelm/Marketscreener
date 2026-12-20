@@ -24,7 +24,9 @@ backtest is a daily stand-in for the first 30-minute candle: it fills the
 next session only if that high breaks. A gap through the sell stop is filled
 at the open and can lose more than 1R. Trades that do not complete the hold
 stay open and are left out of the win rate. It reports the plain gap rule
-beside the extra volume and ADR filters. It is
+beside this site's approximations (volume at least 2× and a stop no wider
+than 1.5× ADR). Kullamägi's blog states no numeric cap, only “big volume”
+and the stop at the day's low. It is
 not investment advice, and it covers this site's universe rather than every
 US stock. Historical earnings beats are not in the snapshot; a row is marked
 only when the forward earnings calendar is within three days.

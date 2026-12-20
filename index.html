@@ -7,7 +7,7 @@
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
 <meta name="referrer" content="no-referrer" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-ZtsXYZXN+Fu49EGkb3neFOiIe2CchYfZDoOO836ctc8='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-6jrdrpEv58mh2cxV8V68aSLV15w7sddfbYhH90RRNV4='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -185,6 +185,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .badge-quality.laggard { background: rgba(248,113,113,.12); color: var(--red); }
 .structure-tags { display: flex; gap: 4px; flex-wrap: wrap; }
 .structure-tag { font-size: 11px; font-weight: 600; padding: 2px 5px; border-radius: 3px; background: var(--bg-hover); color: var(--text-muted); }
+.play-why { border-left: 3px solid var(--blue); background: color-mix(in srgb, var(--blue) 12%, transparent); padding: 10px 12px; border-radius: 8px; margin: 10px 0 0; font-size: 13px; line-height: 1.55; }
+.play-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.play-table th, .play-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+.play-chart { width: 100%; display: block; margin-top: 10px; }
 
 .loading { opacity: .5; pointer-events: none; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; vertical-align: middle; margin-right: 6px; }
@@ -596,9 +600,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
               <button class="btn" id="momApplyBtn">Anwenden</button>
               <button class="btn" id="momPresetBtn">Video-Preset</button>
               <button class="btn" id="momLukeBtn">Martin Leader</button>
+              <button class="btn" id="momLukPullbackBtn">Martin Pullback</button>
               <button class="btn" id="momQullaBtn">Qullamaggie</button>
+              <button class="btn" id="momQulla3mBtn">Qullamaggie 3M-Leader</button>
             </div>
-            <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset bleibt Perf 1M, ATR-Extension und RS. Martin Leader setzt Umsatz über 300 Mio. $ und Volumen über 500.000 Stück, ohne die Video-Schwellen. Qullamaggie setzt ADR ab 4 %, Umsatz ab 3 Mio. $, den EMA-Stapel und RS ab 80. Marktkapitalisierung liegt für dieses Universum nicht vor.</p>
+            <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset bleibt Perf 1M, ATR-Extension und RS. Martin Leader setzt Umsatz über 300 Mio. $ und Volumen über 500.000 Stück, ohne die Video-Schwellen. Martin Pullback setzt ADR ab 5 %, Umsatz über 300 Mio. $ und Volumen über 500.000. Luk handelt Aktien mit ADR ab ca. 5 %, Kauf des ersten Rücksetzers in steigende EMA. EMA 9 liegt nicht im Datensatz; geprüft wird nur Kurs über EMA21/EMA50 über die Tags im Luk-Board. Qullamaggie setzt ADR ab 4 %, Umsatz ab 3 Mio. $, den EMA-Stapel und RS ab 80. ADR 4 % ist eine Näherung; Kullamägi nennt im Blog nur „hohe ADR“, Sekundärquellen 4–5 %. Der 3M-Leader setzt RS ab 90 und ADR ab 5 %, ohne die Standardschwellen zu ändern. Marktkapitalisierung liegt für dieses Universum nicht vor.</p>
           </div>
         </div>
       </div>
@@ -650,7 +656,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <div class="scr-panel" id="scrPanelEpisodic" hidden>
       <div class="card" style="margin-bottom:12px">
         <h3 style="margin:0 0 8px">Episodic Pivot <span class="badge live">Gap ≥ 10 %</span></h3>
-        <p class="hint" style="margin:0">Screener aus dem Video: US-Aktien mit einer Kurslücke von mindestens 10 % zum Vortagesschluss. Dazu die öffentlich beschriebenen Qullamaggie-Zusätze: Volumen mindestens doppelt so hoch wie der 20-Tage-Schnitt, und ein Stop, der nicht breiter ist als 1,5× ADR. Einstieg ist der Buy-Stop über dem Tageshoch, der Sell-Stop liegt unter dem Tagestief. Das ist die Tageskerze, nicht die erste 30-Minuten-Kerze. Keine Anlageberatung.</p>
+        <p class="hint" style="margin:0">Screener aus dem Video: US-Aktien mit einer Kurslücke von mindestens 10 % zum Vortagesschluss. Zusätze dieser Seite als Näherung: Volumen ≥ 2× und Stop ≤ 1,5× ADR. Kullamägi nennt im Blog kein Zahlenlimit, nur „big volume“ (oft der Durchschnittsumsatz in den ersten 15–30 Minuten) und den Stop am Tagestief. Einstieg ist der Buy-Stop über dem Tageshoch, der Sell-Stop liegt unter dem Tagestief. Das ist die Tageskerze, nicht die erste 30-Minuten-Kerze. Keine Anlageberatung.</p>
       </div>
       <div class="card" style="margin-bottom:12px">
         <div class="table-wrap"><table class="data-table" id="epTable"><thead><tr><th>Ticker</th><th>Datum</th><th>Gap</th><th>Volumen</th><th>ADR</th><th>Buy-Stop</th><th>Sell-Stop</th><th>63 Tage davor</th><th>Hinweis</th></tr></thead><tbody></tbody></table></div>
@@ -669,6 +675,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <div class="section-header"><span class="section-num">07</span><h2>Traderechner</h2><span class="section-desc">Risikobasiert · 1- & 2-Stop-System</span></div>
     <div class="calc-grid">
       <div class="card calc-inputs">
+        <div class="calc-row"><span class="group-label" id="calcProfileLabel">Profil (nur Vorschläge und Warnungen)</span>
+          <div class="btn-group" id="calcProfiles" aria-labelledby="calcProfileLabel">
+            <button class="btn active" type="button" data-profile="eigen" aria-pressed="true">Eigen</button>
+            <button class="btn" type="button" data-profile="qulla" aria-pressed="false">Qullamaggie</button>
+            <button class="btn" type="button" data-profile="luk" aria-pressed="false">Luk</button>
+          </div>
+        </div>
         <div class="calc-row"><span class="group-label" id="calcDirectionLabel">Richtung</span>
           <div class="btn-group" aria-labelledby="calcDirectionLabel"><button class="btn active" id="dirLong">▲ LONG</button><button class="btn" id="dirShort">▼ SHORT</button></div>
         </div>
@@ -690,6 +703,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         </div>
         <div class="calc-row"><label for="calcTicker">Ticker (optional, für Earnings-Check)</label><input type="text" id="calcTicker" maxlength="12" placeholder="NVDA" /></div>
         <div class="calc-row"><label for="calcRiskPct">Risiko in % vom Konto (setzt Max. Risiko)</label><input type="number" id="calcRiskPct" step="0.05" min="0" /></div>
+        <div class="calc-row"><label for="calcAdr">ADR % (optional, ohne Wert keine ADR-Warnung)</label><input type="number" id="calcAdr" step="0.1" min="0" placeholder="leer" /></div>
         <div class="calc-row"><span class="group-label" id="calcStopSystemLabel">Stop-System</span>
           <div class="btn-group" aria-labelledby="calcStopSystemLabel">
             <button class="btn active" id="stopSingle">Single Stop</button>
@@ -824,7 +838,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <div class="section-header">
       <span class="section-num">09</span>
       <h2>Martin Luk Playbook</h2>
-      <span class="section-desc">Aus Stream-Zusammenfassungen Jan–Sep 2026 (90 Quellen, Stand 17.09.) · keine Finanzberatung</span>
+      <span class="section-desc">Aus Stream-Zusammenfassungen 2026 (Stand der Zusammenfassung 25.10.2026), ergänzt um Interviews 2025/26 · keine Finanzberatung</span>
     </div>
 
     <div class="card" style="margin-bottom:16px"><h3>Screener-Board · Kandidaten nach seinen 3 Screenern</h3>
@@ -843,13 +857,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <div class="exec-tiles" style="margin-bottom:16px">
       <div class="tile">
         <div class="tile-label">Risiko / Trade</div>
-        <div class="tile-value" style="font-size:22px">0,3–0,4%</div>
-        <div class="tile-state">früher ~0,5% · enge Stops</div>
+        <div class="tile-value" style="font-size:22px">0,3–0,5%</div>
+        <div class="tile-state">früher bis 1 % · Shorts 0,5 %</div>
       </div>
       <div class="tile">
         <div class="tile-label">Position-Gewicht</div>
-        <div class="tile-value" style="font-size:22px">~20–23%</div>
-        <div class="tile-state">Kapazität für nächste Ideen</div>
+        <div class="tile-value" style="font-size:22px">~20–30%</div>
+        <div class="tile-state">Shorts max. 35 % (C)</div>
       </div>
       <div class="tile">
         <div class="tile-label">Liquidität (Orientierung)</div>
@@ -860,6 +874,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <div class="tile-label">Stop-Philosophie</div>
         <div class="tile-value" style="font-size:18px">Idee-Invalidierung</div>
         <div class="tile-state">selten automat. Breakeven</div>
+        <div class="tile-state">Drittquelle (C, Stream-basiert): Trim 10–15 % bei +3R bis +5R, danach Stop auf Einstand.</div>
       </div>
     </div>
 
@@ -907,12 +922,95 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     </div>
 
     <div class="tables-grid" style="margin-bottom:16px"><div class="card"><h3>Einstieg &amp; Trigger</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Früher Einstieg beim Bruch von Hoch/Tief der Referenzkerze (nicht auf den Schlusskurs warten) erlaubt engeren Stop – kostet mehr Fehlversuche</span></li><li><span class="tag">2</span><span>Mehr Bestätigung = vorsichtiger, aber schlechterer Preis oder verpasster Trade. Ein „perfekter“ Trigger existiert nicht</span></li><li><span class="tag">3</span><span>Vor dem Ausbruch entscheiden, ob gehandelt wird (Bezugspunkt, Größe vorab berechnen) – sonst FOMO und Hinterherlaufen</span></li><li><span class="tag">4</span><span>Pullback-Entry: Support soll zeitnah reagieren; bleibt der Bounce aus, wird die Begründung schwächer</span></li><li><span class="tag">5</span><span>Nach einem Gap-down keine neuen Shorts hinterherjagen – Warten ist eine legitime Entscheidung</span></li></ul><p class="hint" style="margin-top:10px">Enger Stop rechtfertigt keinen unbestätigten Versuch automatisch; Serien von Stopouts zeigen die Grenze.</p></div><div class="card"><h3>Gewinne &amp; Positionsmanagement</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Große Gewinner belasten mental: Teilverkauf, bis der Rest normale Rückläufe aushält, danach Rest trailen (Mai 2026)</span></li><li><span class="tag">2</span><span>Trendstop (EMA-orientiert) heißt bewusst Gewinnrückgabe als Preis der Trendteilnahme</span></li><li><span class="tag">3</span><span>Shorts bei schnellen Abwärtsbewegungen eher in Schwäche eindecken (Wochen-Support, Downside-Extension)</span></li><li><span class="tag">4</span><span>Beim Sizing neuer Trades offene Gewinne nur teilweise anrechnen (Juni 2026) – keine feste Formel</span></li><li><span class="tag">5</span><span>Progressive Exposure (langsamer Aufbau) wird im Jahresverlauf weniger betont</span></li></ul><p class="hint" style="margin-top:10px">Zu viel Reduktion kostet Trend-Teilnahme; ein Teilverkauf kann das Ergebnis auch verschlechtern.</p></div><div class="card"><h3>Risiko, Größe &amp; Drawdown</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Selbst berichtet: ca. 20–25 % Rückgang vom Equity-Hoch im August trotz kleinem Einzelrisiko (0,3–0,4 %)</span></li><li><span class="tag">2</span><span>Typische Gewichte ~20–23 % lassen Kapazität für die nächste Idee; Slippage ist ein weiterer Grund für kleinere Größen</span></li><li><span class="tag">3</span><span>Mehrere Positionen im selben Sektor/Thema sind keine unabhängigen Risiken</span></li><li><span class="tag">4</span><span>Tier-2-Orientierung zuletzt ≈ 200 Mio. $ Tagesumsatz; bei wachsendem Konto zählt die Ausführungsqualität</span></li><li><span class="tag">5</span><span>Enge vs. weite Stops: laut Martin nie sauber verglichen – seine Präferenz ist Erfahrung, kein Beleg</span></li></ul><p class="hint" style="margin-top:10px">Typische Größen sind keine harten Limits und änderten sich im Lauf des Jahres.</p></div><div class="card"><h3>Prozess, Psychologie &amp; Journal</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Plan und Ausführung getrennt bewerten: Ein Verlust kann aus gutem Plan und schlechter Ausführung entstehen (oder umgekehrt)</span></li><li><span class="tag">2</span><span>Alte Verluste sollen den neuen Chart nicht entscheiden – aktuelle Struktur zählt, Wiederholungen bewusst streuen</span></li><li><span class="tag">3</span><span>Wunsch, den Wendepunkt nicht zu verpassen, führt zu frühen Versuchen und verbraucht Kaufkraft/Vertrauen</span></li><li><span class="tag">4</span><span>Vorher festgelegter Tag ohne neue Trades (8. September) als Vorentscheidung gegen Überhandeln</span></li><li><span class="tag">5</span><span>Statt Text-Tagebuch: konkrete Entry-/Exit-Aufzeichnungen; Alerts als Aufmerksamkeitshilfe; neue Lösungen zunächst als Experiment</span></li><li><span class="tag">6</span><span>Die eigene Stimmung ist kein Marktsignal</span></li></ul></div><div class="card"><h3>Overnight- &amp; Extended-Hours-Entries</h3><ul class="change-list" style="margin:0"><li><span class="tag">1</span><span>Einstieg und verlässliche Stop-Ausführung sind getrennte Fragen</span></li><li><span class="tag">2</span><span>Stops galten zunächst nur in der regulären Sitzung; im September begrenzte Experimente mit Stop-Limits</span></li><li><span class="tag">3</span><span>Stop-Limits können bei Gaps gar nicht ausgeführt werden – kleine Stichprobe, keine Regel</span></li><li><span class="tag">4</span><span>Routine passt zur Zeitzone (er bleibt nicht täglich bis US-Close wach)</span></li></ul></div></div>
+        <div class="card" id="mlStats" style="margin-bottom:16px"><h3>Zahlen &amp; Mathematik (2024/2025)</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>USIC 2024: +283,1 % (Platz 6, Stock-Division); laut Luk +340 % im Gesamtjahr, da der Januar nicht im Wettbewerbskonto war <span class="structure-tag">A</span> <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2</span><span>USIC 2025: +969,8 %, Divisionsrekord (vorher Oliver Kell 2020: +941,1 %), Höchststand Nov. 2025 +1.358,2 %, Dezember −26,6 % <span class="structure-tag">A</span> <span class="structure-tag">E</span></span></li>
+        <li><span class="tag">3</span><span>2025: 940 Trades, 209 Gewinner, 731 Verlierer = 22,2 % (eine andere Quelle: ca. 25 %) <span class="structure-tag">C</span></span></li>
+        <li><span class="tag">4</span><span>Break-even: 731 / 209 ≈ 3,5R. Der durchschnittliche Gewinner muss das 3,5-Fache des durchschnittlichen Verlierers sein <span class="structure-tag">E</span></span></li>
+        <li><span class="tag">5</span><span>Serien: bei 22,2 % Trefferquote beträgt P(10 Verluste in Folge) = 0,778^10 ≈ 8,1 % je Startpunkt; über 940 Trades ist eine Serie um 20 Verluste zu erwarten (Näherung). Längste Serie 2024: 18 <span class="structure-tag">E</span> <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">6</span><span>Stops: meist 1–1,5 %, selten 2–3 %, höchstens ½ ADR, Hard-Cap ca. 5 %. Auswertung von 112 Streams: Ø Verlust −1,30 %, Median-Stop 1,28 % <span class="structure-tag">B</span> <span class="structure-tag">C</span></span></li>
+        <li><span class="tag">7</span><span>Risiko je Trade 0,3–0,5 %, Gesamtexposure bis ca. 280 % in heißen Phasen <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">8</span><span>Plausibilitätscheck: Ø Verlust 1,3 % und Ø Gewinn ca. 15 % (C) bedeuten einen durchschnittlichen Gewinner von ca. 11R, deutlich über dem Break-even von 3,5R <span class="structure-tag">E</span></span></li>
+      </ul>
+      <canvas id="mlUsicChart" class="play-chart" role="img" aria-label="USIC kumulativ, Veranstalter-Standings, 2026 vorläufig"></canvas>
+      <p class="hint">kumulativ, Veranstalter-Standings, 2026 vorläufig. USIC verifiziert Renditen über Kontoauszüge, nicht Methode und Trade-Statistik. Trefferquote, Ø Gewinn und Ø Verlust sind Drittangaben. Division ab 20.000 $, kleine Konten bewegen sich schneller. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="mlMath" style="margin-bottom:16px"><h3>Stop, Position und R: die Kernrechnung</h3>
+      <p style="font-size:14px;line-height:1.6">Positionsgröße = Konto-Risiko ÷ Stop-Abstand. Ein halb so großer Stop verdoppelt bei gleichem Euro-Risiko die Position und damit das R-Vielfache desselben Kursanstiegs.</p>
+      <div class="table-wrap"><table class="play-table"><thead><tr><th></th><th>Tageschart-Stop 6 %</th><th>Stop 3 %</th><th>Luk intraday 1,5 %</th></tr></thead><tbody>
+        <tr><th>Position</th><td>8,3 %</td><td>16,7 %</td><td>33,3 %</td></tr>
+        <tr><th>Kurs +30 %</th><td>+5R (+2,5 % Konto)</td><td>+10R (+5 % Konto)</td><td>+20R (+10 % Konto)</td></tr>
+        <tr><th>Kurs +50 %</th><td>–</td><td>+16,7R (+8,35 %)</td><td>+33,3R (+16,65 %)</td></tr>
+        <tr><th>ausgestoppt</th><td>−1R</td><td>−1R</td><td>−1R</td></tr>
+      </tbody></table></div>
+      <canvas id="mlStopChart" class="play-chart" role="img" aria-label="Gewinn in R über Stop-Abstand 0,75 bis 8 Prozent für Kursgewinne von 25, 50 und 75 Prozent"></canvas>
+      <p class="hint">Tabelle bei 0,5 % Risiko (E). Gilt nur, wenn der Stop wirklich dort ausführt. Gaps kosten mehr (siehe Rechner unten). Die Episodenbeschreibung nennt: Stop von 3 % auf 1,5 % macht aus einem 15R- einen 25R-Gewinner. Die lineare Rechnung ergäbe 30R; die Differenz ist wahrscheinlich Praxis (Einstieg, Slippage), das ist eine Eigeninterpretation (E). Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="mlPullback" style="margin-bottom:16px"><h3>Methode seit 2025: vom Breakout zum Pullback-Reclaim</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>Problem: Breakout-Stops am Tagestief werden gerissen, die Aktie läuft danach ohne ihn weiter. Daher kauft er den ersten Rücksetzer in steigende 9-/21-EMA oder einen Anchored VWAP und wartet auf das Zurückerobern <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2</span><span>Stop direkt unter dem Tief der Reclaim-Kerze, in der Praxis 1–2 % <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">3</span><span>Häufigster Long-Trigger in der Auswertung seiner Streams: Reclaim eines (Anchored) VWAP, 29,6 % der Long-Einstiege <span class="structure-tag">C</span></span></li>
+        <li><span class="tag">4</span><span>Anchored-VWAP-Anker: Breakout-Tag, Gap-Tag, Hoch oder Tief; Preisreaktion am Niveau prüfen, Anker intraday anpassen <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">5</span><span>Wochenchart als Filter: keine Shorts in Stärke, neue Leader erkennen <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">6</span><span>Shorts spiegeln die Logik: Bounce in fallende EMA/AVWAP, Scheitern, Short (Risiko 0,5 %, Einzelposition max. 35 %) <span class="structure-tag">B</span> <span class="structure-tag">C</span></span></li>
+        <li><span class="tag">7</span><span>Eigene P&amp;L als Marktindikator: werden Longs laufend ausgestoppt, kleiner handeln oder pausieren <span class="structure-tag">B</span></span></li>
+      </ul>
+      <div class="play-why">Einstieg unter dem Stop-Cluster der Breakout-Käufer, Stop direkt darunter: dieselbe richtige Aktie bringt dem Breakout-Käufer −1R, dem Reclaim-Käufer in der Rekonstruktion +16R.</div>
+      <div class="table-wrap" style="margin-top:12px"><table class="play-table"><thead><tr><th></th><th>IONQ Mai 2026 <span class="structure-tag">C</span></th><th>MRVL Frühjahr 2026 <span class="structure-tag">C</span></th></tr></thead><tbody>
+        <tr><th>Einstieg</th><td>49,35 $ (Reclaim 21-EMA und VWAP vom Ausbruch), Stop 48,35 $ (2 %)</td><td>Schluss 99,05 $ nach Reclaim der 21-EMA (2,9× Volumen)</td></tr>
+        <tr><th>Exit</th><td>Erster Tagesschluss unter 9-EMA, 65,66 $</td><td>Erster Schluss unter 9-EMA, 160,01 $</td></tr>
+        <tr><th>Ergebnis</th><td>+33,0 % = 16,3R</td><td>+61,5 % in 26 Sitzungen (geloggt inkl. Trim: +57,0 %, 25R)</td></tr>
+        <tr><th>Breakout-Käufer</th><td>−1R (Stop 47,89 $)</td><td>–</td></tr>
+      </tbody></table></div>
+      <p class="hint">Rekonstruktion auf Tagesdaten durch einen Dritten, nicht Luks Fills; der Autor vermarktet einen Scanner. Prüfrechnung: (65,66 − 49,35) / 49,35 = 33,0 %; 160,01 / 99,05 = 1,615. Quelle: American Compound, 16.12.2026 (C). Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="mlHistory" style="margin-bottom:16px"><h3>Hintergrund 2024/2025</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">2020</span><span>Okt. 2020: Start mit ca. 1.300 $ (10.000 HK$), in 3–4 Monaten verdreifacht <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2021</span><span>Jan. 2021: GME vorbörslich bei ca. 501 $, ohne Stop, als 18-jähriger Erstsemester, halbe Ersparnisse verloren <span class="structure-tag">C</span></span></li>
+        <li><span class="tag">2021</span><span>Drawdown ca. 50 %, mehrere Verlustmonate in Folge (FOMO, Revenge-Trading, ignorierte Stops) <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2021</span><span>Ende 2021: entdeckt Kullamägis Methode, dazu Mark Minervinis Bücher für Stop-Disziplin <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2023</span><span>Juni 2023: neue Equity-Höchststände nach ca. 2,5 Jahren (eine andere Quelle: ca. 18 Monate bis zur Erholung) <span class="structure-tag">B</span> <span class="structure-tag">C</span></span></li>
+        <li><span class="tag">2023</span><span>+91 % bei ca. 23 % Trefferquote <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2024</span><span>Fehler: SMTC-Stop nicht eingehalten (−10–12 %, danach Gap von mehr als 20 % abwärts); Journal-Review im Aug. 2024 führt zu kleinerer Größe <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2025</span><span>SMCI-Kern zu früh verkauft (danach über +200 %, selbst als 40R+-Fehler bewertet) <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2025</span><span>Dez. 2025: −26,6 % in einem Monat; laut Selbstanalyse 46 % der Trades vermeidbar (Übertrading, Long/Short-Wechsel, Regelverstöße); eine Quelle: 74 erzwungene Trades, davon 9 Gewinner <span class="structure-tag">B</span> <span class="structure-tag">C</span> <span class="structure-tag">E</span></span></li>
+      </ul>
+      <p class="hint">Selbstaussagen aus TraderLion (Apr. 2025, Jan. 2026) und Drittquellen. Nicht geprüft. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="mlMistakes" style="margin-bottom:16px"><h3>Fehlerkatalog</h3>
+      <div class="table-wrap"><table class="play-table"><thead><tr><th>Fall</th><th>Muster</th><th>Gegenregel</th><th>Stufe</th></tr></thead><tbody>
+        <tr><td>GME 2021</td><td>Kein Stop</td><td>Stop vor dem Kauf festlegen</td><td><span class="structure-tag">B</span></td></tr>
+        <tr><td>CLSK 2023</td><td>Stop nicht gesetzt</td><td>Harter Stop sofort bei Ausführung</td><td><span class="structure-tag">B</span></td></tr>
+        <tr><td>SMTC 2024</td><td>Stop nicht eingehalten</td><td>Kein Rationalisieren gegen den Stop</td><td><span class="structure-tag">B</span></td></tr>
+        <tr><td>SMCI</td><td>Core zu früh verkauft</td><td>Trail-Regel auch in Stärke befolgen</td><td><span class="structure-tag">B</span></td></tr>
+        <tr><td>UPST, SoFi</td><td>Erweiterte Einstiege weit vom Support</td><td>Nur nah am steigenden EMA/VWAP kaufen</td><td><span class="structure-tag">B</span></td></tr>
+        <tr><td>QBTS, CSIQ</td><td>Wechsel Long/Short</td><td>Richtung nach Wochenchart festlegen</td><td><span class="structure-tag">B</span></td></tr>
+        <tr><td>Circle, Oklo</td><td>Abwärtstrend ohne höhere Tiefs</td><td>Kein Pullback-Kauf gegen fallende EMAs</td><td><span class="structure-tag">B</span></td></tr>
+        <tr><td>Dez. 2025</td><td>Choppy Markt, Übertrading</td><td>Nach ständigem Ausgestopptwerden pausieren</td><td><span class="structure-tag">B</span></td></tr>
+      </tbody></table></div>
+      <p class="hint">Selbstaussage in TraderLion Jan. 2026 / Apr. 2025, ohne Gewähr. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="mlRegister" style="margin-bottom:16px"><h3>Lern-Register</h3>
+      <div class="table-wrap"><table class="play-table"><thead><tr><th>Quelle</th><th>Warum-Frage</th></tr></thead><tbody>
+        <tr><td>TraderLion Podcast Jan. 2026 mit Richard Moglen (ca. 4 Std., 8 Abschnitte)</td><td>Warum der Wechsel zu Pullbacks? Wie entstand der Dezember-Drawdown?</td></tr>
+        <tr><td>TraderLion Podcast Apr. 2025 („283% Gain in 1 Year“)</td><td>Warum halbe-ADR-Stops? Journal-Review Aug. 2024?</td></tr>
+        <tr><td>Making Millions Podcast Feb. 2026</td><td>Warum hoher Margin-Einsatz bei kleinem Trade-Risiko?</td></tr>
+        <tr><td>Luks X-Konto @martinlukkt</td><td>Long/Short/Pause-Entscheidung</td></tr>
+      </tbody></table></div>
+      <p class="hint">Videos selbst ansehen; die Tabelle ersetzt das nicht. Keine Finanzberatung.</p>
+    </div>
     <div class="card" style="margin-bottom:16px"><h3>Entwicklung im Jahresverlauf</h3><ul class="change-list" style="margin:0"><li><span class="tag">Jan</span><span>Risiko 0,3–0,4 % statt 0,5 %, Watchlists, schrittweiser Aufbau; Breakeven-Beispiele</span></li><li><span class="tag">Feb</span><span>Schwächerer Markt: bessere Rückläufe für Shorts; Breakeven noch üblich</span></li><li><span class="tag">Mär</span><span>Watchlist-Regeln; kein tägliches Textjournal mehr; engerer Stopstil passt zu ihm</span></li><li><span class="tag">Apr</span><span>Gewinnrückgabe und Drawdowns wichtiger; MSTR-Fall weicht von geplanter Verlustbegrenzung ab</span></li><li><span class="tag">Mai</span><span>Große Gewinner belasten; Teilverkäufe; Liquidität/Ausführung rücken nach vorn</span></li><li><span class="tag">Jun</span><span>Wochen-Entries getestet; offene Gewinne nur teils fürs Sizing; Plan vs. Ausführung getrennt</span></li><li><span class="tag">Jul</span><span>Schwache Leader + negatives Trade-Feedback → Shortversuche; frühe Versuche kosten Zuversicht</span></li><li><span class="tag">Aug</span><span>Großes Long-Engagement, ca. 20–25 % Drawdown; Alerts, gestaffelte Orders</span></li><li><span class="tag">Sep</span><span>Tag ohne neue Trades; Stops außerhalb der Regelzeit diskutiert</span></li></ul><p class="hint" style="margin-top:10px">Lesart laut Zusammenfassung: eher Anpassungen als ein unveränderliches Regelwerk.</p></div>
     <div class="card" style="margin-bottom:16px"><h3>Risikoangaben richtig lesen</h3>
 <p class="hint" style="margin-bottom:10px">Stopabstand, Positionsgröße und Kontorisiko sind verschiedene Dinge: Der geplante Verlust gilt nur, wenn der Stop wirklich dort ausführt. Ein Gap verändert das Bild (Beispiel aus der Zusammenfassung: 25 % Gewicht, 1 % Stop = 0,25 % Konto; 20 % Gap = 5 % Konto).</p>
 <div class="calc-row two-col"><div><label for="rkPos">Position (% vom Konto)</label><input type="number" id="rkPos" value="25" step="1" min="0" /></div><div><label for="rkStop">Stopabstand (%)</label><input type="number" id="rkStop" value="1" step="0.1" min="0" /></div></div>
 <div class="calc-row"><label for="rkGap">Gap gegen die Position (%)</label><input type="number" id="rkGap" value="20" step="1" min="0" /></div>
-<p style="font-family:var(--mono);font-size:14px;margin-top:8px" id="rkOut"></p></div>
+<p class="hint">Anteil Position bei Risiko r: r ÷ Stop.</p>
+<div class="calc-row"><label for="rkRisk">Risiko (% vom Konto)</label><input type="number" id="rkRisk" value="0.5" step="0.1" min="0" /></div>
+<p style="font-family:var(--mono);font-size:14px;margin-top:8px" id="rkOut"></p>
+<p style="font-family:var(--mono);font-size:14px;margin-top:8px" id="rkImplied"></p></div>
 
 
     <div class="card" style="margin-bottom:16px">
@@ -940,15 +1038,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Offene Gewinne nur anteilig fürs Sizing angerechnet?</label>
         <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Gap-Risiko bedacht (Overnight, Extended Hours, Stop-Limit)?</label>
         <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Nicht mehrere Positionen im selben Sektor als „unabhängig“ gezählt?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Stop ≤ ½ ADR und ≤ 5 %?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Position × Stop-Abstand = geplantes Risiko (0,3–0,5 %)? Rechner geprüft?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Erster Rücksetzer in steigende 9-/21-EMA oder AVWAP-Reclaim, nicht erweitert?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Wochenchart passt zur Richtung (kein Short in Stärke)?</label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="ml-check" /> Laufen meine letzten Longs ins Stop-out? Dann kleiner oder Pause.</label>
       </div>
-      <p class="hint" style="margin-top:10px" id="mlCheckStatus">0 / 10 abgehakt</p>
+      <p class="hint" style="margin-top:10px" id="mlCheckStatus">0 / 19 abgehakt</p>
     </div>
 
     <div class="card" style="margin-bottom:16px">
       <h3>Charts · EMA / SMA (TradingView Free Widget)</h3>
       <p class="hint" style="margin-bottom:12px">
-        Kostenlose Embeds · typische Momentum-Overlays: EMA 10 / 20, SMA 50 / 200.
-        Symbol wechseln über das Widget. Kein Login nötig.
+        Indikatoren im Widget selbst hinzufügen: Qullamaggie EMA 10/20 und SMA 50; Luk EMA 9/21/50 und Anchored VWAP.
+        Symbol wechseln über das Widget. Kein Login nötig. Keine Anlageberatung.
       </p>
       <div class="controls" style="margin-bottom:12px">
         <div class="btn-group" id="mlChartSyms">
@@ -957,6 +1060,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <button class="btn" data-sym="NASDAQ:TSLA">TSLA</button>
           <button class="btn" data-sym="AMEX:SPY">SPY</button>
           <button class="btn" data-sym="AMEX:IWM">IWM</button>
+          <button class="btn" data-sym="NYSE:IONQ">IONQ</button>
+          <button class="btn" data-sym="NASDAQ:MRVL">MRVL</button>
+          <button class="btn" data-sym="NASDAQ:SMCI">SMCI</button>
         </div>
         <input type="text" id="mlCustomSym" aria-label="Symbol für den Martin-Luk-Chart" placeholder="z.B. NASDAQ:AAPL oder BINANCE:BTCUSDT" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);padding:6px 10px;width:220px;max-width:100%;outline:none" />
         <button class="btn active" id="mlCustomSymBtn">Chart laden</button>
@@ -964,7 +1070,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
         <div id="mlTvChart" style="height:100%"></div>
       </div>
-      <p class="hint" style="margin-top:8px">Quelle: TradingView-iframe · Indikatoren im Widget selbst · keine automatischen Signale</p>
+      <p class="hint" style="margin-top:8px">Quelle: TradingView-iframe · Indikatoren sind nicht voreingestellt · keine automatischen Signale. Anchored VWAP gibt es im freien Embed nicht; im TradingView-Konto selbst setzen (Anker: Breakout-Tag, Gap-Tag, Hoch/Tief).</p>
     </div>
 
     <div class="card">
@@ -991,7 +1097,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <span class="section-desc">Kristjan Kullamägi · Momentum Breakouts · keine Finanzberatung</span>
     </div>
 
-    <div class="card" style="margin-bottom:16px"><h3>Faktencheck &amp; Quellenstatus</h3><p class="hint"><b>Nicht unabhängig geprüft:</b> typische Winrate (~25–30 %), Risikobandbreiten und Performance-Legenden stammen aus öffentlichen Aussagen und Sekundärquellen. Regeln wie ADR-Stop, Opening-Range-High-Entry und 10/20-EMA-Trail sind Interpretationen, keine amtlichen Vorgaben; Details können sich ändern.</p></div>
+    <div class="card" style="margin-bottom:16px"><h3>Faktencheck &amp; Quellenstatus</h3><p class="hint"><b>Stufenmodell:</b> P = eigener Blog (8.1.2021, samt seinen Antworten), A = Buch „Market Wizards: The Next Generation“ (2026, Zusammenfassung), B = Interview/Streams (Selbstaussage), C = Drittquelle, E = Eigenrechnung. Winrate, Risiko und Positionsgröße sind Selbstangaben. Nichts davon ist von dieser Seite unabhängig geprüft; Kontomeilensteine und Wettbewerbsstände stammen aus Buch- bzw. Veranstalterangaben. Die Seite zeigt Interpretationen, keine amtlichen Regeln. Keine Finanzberatung.</p></div>
     <div class="card" style="margin-bottom:16px">
       <h3>Kernprinzip</h3>
       <p style="font-size:14px;line-height:1.6;color:var(--text-muted)">
@@ -1012,7 +1118,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="tile">
         <div class="tile-label">Position-Gewicht</div>
         <div class="tile-value" style="font-size:22px">10–20 %</div>
-        <div class="tile-state">max. ~30 % overnight pro Name</div>
+        <div class="tile-state">max. 30 % overnight pro Name (P)</div>
       </div>
       <div class="tile">
         <div class="tile-label">Stop-Regel</div>
@@ -1044,7 +1150,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <li><span class="tag">2</span><span>Sehr hohes Volumen (oft Vielfaches des Durchschnitts)</span></li>
           <li><span class="tag">3</span><span>Ideal: zuvor 3–6 Monate seitwärts / vernachlässigt</span></li>
           <li><span class="tag">4</span><span>Starke Sales/EPS-Wachstum + großer Beat bevorzugt</span></li>
-          <li><span class="tag">5</span><span>Entry OR-High; Stop LOD (max. ~1–1,5× ADR)</span></li>
+          <li><span class="tag">5</span><span>Stop = Tagestief. Eine ADR-Obergrenze nennt der Blog nur für Breakouts (nie breiter als ATR/ADR). 1–1,5× ADR bei EPs ist hier eine Näherung (C).</span></li>
         </ul>
         <p class="hint" style="margin:10px 0 0">Die messbare Fassung steht im Screener unter Episodic Pivot: Gap, Volumen, ADR, Buy- und Sell-Stop, plus der Backtest auf den Tagesreihen dieses Universums.</p>
         <button class="btn" id="qqEpOpen" type="button" style="margin-top:10px">Episodic Pivot im Screener öffnen</button>
@@ -1053,8 +1159,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="card">
         <h3>Parabolic Short</h3>
         <ul class="change-list" style="margin:0">
-          <li><span class="tag">1</span><span>Vertikale Extension: Large Caps 50–100 %+, Small Caps oft mehr</span></li>
-          <li><span class="tag">2</span><span>Mehrere Up-Days in Folge, weit über den MAs</span></li>
+          <li><span class="tag">1</span><span>Vertikale Extension: Large Caps +50–100 %, Small Caps +300–1.000 %, mindestens 3–5 Tage in Folge (P)</span></li>
+          <li><span class="tag">2</span><span>Mehrere Up-Days in Folge, weit über den MAs. Auch Parabolic Long nach −50–60 % (P)</span></li>
           <li><span class="tag">3</span><span>Entry erst bei Bruch: OR-Low / erste rote 5‑min / Failed Bounce VWAP</span></li>
           <li><span class="tag">4</span><span>Stop: Tagshoch oder VWAP-Reclaim</span></li>
           <li><span class="tag">5</span><span>Zielzone oft 10-/20-EMA (R:R häufig 5–10×)</span></li>
@@ -1066,10 +1172,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <li><span class="tag">1</span><span>Top 1–2 % nach 1M / 3M / 6M Performance</span></li>
           <li><span class="tag">2</span><span>ADR oft ≥ ~4–5 % (Bewegung muss den Trade „tragen“)</span></li>
           <li><span class="tag">3</span><span>Liquidität: typ. ≥ ~$2–3M durchschnittlicher Dollar-Volume</span></li>
-          <li><span class="tag">4</span><span>Trend: 10 EMA &gt; 20 EMA &gt; 50 SMA; nie unter 50-MA kaufen (Hard Rule in vielen Quellen)</span></li>
+          <li><span class="tag">4</span><span>10 EMA &gt; 20 EMA &gt; 50 SMA (Sekundärquellen-Regel). Kullamägi selbst: Aktie „surft“ die 10-/20-Tage-Linie, „manchmal“ die 50-Tage-Linie; die 200-Tage-Linie sei „nicht so wichtig“ (P). Eine harte 50-MA-Regel nennt er nicht.</span></li>
           <li><span class="tag">5</span><span>Marktfilter: in schwachen Phasen weniger / keine Trades</span></li>
         </ul>
-        <p class="hint" style="margin:10px 0 0">ADR, Dollar-Umsatz, der EMA-Stapel und die 1-/3-/6-Monats-Rendite stehen in der Strength-Liste. Der Button setzt dieselben Schwellen im Momentum-Tab: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA10 über EMA20 über SMA50, RS ab 80. Top 1–2 % von 72 Titeln wären ein bis zwei Namen; RS 80 ist das obere Fünftel dieses Universums. Ein Move-Kennzeichen heißt: 1M oder 3M mindestens +30 %.</p>
+        <p class="hint" style="margin:10px 0 0">ADR, Dollar-Umsatz, der EMA-Stapel und die 1-/3-/6-Monats-Rendite stehen in der Strength-Liste. Der Button setzt dieselben Schwellen im Momentum-Tab: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA10 über EMA20 über SMA50, RS ab 80. ADR 4 % ist eine Näherung; Kullamägi nennt im Blog nur „hohe ADR“, Sekundärquellen 4–5 %. Top 1–2 % von 72 Titeln wären ein bis zwei Namen; RS 80 ist das obere Fünftel dieses Universums. Ein Move-Kennzeichen heißt: 1M oder 3M mindestens +30 %.</p>
         <button class="btn" id="qqScanOpen" type="button" style="margin-top:10px">Qullamaggie-Filter im Screener</button>
       </div>
     </div>
@@ -1078,7 +1184,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="card">
         <h3>Gewinn- &amp; Risikomanagement</h3>
         <ul class="change-list" style="margin:0">
-          <li><span class="tag">1</span><span>1/3–1/2 nach ca. 3–5 Tagen verkaufen → Stop auf BE</span></li>
+          <li><span class="tag">1</span><span>Teilverkauf: Blog 1/3–1/2 nach 3–5 Tagen, danach Stop auf Einstand (P). Interview ca. 20–25 % im ersten Schub, „variiert stark“ (B). Beide stehen, keine wird gestrichen.</span></li>
           <li><span class="tag">2</span><span>Rest trailen: erster Close unter 10- oder 20-EMA</span></li>
           <li><span class="tag">3</span><span>Stop getroffen = sofort raus, nicht verhandeln</span></li>
           <li><span class="tag">4</span><span>Positionsgröße = Risiko-$ ÷ Stopdistanz</span></li>
@@ -1099,15 +1205,92 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Entry-Plan: OR-High / Daily-Pivot klar?</label>
           <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Partial + Trail-Plan vorab definiert?</label>
           <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Marktregime erlaubt Momentum-Longs?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Marktfilter: 10-Tage über 20-Tage-Schnitt des Index (oder bewusst weniger Größe)?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Position ≤ 30 % des Kontos über Nacht?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Earnings oder Katalysator in den nächsten Tagen? Gewinnpolster vorhanden?</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Anzahl offener Positionen ≤ 20? Bei ca. 30 Warnsignal.</label>
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="qq-check" /> Re-Entry-Regel klar (erneuter Einstieg, wenn das Hoch nach dem Stop wieder fällt)?</label>
         </div>
-        <p class="hint" style="margin-top:10px" id="qqCheckStatus">0 / 10 abgehakt</p>
+        <p class="hint" style="margin-top:10px" id="qqCheckStatus">0 / 15 abgehakt</p>
       </div>
     </div>
 
+    <div class="card" id="qqPrimary" style="margin-bottom:16px"><h3>Rahmen aus der Primärquelle</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>Nie mehr als 30 % des Kontos über Nacht in einer Aktie/einem ETF; intraday mehr möglich (kein Gaprisiko) <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">2</span><span>Meist 10–20 % je Position; Risiko meist 0,25–1 %, selten mehr; bei kleinen Konten früher 0,5–1,5 % <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">3</span><span>Breakout: Scan der stärksten 1–2 % über 1/3/6 Monate; Konsolidierung meist 2 Wochen bis 2 Monate; Stop = Tagestief, nie breiter als ATR/ADR (ADR 5 % = max. 5 %) <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">4</span><span>Einstieg: Opening-Range-High (1/5/60 Min.) oder Daily-Breakout; nicht antizipieren; Marktorders („Limit-Orders sind für Leute, die einen guten Breakout verpassen wollen“, sinngemäß) <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">5</span><span>Exit Blog: 1/3–1/2 nach 3–5 Tagen, Stop auf Einstand; Rest bis zum ersten Schlusskurs unter 10-Tage (Anfänger/schnelle Aktien) oder 20-Tage <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">6</span><span>EP: Gap ≥ 10 %, sehr großes Volumen (oft das Durchschnittsvolumen in den ersten 15–30 Minuten), bei Earnings starke Wachstumszahlen und deutlicher Beat; Aktie idealerweise 3–6 Monate nicht gelaufen. Lernzeit laut Blog 4–8 Berichtssaisons (1–2 Jahre) <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">7</span><span>Parabolic: Large Caps +50–100 %, Small Caps +300–1.000 %, mindestens 3–5 Tage in Folge; Short am Opening-Range-Low, erster roter 5-Min-Kerze oder Scheitern am VWAP; Stop Tageshoch/VWAP-Reclaim; Ziel 10-/20-Tage-Linie; Chance 5–10:1; auch Parabolic Long nach −50–60 % <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">8</span><span>Chance Breakout/EP: 5–20× das Risiko, teils 30–50× <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">9</span><span>Weitere Antworten: 200-Tage-Linie „nicht so wichtig“, Free Float „kaum relevant“, keine Optionen, in Flauten „weniger oder keine Trades“, Margin „muss man verdienen“, Scans wöchentlich <span class="structure-tag">P</span></span></li>
+      </ul>
+      <p class="hint">P: qullamaggie.com, „My 3 timeless setups…“, 8.1.2021, aktualisiert 28.4.2021, samt seinen Antworten. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="qqMarket" style="margin-bottom:16px"><h3>Marktphase &amp; Auswahl</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>Beste Zeit für Breakouts: kurz nach einer Marktkorrektur (5–15 %) in einen Auf- oder Seitwärtsmarkt. In fallenden Märkten Cash, weniger Trades, kleinere Größe <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2</span><span>Tagesbewegung des Index ist egal, der Gesamttrend nicht. Einzel- und Gruppenaktien haben Vorrang vor dem Index <span class="structure-tag">B</span> <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">3</span><span>Relative Stärke: Aktien, die in der Korrektur halten („Tennisball unter Wasser“), sind die Kandidaten <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">4</span><span>Linearität: Anstieg +30–100 %, geordneter Rücksetzer (oft ca. ein Drittel), Abpraller an 10-/20-Tage-Linie, höhere Tiefs, engere Spanne <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">5</span><span>Scan im Interview zusätzlich 12 und 18 Monate; Dollar-Volumen als Dünnheits-Check <span class="structure-tag">B</span> <span class="structure-tag">P</span></span></li>
+      </ul>
+      <p class="hint">B: Chat With Traders 2021, Notizen Kyna Kosling 2025, TraderLion. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="qqExit" style="margin-bottom:16px"><h3>Exit, Positionszahl, Skalierung</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>Teilverkauf: Blog 1/3–1/2 nach 3–5 Tagen (P); Interview ca. 20–25 % in den ersten Schub, „variiert stark“ (B). Beide anzeigen, nicht vereinheitlichen <span class="structure-tag">P</span> <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2</span><span>Intraday-Unterschreitung der 10-/20-Tage-Linie ignorieren, 10–15 Minuten vor Schluss entscheiden; absoluter Stop bleibt <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">3</span><span>Nicht über Earnings halten ohne großes Gewinnpolster <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">4</span><span>Nach Stop wieder einsteigen, wenn das Hoch erneut fällt; Nachkauf nur als neues Setup nach ein bis zwei Monaten <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">5</span><span>15–20 Positionen ideal, 20–30 in langer Hausse; bei ca. 30 Positionen folgte laut ihm jedes Mal eine Marktkorrektur („privater Indikator“) <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">6</span><span>Prozentuales Risiko bleibt konstant, Dollar-Risiko wächst mit dem Konto (nicht dauernd entnehmen) <span class="structure-tag">B</span></span></li>
+      </ul>
+      <p class="hint">Blog 8.1.2021 (P) und Interview (B). Keine der beiden Teilverkauf-Angaben wird gestrichen. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="qqExpectancy" style="margin-bottom:16px"><h3>Statistik &amp; Erwartungswert</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">B</span><span>Trefferquote: 2019 ca. 25 %, 2020 ca. 35 %, sonst 25–30 %; Großteil des Geldes aus 10–20 % der Trades <span class="structure-tag">B</span></span></li>
+      </ul>
+      <div class="table-wrap" style="margin-top:12px"><table class="play-table"><thead><tr><th>Ø Gewinner</th><th>E bei 27 % und Verlust −1R</th></tr></thead><tbody>
+        <tr><td>2,0R</td><td>−0,19R</td></tr>
+        <tr><td>2,7R</td><td>0,00R</td></tr>
+        <tr><td>3,0R</td><td>+0,08R</td></tr>
+        <tr><td>4,0R</td><td>+0,35R</td></tr>
+        <tr><td>6,0R</td><td>+0,89R</td></tr>
+        <tr><td>10,0R</td><td>+1,97R</td></tr>
+      </tbody></table></div>
+      <p class="hint">Break-even-R je Trefferquote (E): 22,2 % → 3,5R; 27 % → 2,7R; 35 % → 1,9R. Formel E = p·W − (1−p)·L.</p>
+      <div class="play-why">Unter ca. 2,7R im Schnitt ist die Methode bei 27 % ein langsamer Verlust. Verluste müssen einheitlich klein sein, Gewinner müssen über die gleitende Linie laufen.</div>
+      <canvas id="qqExpectancyChart" class="play-chart" role="img" aria-label="Erwartungswert über den durchschnittlichen Gewinner für Trefferquoten 22,2, 27 und 35 Prozent"></canvas>
+      <div class="calc-row two-col" style="margin-top:12px">
+        <div><label for="exWin">Trefferquote (%)</label><input type="number" id="exWin" value="27" step="0.1" min="0" max="100" /></div>
+        <div><label for="exAvgR">Ø Gewinner (R)</label><input type="number" id="exAvgR" value="3" step="0.1" min="0" /></div>
+      </div>
+      <div class="calc-row two-col">
+        <div><label for="exLoss">Ø Verlust (R)</label><input type="number" id="exLoss" value="1" step="0.1" min="0" /></div>
+        <div><label for="exN">Verluste in Folge (n)</label><input type="number" id="exN" value="10" step="1" min="1" /></div>
+      </div>
+      <p style="font-family:var(--mono);font-size:14px;margin-top:8px" id="exOut"></p>
+      <p class="hint">Selbstangaben zur Trefferquote (B). Die Tabelle und der Rechner sind Eigenrechnung (E). Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="qqLessons" style="margin-bottom:16px"><h3>2021/22 und Lehren</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">A</span><span>Kontomeilensteine: ca. 5 Tsd. $ (2011), ca. 3,5 Mio. $ (Jan. 2020), ca. 36 Mio. $ (Dez. 2020), ca. 105 Mio. $ (Nov. 2021), ca. 45 Mio. $ (Mitte 2022) <span class="structure-tag">A</span></span></li>
+        <li><span class="tag">A</span><span>2022: Marktfilter (10-Tage über 20-Tage-Schnitt des Index) ignoriert, ca. 60 Mio. $ abgegeben (≈ −57 %, E), etwa die Hälfte Rücklauf offener Gewinne, der Rest viele kleine Verluste <span class="structure-tag">A</span> <span class="structure-tag">E</span></span></li>
+        <li><span class="tag">B</span><span>Eigene Selbstkritik: Übertrading und Übergehen der Sell-Regeln bleiben seine Schwächen <span class="structure-tag">B</span></span></li>
+      </ul>
+      <div class="play-why">Das System war nicht kaputt, es wurde im falschen Marktregime gehandelt. Nach sehr guten Läufen: kleiner werden, Margin abbauen.</div>
+      <canvas id="qqMilestoneChart" class="play-chart" role="img" aria-label="Kontostand, laut Market Wizards: The Next Generation"></canvas>
+      <p class="hint">Kontostand, laut Market Wizards: The Next Generation (A). Die −57 % sind Eigenrechnung aus 60 von etwa 105 Mio. $ (E). Keine Finanzberatung.</p>
+    </div>
     <div class="card" style="margin-bottom:16px">
-      <h3>Charts · 10 / 20 EMA · 50 SMA (TradingView Free)</h3>
+      <h3>Charts (TradingView Free)</h3>
       <p class="hint" style="margin-bottom:12px">
-        Tägliche Struktur prüfen: Base, MA-Stack, Extension. Symbol frei wählbar.
+        Indikatoren im Widget selbst hinzufügen: Qullamaggie EMA 10/20 und SMA 50; Luk EMA 9/21/50 und Anchored VWAP.
+        Tägliche Struktur prüfen: Base, MA-Stack, Extension. Symbol frei wählbar. Keine Anlageberatung.
       </p>
       <div class="controls" style="margin-bottom:12px;flex-wrap:wrap">
         <div class="btn-group" id="qqChartSyms">
@@ -1116,6 +1299,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <button class="btn" data-sym="NASDAQ:SMCI">SMCI</button>
           <button class="btn" data-sym="NASDAQ:MSTR">MSTR</button>
           <button class="btn" data-sym="AMEX:SPY">SPY</button>
+          <button class="btn" data-sym="NASDAQ:PLTR">PLTR</button>
         </div>
         <input type="text" id="qqCustomSym" aria-label="Symbol für den Qullamaggie-Chart" placeholder="z.B. NASDAQ:AAPL" style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);padding:6px 10px;width:180px;max-width:100%;outline:none" />
         <button class="btn active" id="qqCustomSymBtn">Chart laden</button>
@@ -1123,7 +1307,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="tradingview-widget-container" style="height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
         <div id="qqTvChart" style="height:100%"></div>
       </div>
-      <p class="hint" style="margin-top:8px">Quelle: TradingView-iframe · Indikatoren im Widget selbst · keine automatischen Signale</p>
+      <p class="hint" style="margin-top:8px">Quelle: TradingView-iframe · Indikatoren sind nicht voreingestellt · keine automatischen Signale.</p>
     </div>
 
     <div class="card">
@@ -1375,7 +1559,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     </form>
     <p class="hint">Zuerst der Datenstand, danach das Internet. Die Quelle steht unter jedem Teil. Keine Anlageberatung.</p>
   </section>
-<script src="app.js?v=pulse-130b7bd2"></script>
+<script src="app.js?v=pulse-822f3bcd"></script>
 </div><!-- /appShell -->
 </body>
 </html>

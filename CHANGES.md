@@ -1,3 +1,10 @@
+## 2026-12-20 – Playbooks Luk/Qullamaggie aus der Warum-Analyse
+
+- Tab 09 und Tab 10 tragen die belegten Zahlen mit Stufe P, A, B, C oder E. Widersprüchliche Stop-Angaben stehen beide.
+- Der Mini-Rechner zeigt die Position aus Risiko und Stop. Der Positionsrechner hat die Profile Eigen, Qullamaggie und Luk. Der Erwartungswert-Rechner sitzt im Qullamaggie-Tab.
+- Martin Pullback ist ein Preset. Das Luk-Board filtert Pullback, Extended und die Schnittmenge. Die TradingView-Texte sagen, dass die Indikatoren nicht voreingestellt sind.
+- Keine Änderung an data.json und kein neuer Datenabruf.
+
 ## 2026-12-19 – Deploy prüft die Shell, der Hinweis bleibt
 
 - Der Deploy führt `node scripts/smoke.mjs` aus, bevor die Seite gepackt wird. Ein vergessener Shell-Hash geht nicht mehr live.

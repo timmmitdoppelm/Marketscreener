@@ -172,6 +172,11 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await page.locator("#momQullaBtn").click();
   await expect(page.locator("#momAdr20")).toHaveValue("4");
   await expect(page.locator("#momStack")).toBeChecked();
+  await page.locator("#momLukPullbackBtn").click();
+  await expect(page.locator("#momAdr20")).toHaveValue("5");
+  await expect(page.locator("#momDv")).toHaveValue("300");
+  await expect(page.locator("#momAvgVol")).toHaveValue("500000");
+  await expect(page.locator("#momStack")).not.toBeChecked();
   await expect(page.locator("#screenerTable")).toContainText("ADR 20T");
   await page.locator("#qqScanOpen").click();
   await expect(page.locator("#scrPanelMomentum")).toBeVisible();

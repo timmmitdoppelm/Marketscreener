@@ -1,8 +1,9 @@
 // Episodic Pivot aus Tageskerzen.
 // Das Video filtert eine Kurslücke von mindestens 10 % und handelt den Ausbruch
 // über das Hoch der ersten Kerze, mit Stop unter ihrem Tief.
-// Qullamaggies öffentlich beschriebene Zusätze: hohes Volumen und ein Stop,
-// der nicht breiter ist als etwa 1–1,5× ADR. Tagesdaten ersetzen die
+// Zusätze dieser Seite als Näherung: Volumen ≥ 2× und Stop ≤ 1,5× ADR.
+// Kullamägi nennt im Blog kein Zahlenlimit, nur „big volume“ und den Stop am Tagestief.
+// Tagesdaten ersetzen die
 // 30-Minuten-Kerze. Dieselbe Sitzung, die Einstieg und Stop berührt, zählt als Stop.
 // Liegt die Eröffnung hinter dem Stop, wird dort ausgestoppt, auch unter −1R.
 // Fehlt die restliche Haltedauer, bleibt der Trade offen und zählt nicht.
