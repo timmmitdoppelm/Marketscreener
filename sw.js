@@ -1,4 +1,4 @@
-const V = "pulse-b60b47d7", DATA_WAIT_MS = 3500;
+const V = "pulse-dc07a69c", DATA_WAIT_MS = 3500;
 const SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js?v=" + V, "chat.js?v=" + V];
 function retired(name) {
   return name !== V && (/^pulse-[0-9a-f]{8}$/.test(name) || /^pulse-v\d+$/.test(name));
@@ -18,6 +18,14 @@ function offlineCopy(cached) {
   const headers = new Headers(cached.headers);
   headers.set("X-Pulse-Cache", "offline");
   return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+}
+function withFrameGuard(request, response) {
+  if (!response || request.mode !== "navigate" || response.type === "opaque" || response.type === "error") return response;
+  const headers = new Headers(response.headers);
+  const csp = headers.get("Content-Security-Policy");
+  if (csp && /(?:^|;)\s*frame-ancestors\b/i.test(csp)) return response;
+  headers.set("Content-Security-Policy", csp ? csp + "; frame-ancestors 'none'" : "frame-ancestors 'none'");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 // data.json: Netz und Cache laufen gegeneinander. Nach 3,5 s gewinnt der gespeicherte Stand.
 self.addEventListener("fetch", (e) => {
@@ -51,9 +59,9 @@ self.addEventListener("fetch", (e) => {
     e.waitUntil(update);
     e.respondWith((async () => {
       const hit = await hitPromise;
-      if (hit) return hit.response;
+      if (hit) return withFrameGuard(r, hit.response);
       await update;
-      return (await fromCache(r)) || Response.error();
+      return withFrameGuard(r, (await fromCache(r)) || Response.error());
     })());
     return;
   }

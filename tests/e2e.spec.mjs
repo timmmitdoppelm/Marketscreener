@@ -9,6 +9,14 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => { try { sessionStorage.setItem("pulse_gate_ok", "1"); } catch (_) {} });
 });
 
+test("Im fremden Rahmen startet das Dashboard nicht", async ({ page }) => {
+  await page.setContent('<iframe title="Rahmen" src="http://127.0.0.1:4178/"></iframe>');
+  const framed = page.frameLocator("iframe");
+  await expect(framed.locator("#frameBlock")).toContainText("fremden Rahmen");
+  await expect(framed.locator("#authGate")).toHaveCount(0);
+  await expect(framed.locator("#appShell")).toHaveCount(0);
+});
+
 test("Die Sektionsleiste folgt dem Bereich im Blick", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

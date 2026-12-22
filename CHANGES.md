@@ -1,3 +1,8 @@
+## 2026-12-22 – Kein Einbetten der Seite
+
+- Im fremden Rahmen bleibt das Dashboard leer und zeigt einen Hinweis. Der Service Worker setzt für gesteuerte Seitenaufrufe `frame-ancestors 'none'`.
+- Der Finnhub-Schlüssel im Browser bleibt in der Abfrage. Finnhub erlaubt den Header `X-Finnhub-Token` aus dem Browser nicht, der Abruf würde sonst scheitern.
+
 ## 2026-12-22 – Momentum-Universum und Diagrammbeschriftung
 
 - Der Momentum-Screener liest ADR, Umsatz und Volumen aus dem Universum. Die Presets Martin Leader, Qullamaggie, Martin Pullback und 3M-Leader filtern wieder diese Werte.

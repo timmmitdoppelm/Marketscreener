@@ -4,6 +4,16 @@
 (function () {
   "use strict";
 
+  // GitHub Pages kann frame-ancestors nicht als Header setzen. Im fremden Rahmen bleibt die Seite leer.
+  if (window.top !== window.self) {
+    const note = document.createElement("p");
+    note.id = "frameBlock";
+    note.setAttribute("role", "alert");
+    note.textContent = "Diese Seite lässt sich nicht in einem fremden Rahmen öffnen. Öffne sie direkt im Browser.";
+    document.body.replaceChildren(note);
+    return;
+  }
+
   // ═══════════════════════════════════════════════════════════
   // FALLBACK DATA + STRUCTURE
   // ═══════════════════════════════════════════════════════════
@@ -2775,7 +2785,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-b60b47d7";
+        const SHELL_V = "pulse-dc07a69c";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";
