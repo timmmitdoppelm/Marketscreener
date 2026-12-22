@@ -200,6 +200,12 @@ async function boot(data, savedCalculator, nowIso, url = "http://localhost/") {
   ok(p.d.querySelectorAll(".qq-check").length === 15 && /0 \/ 15/.test(p.t("qqCheckStatus")), "qq-check 15");
   p.click("#momLukPullbackBtn");
   ok(p.$("#momAdr20").value === "5" && p.$("#momDv").value === "300" && p.$("#momAvgVol").value === "500000", "Martin Pullback setzt ADR, Umsatz und Volumen");
+  ok(/Universum \d+ Titel/.test(p.t("momCount")) && Number((p.t("momCount").match(/Universum (\d+)/) || [])[1]) > 40, "Momentum: Universum kommt aus data.json, nicht nur aus den 40 Opportunities");
+  ok([...p.d.querySelectorAll("#momTable tbody tr")].some((tr) => tr.cells[7] && tr.cells[7].textContent !== "—"), "Momentum: ADR-Spalte ist gefüllt");
+  p.click("#momLukeBtn");
+  ok(!/^0 Treffer/.test(p.t("momCount")), "Martin Leader findet Titel mit Umsatz und Volumen");
+  p.click("#momQulla3mBtn");
+  ok(p.$("#momAdr20").value === "5" && p.$("#momRs").value === "90", "3M-Leader setzt ADR 5 und RS 90");
   const missing = await boot(null);
   ok(!!missing.$("#mlStats") && /USIC 2024/.test(missing.t("mlStats")) && !!missing.$("#qqPrimary") && /Daten nicht erreichbar|nicht erreichbar|Platzhalter|Keine data.json/.test(missing.t("mlBoard") + missing.d.body.textContent), "Karten ohne data.json");
   missing.w.close();

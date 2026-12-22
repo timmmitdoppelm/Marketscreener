@@ -615,12 +615,20 @@
         ctx.strokeStyle = color; ctx.beginPath();
         stops.forEach((s, i) => { const x = xOf(s), y = yOf(g / s); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
         ctx.stroke();
-        ctx.fillStyle = color; ctx.font = "11px sans-serif"; ctx.fillText("+" + g + " %", xOf(6.2), yOf(g / 6.2) - 4);
       });
-      ctx.fillStyle = muted; ctx.fillText("Stop %", w - 52, h - 8);
+      const placed = gains.map(({ g, color }) => ({ g, color, y: yOf(g / 6.2) - 4 })).sort((a, b) => a.y - b.y);
+      for (let i = 1; i < placed.length; i++) if (placed[i].y < placed[i - 1].y + 13) placed[i].y = placed[i - 1].y + 13;
+      const floor = h - bottom - 2;
+      if (placed[placed.length - 1].y > floor) {
+        const shift = placed[placed.length - 1].y - floor;
+        placed.forEach((p) => { p.y -= shift; });
+      }
+      ctx.font = "11px sans-serif"; ctx.textAlign = "right";
+      placed.forEach((p) => { ctx.fillStyle = p.color; ctx.fillText("+" + p.g + " %", w - 8, p.y); });
+      ctx.textAlign = "left"; ctx.fillStyle = muted; ctx.fillText("Stop %", w - 52, h - 8);
     });
     paintCanvas($("#qqMilestoneChart"), 200, (ctx, w, h) => {
-      const left = 52, bottom = 28, top = 12, right = 8;
+      const left = 52, bottom = 28, top = 12, right = 36;
       const logs = QQ_MILESTONES.map((p) => Math.log10(p.v));
       const min = Math.min(...logs), max = Math.max(...logs);
       const xOf = (i) => left + i / (QQ_MILESTONES.length - 1) * (w - left - right);
@@ -631,8 +639,12 @@
       ctx.stroke();
       ctx.fillStyle = accent;
       QQ_MILESTONES.forEach((p, i) => { ctx.beginPath(); ctx.arc(xOf(i), yOf(p.v), 3, 0, Math.PI * 2); ctx.fill(); });
-      ctx.fillStyle = muted; ctx.font = "11px sans-serif"; ctx.textAlign = "center";
-      QQ_MILESTONES.forEach((p, i) => ctx.fillText(p.t, xOf(i), h - 8));
+      ctx.fillStyle = muted; ctx.font = "11px sans-serif";
+      QQ_MILESTONES.forEach((p, i) => {
+        const last = i === QQ_MILESTONES.length - 1;
+        ctx.textAlign = i === 0 ? "left" : last ? "right" : "center";
+        ctx.fillText(p.t, last ? w - 4 : i === 0 ? 4 : xOf(i), h - 8);
+      });
       ctx.textAlign = "right"; ctx.fillText("log", left - 4, top + 8);
     });
     paintCanvas($("#qqExpectancyChart"), 200, (ctx, w, h) => {
@@ -874,7 +886,7 @@
       const order = ["EMA10", "EMA20", "EMA21", "SMA50", "SMA200"];
       const rows = [...stocks].sort((a, b) => order.findIndex((key) => String(a.label).includes(key)) - order.findIndex((key) => String(b.label).includes(key))).map((b) => `<tr><td>Über ${esc(String(b.label || "").replace(/[>\s]+/g, " ").trim())}</td><td class="${!Number.isFinite(b.pct) ? "muted" : b.pct >= 60 ? "pos" : b.pct < 40 ? "neg" : ""}">${Number.isFinite(b.pct) ? b.pct.toFixed(1).replace(".", ",") + " %" : "—"}</td></tr>`);
       const signedCell = (value, digits) => `<td class="${pctClass(value)}">${value == null ? "—" : (value > 0 ? "+" : "") + Number(value).toFixed(digits).replace(".", ",")}</td>`;
-      const universeCount = META.universe || (DATA.meta && DATA.meta.universe) || (DATA.universe || []).filter((row) => row.rs != null).length || (DATA.scan || []).length || null;
+      const universeCount = META.universe || (DATA.meta && DATA.meta.universe) || (UNIVERSE || []).filter((row) => row.rs != null).length || (DATA.scan || []).length || null;
       const mcoNote = $("#ovMcoNote");
       if (mcoNote) mcoNote.textContent = `Universum-McClellan${universeCount ? " (" + universeCount + " Titel)" : ""}, nicht der NYSE-McClellan.`;
       rows.push(`<tr><td>Universum-McClellan${universeCount ? " (" + universeCount + ")" : ""}</td>${signedCell(lastMco, 1)}</tr>`);
@@ -1182,12 +1194,12 @@
       row.source = row.source ? row.source + ", " + src : src;
       by.set(t, row);
     };
-    (DATA.universe || []).forEach((r) => { if (r.rs != null || r.adr != null || r.perf1m != null) absorb(r, "Universum"); });
+    (UNIVERSE || []).forEach((r) => { if (r.rs != null || r.adr != null || r.perf1m != null) absorb(r, "Universum"); });
     // Ältere data.json hat die Setup-Felder noch unter scan. Neue Stände nicht.
     (DATA.scan || []).forEach((r) => absorb(r, "Universum"));
     (DATA.screener || []).forEach((r) => absorb(r, "Screener"));
     (DATA.opportunities || []).forEach((r) => absorb(r, "Opp"));
-    const M = DATA.martin || {};
+    const M = MARTIN || {};
     ["leader", "potent", "mega", "etfs", "premarket"].forEach((k) => {
       (M[k] || []).forEach((r) => absorb(r, "Martin/" + k));
     });
@@ -1237,7 +1249,7 @@
     return [luke ? "Leader" : "", potent ? "Potent" : "", qulla ? "Qulla" : "", move ? "Move" : ""].filter(Boolean).join(" · ") || "—";
   }
   function scanOf(ticker) {
-    const fromUniverse = (DATA.universe || []).find((row) => row.ticker === ticker && (row.adr != null || row.perf6m != null));
+    const fromUniverse = (UNIVERSE || []).find((row) => row.ticker === ticker && (row.adr != null || row.perf6m != null));
     if (fromUniverse) return fromUniverse;
     return (DATA.scan || []).find((row) => row.ticker === ticker) || {};
   }
@@ -2604,7 +2616,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       if (Array.isArray(META.holidays) && META.holidays.length && META.holidays.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) activeHol = META.holidays;
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
-        DATA = { ...FALLBACK, meta: j.meta, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], episodic: j.episodic || null, momentumMap: j.momentumMap || null };
+        DATA = { ...FALLBACK, meta: j.meta, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], universe: UNIVERSE, martin: j.martin || null, episodic: j.episodic || null, momentumMap: j.momentumMap || null };
         STATIC_Q = j.quotes; MARTIN = j.martin || null; EARN = j.earnings || null;
       }
       return true;
@@ -2763,7 +2775,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-931ce647";
+        const SHELL_V = "pulse-b60b47d7";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";

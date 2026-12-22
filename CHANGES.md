@@ -1,3 +1,8 @@
+## 2026-12-22 – Momentum-Universum und Diagrammbeschriftung
+
+- Der Momentum-Screener liest ADR, Umsatz und Volumen aus dem Universum. Die Presets Martin Leader, Qullamaggie, Martin Pullback und 3M-Leader filtern wieder diese Werte.
+- Im Meilenstein-Diagramm bleibt „Mitte 2022“ im Bild. Die Stop-Labels +25 %, +50 % und +75 % liegen nicht mehr übereinander.
+
 ## 2026-12-20 – Stufen im Fehlerkatalog und alte Stream-Zahlen
 
 - Der Fehlerkatalog ist eine eigene Ableitung (E). Die Fälle stehen auf C, GME wie im Hintergrund-Kasten.
