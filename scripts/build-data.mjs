@@ -2,7 +2,8 @@
 // Test ohne Netz: MOCK=1 OUT=/tmp/data.json node scripts/build-data.mjs
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
-import { nyYmd, cashSessionClosed, earlyCloseYmd, nyseHolidays } from "./market-session.mjs";
+import { nyYmd, cashSessionClosed, earlyCloseYmd, nyseHolidays, expectedLastNyseSession } from "./market-session.mjs";
+import { alignKeptFuture, completeExpectedSession, lastBarDate, recoverStaleDaily, seriesStale } from "./quote-freshness.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct, meanFinite as avg } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
@@ -60,7 +61,7 @@ let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 
 // Yahoo-Symbole → Twelve Data (nur gängige Indizes/ETFs; Futures oft nicht im Free-Tier)
 const TD_MAP = {
-  "^GSPC": "SPX", "^IXIC": "IXIC", "^DJI": "DJI", "^RUT": "RUT",
+  "^GSPC": "SPX", "^IXIC": "IXIC", "^NDX": "NDX", "^DJI": "DJI", "^RUT": "RUT",
   "^GDAXI": "DAX", "^FCHI": "CAC", "^FTSE": "UKX", "^N225": "NI225", "^HSI": "HSI",
   "^VIX": "VIX", "EURUSD=X": "EUR/USD", "GC=F": "XAU/USD", "SI=F": "XAG/USD", "CL=F": "WTI/USD",
   "QQQ": "QQQ", "ES=F": "ES", "NQ=F": "NQ"
@@ -78,7 +79,7 @@ async function candlesYahoo(sym, range = "1y", interval = "1d") {
   if (!yahooCache.has(key)) yahooCache.set(key, requestYahoo(sym, range, interval));
   return yahooCache.get(key);
 }
-async function requestYahoo(sym, range = "1y", interval = "1d") {
+async function requestYahooOnce(sym, range = "1y", interval = "1d") {
   const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`;
   const min = interval === "1d" ? 30 : 8;
   for (let t = 0; t < 3; t++) {
@@ -100,18 +101,32 @@ async function requestYahoo(sym, range = "1y", interval = "1d") {
   }
   return null;
 }
+async function requestYahoo(sym, range = "1y", interval = "1d") {
+  const pack = await requestYahooOnce(sym, range, interval);
+  if (!pack || interval !== "1d" || !dropsOpenCashBar(sym)) return pack;
+  const expected = expectedLastNyseSession();
+  const recovered = await recoverStaleDaily(pack, {
+    expected,
+    retry: () => requestYahooOnce(sym, range, interval),
+    wait: (attempt) => sleep(2000 * (attempt + 1)),
+  });
+  return recovered.pack;
+}
 
 async function candlesTwelve(sym, outputsize = 252) {
   if (!TD_KEY) return null;
   const s = tdSymbol(sym);
   if (!s) return null;
   // Free: 8 credits/min – ein time_series-Call ≈ 1 Credit
-  const u = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=1day&outputsize=${outputsize}&apikey=${encodeURIComponent(TD_KEY)}`;
+  // NDX ohne Börse ist bei Twelve Data die Nordex-Aktie, nicht der Nasdaq 100.
+  const exchange = sym === "^NDX" ? "&exchange=NASDAQ" : "";
+  const u = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=1day&outputsize=${outputsize}${exchange}&apikey=${encodeURIComponent(TD_KEY)}`;
   for (let t = 0; t < 2; t++) {
     try {
       const r = await pull(u);
       const j = await r.json();
       if (j.status === "error" || !Array.isArray(j.values) || !j.values.length) throw 0;
+      if (sym === "^NDX" && (!j.meta || !/^nasdaq$/i.test(j.meta.exchange || ""))) throw 0;
       // Twelve liefert neu→alt; wir brauchen alt→neu
       const rows = [...j.values].reverse().map((v) => ({
         d: String(v.datetime || "").slice(0, 10), o: +v.open || +v.close, c: +v.close, h: +v.high, l: +v.low, v: +(v.volume || 0)
@@ -149,7 +164,33 @@ async function loadCandles(sym) {
     return { rows, name: sym };
   }
   const y = await candlesYahoo(sym);
-  if (y) { srcYahoo++; return y; }
+  const expected = expectedLastNyseSession();
+  let pack = y;
+  let fromTwelve = false;
+  if (pack && dropsOpenCashBar(sym) && seriesStale(pack, expected)) {
+    const yahooEnd = lastBarDate(pack);
+    const recovered = await recoverStaleDaily(pack, {
+      expected,
+      mapped: !!TD_MAP[sym],
+      loadTwelve: () => candlesTwelve(sym),
+    });
+    if (recovered.pack) pack = recovered.pack;
+    if (recovered.twelve && lastBarDate(pack) > yahooEnd) {
+      fromTwelve = true;
+      console.warn(`${sym}: Yahoo endet ${yahooEnd}, Twelve Data endet ${lastBarDate(pack)}`);
+    }
+    if (seriesStale(pack, expected)) {
+      const hourly = await candlesYahoo(sym, "5d", "1h");
+      const filled = completeExpectedSession(pack, hourly && hourly.rows, expected);
+      if (filled !== pack) {
+        pack = filled;
+        fromTwelve = false;
+        console.warn(`${sym}: Tageskerze ${expected} aus der Stundenkerze ${filled.rows.at(-1).c}`);
+      }
+    }
+    if (seriesStale(pack, expected)) console.warn(`${sym}: letzte Kerze ${lastBarDate(pack)} ist älter als die Sitzung ${expected}`);
+  }
+  if (pack) { if (fromTwelve) srcTwelve++; else srcYahoo++; return pack; }
   const td = await candlesTwelve(sym);
   if (td) { srcTwelve++; return td; }
   fails++;
@@ -389,12 +430,17 @@ for (const [g, list] of Object.entries(QUOTES)) {
   const loaded = await pool(list, async ([symbol, name]) => { const pack = await candles(symbol); return { name, symbol, rows: pack?.rows || null, pending: pack?.pending || null }; }, 3);
   const bySym = new Map(loaded.filter((item) => item.rows).map((item) => [item.symbol, item.rows]));
   const stored = new Map(((prev.quotes && prev.quotes[g]) || []).map((row) => [row.symbol, row]));
+  const keptIndex = new Map();
   const built = [];
   for (const item of loaded) {
     const previous = stored.get(item.symbol);
     if (!item.rows) {
       const kept = preferFreshQuote({ name: item.name, symbol: item.symbol, price: null, d1: null, w1: null, asOf: null }, previous);
-      if (kept.kept) { noteFallback(item.symbol); console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`); }
+      if (kept.kept) {
+        noteFallback(item.symbol);
+        console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`);
+        if (Object.values(FUTURES).includes(item.symbol)) keptIndex.set(item.symbol, kept.row.asOf);
+      }
       if (fallbackSymbols.has(item.symbol)) kept.row.fallback = true;
       if (rollSymbols.has(item.symbol)) kept.row.roll = true;
       built.push(kept.row);
@@ -432,9 +478,21 @@ for (const [g, list] of Object.entries(QUOTES)) {
     }
     const last = item.rows.at(-1);
     const asOf = dropsOpenCashBar(item.symbol) ? last.d : (last.utc || last.d);
-    const fresh = { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(basis ? { basis } : {}), ...(settle ? { settle } : {}), ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
+    let fresh = { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(basis ? { basis } : {}), ...(settle ? { settle } : {}), ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
+    const indexSym = FUTURES[item.symbol];
+    if (indexSym && keptIndex.has(indexSym)) {
+      const aligned = alignKeptFuture(fresh, previous, keptIndex.get(indexSym));
+      if (aligned !== fresh) {
+        fresh = aligned;
+        console.warn(`${item.symbol}: Index ${indexSym} behalten, Woche aus dem gespeicherten Stand bis ${fresh.through}`);
+      } else console.warn(`${item.symbol}: Index ${indexSym} behalten, gespeicherte Woche passt nicht zu ${keptIndex.get(indexSym)}`);
+    }
     const kept = preferFreshQuote(fresh, previous);
-    if (kept.kept) { noteFallback(item.symbol); console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`); }
+    if (kept.kept) {
+      noteFallback(item.symbol);
+      console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`);
+      if (Object.values(FUTURES).includes(item.symbol)) keptIndex.set(item.symbol, kept.row.asOf);
+    }
     if (fallbackSymbols.has(item.symbol)) kept.row.fallback = true;
     if (rollSymbols.has(item.symbol)) kept.row.roll = true;
     built.push(kept.row);

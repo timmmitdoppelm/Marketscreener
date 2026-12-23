@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process"; import fs from "node:fs"; imp
 import assert from "node:assert/strict";
 import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
-import { HOL, earlyCloseYmd, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
+import { HOL, earlyCloseYmd, expectedLastNyseSession, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
+import { weekAlignmentErrors } from "./quote-check.mjs";
+import { alignKeptFuture, completeExpectedSession, recoverStaleDaily } from "./quote-freshness.mjs";
 import { ema, ret, rankRs, coveredPct, meanFinite } from "./indicators.mjs";
 import { shellFingerprint } from "./shell-version.mjs";
 import { axisDomain, buildMomentumMap, consecutiveSessions, quadrant } from "./momentum-map.mjs";
@@ -328,18 +330,38 @@ if (!blankTape || !Array.isArray(blankTape.dates) || blankTape.dates.length !== 
 }
 const keyPattern = "/^[A-Za-z0-9._-]{20,200}$/";
 if (!chat.includes(keyPattern) || app.split(keyPattern).length !== 3) fail("Gemini-Key-Muster fehlt in chat.js oder app.js");
+if (expectedLastNyseSession(new Date("2026-12-23T13:00:00Z")) !== "2026-12-22") fail("Vor dem Kassaschluss zählt die vorherige NYSE-Sitzung");
+if (expectedLastNyseSession(new Date("2026-12-22T22:00:00Z")) !== "2026-12-22") fail("Nach 16:30 ET zählt die Sitzung desselben Tages");
+if (expectedLastNyseSession(new Date("2026-12-25T22:00:00Z")) !== "2026-12-24") fail("Am NYSE-Feiertag zählt die vorherige Sitzung");
+{
+  const stale = { rows: [{ d: "2026-12-18", c: 1 }, { d: "2026-12-21", c: 2 }] };
+  const fresh = { rows: [{ d: "2026-12-21", c: 2 }, { d: "2026-12-22", c: 3 }] };
+  let twelveCalls = 0;
+  const recovered = await recoverStaleDaily(stale, {
+    expected: "2026-12-22",
+    retry: async () => stale,
+    mapped: true,
+    loadTwelve: async () => { twelveCalls += 1; return fresh; },
+  });
+  if (twelveCalls !== 1) fail("Eine ältere Index-Reihe muss Twelve Data fragen");
+  if (!recovered.pack || recovered.pack.rows.at(-1).d !== "2026-12-22" || recovered.stale) fail("Die jüngere Index-Reihe muss übernommen werden");
+  const previousFuture = { through: "2026-12-22", d1: -0.4, w1: 6.1, settle: "16:00", basis: "contract", price: 7300 };
+  const aligned = alignKeptFuture({ price: 7400, d1: 0.5, w1: 5.1, through: "2026-12-21", settle: "daily", basis: "continuous", overnight: { price: 7400 } }, previousFuture, "2026-12-22");
+  if (aligned.through !== "2026-12-22" || aligned.w1 !== 6.1 || aligned.d1 !== -0.4 || aligned.price !== 7400 || !aligned.overnight) fail("Behaltener Index muss eine passende Future-Woche behalten");
+  const mismatch = weekAlignmentErrors({ quotes: { us: [
+    { symbol: "^GSPC", asOf: "2026-12-22", w1: 6.16 },
+    { symbol: "ES=F", through: "2026-12-21", w1: 5.12 },
+    { symbol: "^NDX", asOf: "2026-12-22", w1: 7 },
+    { symbol: "NQ=F", through: "2026-12-22", w1: 6.94 },
+  ] } });
+  if (!mismatch.some((error) => error.includes("ES-Woche endet nicht am Indexdatum"))) fail("Die Wochenprüfung darf eine Abweichung nicht durchlassen");
+  const filled = completeExpectedSession(stale, [{ ts: Date.parse("2026-12-22T20:30:00Z") / 1000, o: 3, h: 4, l: 2, c: 3.5, v: 10 }], "2026-12-22", Date.parse("2026-12-23T08:00:00Z"));
+  if (!filled || filled.rows.at(-1).d !== "2026-12-22" || filled.rows.at(-1).c !== 3.5) fail("Fehlende Tageskerze muss aus der abgeschlossenen Stundenkerze entstehen");
+}
 {
   const live = JSON.parse(fs.readFileSync("data.json", "utf8"));
-  const es = (live.quotes.us || []).find((row) => row.symbol === "ES=F");
-  const spx = (live.quotes.us || []).find((row) => row.symbol === "^GSPC");
-  const nq = (live.quotes.us || []).find((row) => row.symbol === "NQ=F");
-  const ndx = (live.quotes.us || []).find((row) => row.symbol === "^NDX");
-  const weekOk = (future, index, label) => {
-    if (!future || !index || future.through !== index.asOf) fail(label + " endet nicht am Indexdatum: " + JSON.stringify({ through: future && future.through, asOf: index && index.asOf }));
-    else if (future.w1 != null && (index.w1 == null || Math.abs(future.w1 - index.w1) > BASIS_LIMIT)) fail(label + " weicht ab: " + JSON.stringify({ future: future.w1, index: index.w1 }));
-  };
-  weekOk(es, spx, "ES-Woche");
-  weekOk(nq, ndx, "NQ-Woche");
+  const weekErrors = weekAlignmentErrors(live);
+  if (weekErrors.length) fail(weekErrors[0]);
   for (const key of ["quoteExtra", "quoteMiss", "quoteFallback"]) {
     if (!Number.isInteger(live.meta[key]) || live.meta[key] < 0) fail("meta." + key + " fehlt im Datenstand");
   }

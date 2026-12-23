@@ -132,6 +132,24 @@ export function cashSessionClosed(d = new Date()) {
   return mins >= 16 * 60 + 30;
 }
 
+function tradingDay(ymd) {
+  const [year, month, day] = String(ymd).split("-").map(Number);
+  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return dow !== 0 && dow !== 6 && !HOL.has(ymd);
+}
+
+/** Letzte abgeschlossene NYSE-Sitzung. Vor 16:30 ET zählt der vorherige Handelstag. */
+export function expectedLastNyseSession(d = new Date()) {
+  let ymd = nyYmd(d);
+  if (tradingDay(ymd) && cashSessionClosed(d)) return ymd;
+  for (let i = 0; i < 12; i++) {
+    const [year, month, day] = ymd.split("-").map(Number);
+    ymd = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+    if (tradingDay(ymd)) return ymd;
+  }
+  return null;
+}
+
 const isCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isCli) {
   const trading = isExtendedWeek();

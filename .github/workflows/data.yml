@@ -58,6 +58,9 @@ jobs:
       - name: Schema prüfen
         if: (github.event_name == 'workflow_dispatch' && inputs.refresh_data) || steps.sess.outputs.trading == 'true'
         run: node scripts/validate-data.mjs data.json
+      - name: Wochen gegen Indexdatum prüfen
+        if: (github.event_name == 'workflow_dispatch' && inputs.refresh_data) || steps.sess.outputs.trading == 'true'
+        run: node scripts/quote-check.mjs data.json
       - name: Commit and push only if data changed
         if: (github.event_name == 'workflow_dispatch' && inputs.refresh_data) || steps.sess.outputs.trading == 'true'
         id: commit
