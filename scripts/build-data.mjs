@@ -66,6 +66,8 @@ const TD_MAP = {
   "^VIX": "VIX", "EURUSD=X": "EUR/USD", "GC=F": "XAU/USD", "SI=F": "XAG/USD", "CL=F": "WTI/USD",
   "QQQ": "QQQ", "ES=F": "ES", "NQ=F": "NQ"
 };
+// Wiederholung, Twelve und Stundenkerze nur für die Future-Indizes und die Twelve-Symbole.
+const SESSION_RECOVERY = new Set([...Object.values(FUTURES), ...Object.keys(TD_MAP)]);
 function tdSymbol(sym) {
   if (TD_MAP[sym]) return TD_MAP[sym];
   // reine Ticker ohne Yahoo-Sonderzeichen
@@ -103,7 +105,7 @@ async function requestYahooOnce(sym, range = "1y", interval = "1d") {
 }
 async function requestYahoo(sym, range = "1y", interval = "1d") {
   const pack = await requestYahooOnce(sym, range, interval);
-  if (!pack || interval !== "1d" || !dropsOpenCashBar(sym)) return pack;
+  if (!pack || interval !== "1d" || !dropsOpenCashBar(sym) || !SESSION_RECOVERY.has(sym)) return pack;
   const expected = expectedLastNyseSession();
   const recovered = await recoverStaleDaily(pack, {
     expected,
@@ -126,7 +128,14 @@ async function candlesTwelve(sym, outputsize = 252) {
       const r = await pull(u);
       const j = await r.json();
       if (j.status === "error" || !Array.isArray(j.values) || !j.values.length) throw 0;
-      if (sym === "^NDX" && (!j.meta || !/^nasdaq$/i.test(j.meta.exchange || ""))) throw 0;
+      if (sym === "^NDX") {
+        const exchangeName = j.meta && j.meta.exchange;
+        if (!exchangeName) {
+          console.warn("^NDX: Twelve Data ohne Börse in der Antwort");
+          throw 0;
+        }
+        if (!/^nasdaq$/i.test(exchangeName)) throw 0;
+      }
       // Twelve liefert neu→alt; wir brauchen alt→neu
       const rows = [...j.values].reverse().map((v) => ({
         d: String(v.datetime || "").slice(0, 10), o: +v.open || +v.close, c: +v.close, h: +v.high, l: +v.low, v: +(v.volume || 0)
@@ -167,7 +176,7 @@ async function loadCandles(sym) {
   const expected = expectedLastNyseSession();
   let pack = y;
   let fromTwelve = false;
-  if (pack && dropsOpenCashBar(sym) && seriesStale(pack, expected)) {
+  if (pack && dropsOpenCashBar(sym) && SESSION_RECOVERY.has(sym) && seriesStale(pack, expected)) {
     const yahooEnd = lastBarDate(pack);
     const recovered = await recoverStaleDaily(pack, {
       expected,

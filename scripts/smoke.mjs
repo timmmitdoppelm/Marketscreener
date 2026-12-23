@@ -9,7 +9,7 @@ import { alignKeptFuture, completeExpectedSession, recoverStaleDaily } from "./q
 import { ema, ret, rankRs, coveredPct, meanFinite } from "./indicators.mjs";
 import { shellFingerprint } from "./shell-version.mjs";
 import { axisDomain, buildMomentumMap, consecutiveSessions, quadrant } from "./momentum-map.mjs";
-import { BASIS_LIMIT, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
+import { BASIS_LIMIT, FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
@@ -347,7 +347,7 @@ if (expectedLastNyseSession(new Date("2026-12-25T22:00:00Z")) !== "2026-12-24") 
   if (!recovered.pack || recovered.pack.rows.at(-1).d !== "2026-12-22" || recovered.stale) fail("Die jüngere Index-Reihe muss übernommen werden");
   const previousFuture = { through: "2026-12-22", d1: -0.4, w1: 6.1, settle: "16:00", basis: "contract", price: 7300 };
   const aligned = alignKeptFuture({ price: 7400, d1: 0.5, w1: 5.1, through: "2026-12-21", settle: "daily", basis: "continuous", overnight: { price: 7400 } }, previousFuture, "2026-12-22");
-  if (aligned.through !== "2026-12-22" || aligned.w1 !== 6.1 || aligned.d1 !== -0.4 || aligned.price !== 7400 || !aligned.overnight) fail("Behaltener Index muss eine passende Future-Woche behalten");
+  if (aligned.through !== "2026-12-22" || aligned.w1 !== 6.1 || aligned.d1 !== -0.4 || aligned.price !== 7400 || aligned.overnight) fail("Behaltener Index muss eine passende Future-Woche ohne Overnight behalten");
   const mismatch = weekAlignmentErrors({ quotes: { us: [
     { symbol: "^GSPC", asOf: "2026-12-22", w1: 6.16 },
     { symbol: "ES=F", through: "2026-12-21", w1: 5.12 },
@@ -357,6 +357,32 @@ if (expectedLastNyseSession(new Date("2026-12-25T22:00:00Z")) !== "2026-12-24") 
   if (!mismatch.some((error) => error.includes("ES-Woche endet nicht am Indexdatum"))) fail("Die Wochenprüfung darf eine Abweichung nicht durchlassen");
   const filled = completeExpectedSession(stale, [{ ts: Date.parse("2026-12-22T20:30:00Z") / 1000, o: 3, h: 4, l: 2, c: 3.5, v: 10 }], "2026-12-22", Date.parse("2026-12-23T08:00:00Z"));
   if (!filled || filled.rows.at(-1).d !== "2026-12-22" || filled.rows.at(-1).c !== 3.5) fail("Fehlende Tageskerze muss aus der abgeschlossenen Stundenkerze entstehen");
+}
+{
+  const keptIndex = new Map();
+  const index = preferFreshQuote(
+    { symbol: "^GSPC", name: "S&P 500", price: 7318.07, d1: -0.2, w1: 5.4, asOf: "2026-12-21" },
+    { symbol: "^GSPC", name: "S&P 500", price: 7349.16, d1: 0.65, w1: 6.16, asOf: "2026-12-22" },
+  );
+  if (!index.kept || index.row.asOf !== "2026-12-22") fail("^GSPC muss auf dem gespeicherten Stand 2026-12-22 bleiben");
+  keptIndex.set("^GSPC", index.row.asOf);
+  const future = alignKeptFuture(
+    { symbol: "ES=F", name: "ES Future", price: 7393.75, d1: 0.2, w1: 5.12, asOf: "2026-12-23", through: "2026-12-21", settle: "daily", basis: "continuous", overnight: { price: 7393.75, change: 0.1, asOf: "2026-12-23" } },
+    { symbol: "ES=F", through: "2026-12-22", d1: -0.38, w1: 6.13, settle: "16:00", basis: "contract", price: 7384 },
+    keptIndex.get(FUTURES["ES=F"]),
+  );
+  if (future.through !== "2026-12-22" || future.overnight) fail("ES-Zeile muss auf through 2026-12-22 ohne Overnight ausgerichtet werden");
+  const quoteErrors = weekAlignmentErrors({ quotes: { us: [
+    index.row,
+    future,
+    { symbol: "^NDX", asOf: "2026-12-22", w1: 7 },
+    { symbol: "NQ=F", through: "2026-12-22", w1: 6.94 },
+  ] } });
+  if (quoteErrors.length) fail("Quotes-Schleife meldet weiter einen Wochenfehler: " + quoteErrors[0]);
+  const build = fs.readFileSync("scripts/build-data.mjs", "utf8");
+  if (!build.includes("SESSION_RECOVERY.has(sym)") || !build.includes("Object.values(FUTURES)") || !build.includes("Object.keys(TD_MAP)")) fail("Sitzungsnachzug gilt nicht nur für Future-Indizes und Twelve-Symbole");
+  if (!build.includes("^NDX: Twelve Data ohne Börse in der Antwort")) fail("Fehlende NDX-Börse schreibt keine Warnung");
+  if (!build.includes("alignKeptFuture(fresh, previous, keptIndex.get(indexSym))")) fail("Quotes-Schleife richtet die Future-Woche nicht am behaltenen Index aus");
 }
 {
   const live = JSON.parse(fs.readFileSync("data.json", "utf8"));

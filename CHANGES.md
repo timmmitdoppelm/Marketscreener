@@ -1,7 +1,8 @@
 ## 2026-12-23 – Indexkerze und Future-Woche
 
 - Fehlt bei Yahoo die letzte NYSE-Sitzung, wird der Abruf wiederholt und für zugeordnete Symbole Twelve Data gefragt. Der Nasdaq 100 läuft dort als `NDX` an der NASDAQ. Bleibt die Tageskerze ohne Schluss, trägt die abgeschlossene Stundenkerze den Tag nach.
-- Bleibt ein Index auf dem gespeicherten Stand, übernimmt die zugehörige Future-Woche dieses Datum. Vor dem Commit prüft der Datenlauf, dass ES und NQ am Indexdatum enden.
+- Bleibt ein Index auf dem gespeicherten Stand, übernimmt die zugehörige Future-Woche dieses Datum und lässt Overnight weg. Vor dem Commit prüft der Datenlauf, dass ES und NQ am Indexdatum enden.
+- Wiederholung, Twelve Data und Stundenkerze gelten nur für die Future-Indizes und die Twelve-Symbole. Fehlt bei `NDX` die Börse in der Twelve-Antwort, steht eine Warnung im Log.
 
 ## 2026-12-22 – Kein Einbetten der Seite
 

@@ -67,5 +67,7 @@ export function alignKeptFuture(fresh, previous, indexAsOf) {
   const next = { ...fresh, through: previous.through, d1: previous.d1, w1: previous.w1 };
   if (previous.settle) next.settle = previous.settle;
   if (previous.basis) next.basis = previous.basis;
+  // Overnight gehört zum frischen Future-Schluss und passt nicht zum behaltenen Indexstand.
+  delete next.overnight;
   return next;
 }
