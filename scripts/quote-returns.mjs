@@ -215,5 +215,9 @@ export function preferFreshQuote(next, prev) {
   const nextDay = next && typeof next.asOf === "string" ? next.asOf.slice(0, 10) : "";
   const prevDay = prev.asOf.slice(0, 10);
   if (!nextDay || nextDay < prevDay) return { row: prev, kept: true };
+  // Gleicher Tag: ein Stundenschluss darf einen Tages- oder Twelve-Schluss nicht verdrängen.
+  if (nextDay === prevDay && next && next.closeSrc === "hourly" && (prev.closeSrc === "daily" || prev.closeSrc === "twelve")) {
+    return { row: prev, kept: true };
+  }
   return { row: next, kept: false };
 }

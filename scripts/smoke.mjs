@@ -6,6 +6,7 @@ import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, earlyCloseYmd, expectedLastNyseSession, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
 import { weekAlignmentErrors } from "./quote-check.mjs";
 import { alignKeptFuture, completeExpectedSession, recoverStaleDaily } from "./quote-freshness.mjs";
+import { buildQuoteGroup } from "./quote-group.mjs";
 import { ema, ret, rankRs, coveredPct, meanFinite } from "./indicators.mjs";
 import { shellFingerprint } from "./shell-version.mjs";
 import { axisDomain, buildMomentumMap, consecutiveSessions, quadrant } from "./momentum-map.mjs";
@@ -116,6 +117,20 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
   const stale = preferFreshQuote({ symbol: "^N225", price: 58033, asOf: "2026-12-16" }, { symbol: "^N225", price: 59766, asOf: "2026-12-17" });
   if (!stale.kept || stale.row.price !== 59766) fail("Älteres asOf darf einen neueren Asien-Kurs nicht überschreiben");
   if (preferFreshQuote({ symbol: "^N225", price: 59000, asOf: "2026-12-18" }, { symbol: "^N225", price: 59766, asOf: "2026-12-17" }).kept) fail("Neueres asOf muss den Kurs ersetzen");
+  const keptDaily = preferFreshQuote(
+    { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly" },
+    { symbol: "^GSPC", price: 7349.16, asOf: "2026-12-22", closeSrc: "daily" },
+  );
+  if (!keptDaily.kept || keptDaily.row.price !== 7349.16) fail("Stundenschluss darf einen Tagesschluss am selben Datum nicht ersetzen");
+  const keptTwelve = preferFreshQuote(
+    { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly" },
+    { symbol: "^GSPC", price: 7315.88, asOf: "2026-12-22", closeSrc: "twelve" },
+  );
+  if (!keptTwelve.kept || keptTwelve.row.price !== 7315.88) fail("Stundenschluss darf einen Twelve-Schluss am selben Datum nicht ersetzen");
+  if (preferFreshQuote(
+    { symbol: "^GSPC", price: 7349.16, asOf: "2026-12-22", closeSrc: "daily" },
+    { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly" },
+  ).kept) fail("Ein späterer Tagesschluss muss den Stundenwert ersetzen");
 }
 {
   const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
@@ -379,10 +394,55 @@ if (expectedLastNyseSession(new Date("2026-12-25T22:00:00Z")) !== "2026-12-24") 
     { symbol: "NQ=F", through: "2026-12-22", w1: 6.94 },
   ] } });
   if (quoteErrors.length) fail("Quotes-Schleife meldet weiter einen Wochenfehler: " + quoteErrors[0]);
-  const build = fs.readFileSync("scripts/build-data.mjs", "utf8");
-  if (!build.includes("SESSION_RECOVERY.has(sym)") || !build.includes("Object.values(FUTURES)") || !build.includes("Object.keys(TD_MAP)")) fail("Sitzungsnachzug gilt nicht nur für Future-Indizes und Twelve-Symbole");
-  if (!build.includes("^NDX: Twelve Data ohne Börse in der Antwort")) fail("Fehlende NDX-Börse schreibt keine Warnung");
-  if (!build.includes("alignKeptFuture(fresh, previous, keptIndex.get(indexSym))")) fail("Quotes-Schleife richtet die Future-Woche nicht am behaltenen Index aus");
+}
+{
+  const bars = (last, close) => Array.from({ length: 8 }, (_, i) => ({ d: i === 7 ? last : `2026-12-${String(10 + i).padStart(2, "0")}`, c: close - (7 - i) }));
+  const previous = [
+    { symbol: "^GSPC", name: "S&P 500", price: 7349.16, d1: 0.65, w1: 6.16, asOf: "2026-12-22", closeSrc: "daily" },
+    { symbol: "^NDX", name: "Nasdaq 100", price: 27897.92, d1: 0.2, w1: 7, asOf: "2026-12-22", closeSrc: "daily" },
+    { symbol: "ES=F", name: "ES Future", price: 7384, d1: -0.38, w1: 6.13, asOf: "2026-12-23", through: "2026-12-22", settle: "16:00", basis: "contract" },
+    { symbol: "NQ=F", name: "NQ Future", price: 27803.5, d1: -1.26, w1: 6.94, asOf: "2026-12-23", through: "2026-12-22", settle: "16:00", basis: "contract" },
+  ];
+  const alignFuture = async (symbol, rows, indexRows) => {
+    if (!FUTURES[symbol] || !indexRows || indexRows.length < 6) return null;
+    const indexWeek = (indexRows.at(-1).c / indexRows.at(-6).c - 1) * 100;
+    const indexDay = (indexRows.at(-1).c / indexRows.at(-2).c - 1) * 100;
+    return { d1: indexDay, w1: indexWeek, through: indexRows.at(-1).d, basis: "continuous", settle: "daily", indexDay, indexWeek, overnight: { price: rows.at(-1).c, change: 0.1, asOf: rows.at(-1).d } };
+  };
+  const kept = await buildQuoteGroup([
+    { name: "S&P 500", symbol: "^GSPC", rows: bars("2026-12-21", 7318.07), closeSrc: "daily" },
+    { name: "Nasdaq 100", symbol: "^NDX", rows: bars("2026-12-21", 27500), closeSrc: "daily" },
+    { name: "ES Future", symbol: "ES=F", rows: bars("2026-12-23", 7393.75), closeSrc: "daily" },
+    { name: "NQ Future", symbol: "NQ=F", rows: bars("2026-12-23", 27810), closeSrc: "daily" },
+  ], previous, { alignFuture });
+  const keptEs = kept.find((row) => row.symbol === "ES=F");
+  const keptNq = kept.find((row) => row.symbol === "NQ=F");
+  if (kept.find((row) => row.symbol === "^GSPC").asOf !== "2026-12-22") fail("Behaltener Index muss asOf 2026-12-22 behalten");
+  if (!keptEs || keptEs.through !== "2026-12-22" || keptEs.d1 !== -0.38 || keptEs.w1 !== 6.13 || keptEs.overnight) fail("ES muss through, d1 und w1 vom gespeicherten Stand übernehmen und Overnight verlieren");
+  if (!keptNq || keptNq.through !== "2026-12-22" || keptNq.d1 !== -1.26 || keptNq.w1 !== 6.94 || keptNq.overnight) fail("NQ muss through, d1 und w1 vom gespeicherten Stand übernehmen und Overnight verlieren");
+  if (weekAlignmentErrors({ quotes: { us: kept } }).length) fail("Ausgerichtete Quotes dürfen die Wochenprüfung nicht verfehlen");
+
+  const hourly = await buildQuoteGroup([
+    { name: "S&P 500", symbol: "^GSPC", rows: bars("2026-12-22", 7318.07), closeSrc: "hourly" },
+    { name: "Nasdaq 100", symbol: "^NDX", rows: bars("2026-12-22", 27528.26), closeSrc: "daily" },
+    { name: "ES Future", symbol: "ES=F", rows: bars("2026-12-23", 7393.75), closeSrc: "daily" },
+    { name: "NQ Future", symbol: "NQ=F", rows: bars("2026-12-23", 27810), closeSrc: "daily" },
+  ], previous, { alignFuture });
+  const held = hourly.find((row) => row.symbol === "^GSPC");
+  if (!held || held.price !== 7349.16 || held.closeSrc !== "daily") fail("Gespeicherter Tagesschluss muss gegen einen Stundenschluss am selben Datum bleiben");
+  const heldEs = hourly.find((row) => row.symbol === "ES=F");
+  if (!heldEs || heldEs.through !== "2026-12-22" || heldEs.w1 !== 6.13 || heldEs.overnight) fail("Bleibt der Index auf dem Tagesschluss, muss die ES-Woche dazu passen");
+  if (weekAlignmentErrors({ quotes: { us: hourly } }).length) fail("Gehaltener Tagesschluss darf die Wochenprüfung nicht verfehlen");
+
+  const stale = { rows: [{ d: "2026-12-18", c: 1 }, { d: "2026-12-21", c: 2 }] };
+  const current = { rows: [{ d: "2026-12-21", c: 2 }, { d: "2026-12-22", c: 3 }], closeSrc: "twelve" };
+  const recovered = await recoverStaleDaily(stale, {
+    expected: "2026-12-22",
+    retry: async () => stale,
+    mapped: true,
+    loadTwelve: async () => current,
+  });
+  if (!recovered.pack || recovered.pack.rows.at(-1).d !== "2026-12-22" || recovered.stale) fail("Eine aktuelle Twelve-Reihe muss die zu alte Yahoo-Reihe ersetzen");
 }
 {
   const live = JSON.parse(fs.readFileSync("data.json", "utf8"));

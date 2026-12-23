@@ -28,6 +28,7 @@ export function validate(d) {
       if (row && row.settle != null && !["16:00", "13:00", "daily"].includes(row.settle)) e.push(`quotes.${g}[${i}].settle`);
       if (row && row.fallback != null && typeof row.fallback !== "boolean") e.push(`quotes.${g}[${i}].fallback`);
       if (row && row.roll != null && typeof row.roll !== "boolean") e.push(`quotes.${g}[${i}].roll`);
+      if (row && row.closeSrc != null && !["daily", "hourly", "twelve"].includes(row.closeSrc)) e.push(`quotes.${g}[${i}].closeSrc`);
     });
   }
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");

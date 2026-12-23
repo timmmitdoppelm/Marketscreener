@@ -3,12 +3,13 @@
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
 import { nyYmd, cashSessionClosed, earlyCloseYmd, nyseHolidays, expectedLastNyseSession } from "./market-session.mjs";
-import { alignKeptFuture, completeExpectedSession, lastBarDate, recoverStaleDaily, seriesStale } from "./quote-freshness.mjs";
+import { completeExpectedSession, lastBarDate, recoverStaleDaily, seriesStale } from "./quote-freshness.mjs";
+import { buildQuoteGroup } from "./quote-group.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct, meanFinite as avg } from "./indicators.mjs";
 import { DEFAULT_THEMES } from "./themes.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
-import { BASIS_LIMIT, CONTINUOUS_FUTURES, FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, preferFreshQuote, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
+import { FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
 const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
 const FETCH_MS = 15000;
@@ -98,7 +99,7 @@ async function requestYahooOnce(sym, range = "1y", interval = "1d") {
       if (rows.length < min) throw 0;
       const lastTs = res.timestamp.at(-1);
       const pending = q.close.at(-1) == null && lastTs ? new Date(lastTs * 1000).toISOString().slice(0, 10) : null;
-      return { rows: settleBars(rows, sym), name: res.meta.shortName || sym, pending };
+      return { rows: settleBars(rows, sym), name: res.meta.shortName || sym, pending, closeSrc: "daily" };
     } catch { await sleep(800 * (t + 1)); }
   }
   return null;
@@ -115,7 +116,20 @@ async function requestYahoo(sym, range = "1y", interval = "1d") {
   return recovered.pack;
 }
 
+const twelveCache = new Map();
+let twelveCalls = 0, twelveOk = 0;
+const twelveWarned = new Set();
+function warnTwelveOnce(key, message) {
+  if (twelveWarned.has(key)) return;
+  twelveWarned.add(key);
+  console.warn(message);
+}
 async function candlesTwelve(sym, outputsize = 252) {
+  const key = `${sym}|${outputsize}`;
+  if (!twelveCache.has(key)) twelveCache.set(key, requestTwelve(sym, outputsize));
+  return twelveCache.get(key);
+}
+async function requestTwelve(sym, outputsize = 252) {
   if (!TD_KEY) return null;
   const s = tdSymbol(sym);
   if (!s) return null;
@@ -124,6 +138,7 @@ async function candlesTwelve(sym, outputsize = 252) {
   const exchange = sym === "^NDX" ? "&exchange=NASDAQ" : "";
   const u = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=1day&outputsize=${outputsize}${exchange}&apikey=${encodeURIComponent(TD_KEY)}`;
   for (let t = 0; t < 2; t++) {
+    twelveCalls += 1;
     try {
       const r = await pull(u);
       const j = await r.json();
@@ -131,10 +146,13 @@ async function candlesTwelve(sym, outputsize = 252) {
       if (sym === "^NDX") {
         const exchangeName = j.meta && j.meta.exchange;
         if (!exchangeName) {
-          console.warn("^NDX: Twelve Data ohne Börse in der Antwort");
+          warnTwelveOnce("ndx-missing", "^NDX: Twelve Data ohne Börse in der Antwort");
           throw 0;
         }
-        if (!/^nasdaq$/i.test(exchangeName)) throw 0;
+        if (!/^nasdaq$/i.test(exchangeName)) {
+          warnTwelveOnce("ndx-exchange", `^NDX: Twelve Data Börse ${exchangeName} ist nicht NASDAQ`);
+          throw 0;
+        }
       }
       // Twelve liefert neu→alt; wir brauchen alt→neu
       const rows = [...j.values].reverse().map((v) => ({
@@ -142,7 +160,8 @@ async function candlesTwelve(sym, outputsize = 252) {
       })).filter((x) => Number.isFinite(x.c) && Number.isFinite(x.h) && Number.isFinite(x.l));
       if (rows.length < 30) throw 0;
       await sleep(8000); // Free-Tier schonen
-      return { rows: settleBars(rows, sym), name: (j.meta && j.meta.symbol) || sym };
+      twelveOk += 1;
+      return { rows: settleBars(rows, sym), name: (j.meta && j.meta.symbol) || sym, closeSrc: "twelve" };
     } catch { await sleep(2000 * (t + 1)); }
   }
   return null;
@@ -152,6 +171,12 @@ function settleBars(rows, sym) {
   if (MOCK || rows.length < 2 || !dropsOpenCashBar(sym)) return rows;
   if (rows.at(-1).d === nyYmd() && !cashSessionClosed()) return rows.slice(0, -1);
   return rows;
+}
+const staleWarned = new Set();
+function warnStaleOnce(sym, last, expected) {
+  if (MOCK || staleWarned.has(sym)) return;
+  staleWarned.add(sym);
+  console.warn(`${sym}: letzte Kerze ${last} ist älter als die Sitzung ${expected}`);
 }
 const candleCache = new Map();
 async function candles(sym) {
@@ -186,18 +211,19 @@ async function loadCandles(sym) {
     if (recovered.pack) pack = recovered.pack;
     if (recovered.twelve && lastBarDate(pack) > yahooEnd) {
       fromTwelve = true;
+      pack = { ...pack, closeSrc: "twelve" };
       console.warn(`${sym}: Yahoo endet ${yahooEnd}, Twelve Data endet ${lastBarDate(pack)}`);
     }
     if (seriesStale(pack, expected)) {
       const hourly = await candlesYahoo(sym, "5d", "1h");
       const filled = completeExpectedSession(pack, hourly && hourly.rows, expected);
       if (filled !== pack) {
-        pack = filled;
+        pack = { ...filled, closeSrc: "hourly" };
         fromTwelve = false;
         console.warn(`${sym}: Tageskerze ${expected} aus der Stundenkerze ${filled.rows.at(-1).c}`);
       }
     }
-    if (seriesStale(pack, expected)) console.warn(`${sym}: letzte Kerze ${lastBarDate(pack)} ist älter als die Sitzung ${expected}`);
+    if (seriesStale(pack, expected)) warnStaleOnce(sym, lastBarDate(pack), expected);
   }
   if (pack) { if (fromTwelve) srcTwelve++; else srcYahoo++; return pack; }
   const td = await candlesTwelve(sym);
@@ -436,27 +462,21 @@ async function commodityRoll(symbol, liveRows) {
 }
 const quotes = {};
 for (const [g, list] of Object.entries(QUOTES)) {
-  const loaded = await pool(list, async ([symbol, name]) => { const pack = await candles(symbol); return { name, symbol, rows: pack?.rows || null, pending: pack?.pending || null }; }, 3);
-  const bySym = new Map(loaded.filter((item) => item.rows).map((item) => [item.symbol, item.rows]));
-  const stored = new Map(((prev.quotes && prev.quotes[g]) || []).map((row) => [row.symbol, row]));
-  const keptIndex = new Map();
-  const built = [];
-  for (const item of loaded) {
-    const previous = stored.get(item.symbol);
-    if (!item.rows) {
-      const kept = preferFreshQuote({ name: item.name, symbol: item.symbol, price: null, d1: null, w1: null, asOf: null }, previous);
-      if (kept.kept) {
-        noteFallback(item.symbol);
-        console.warn(`${item.symbol}: Abruf ohne Kerze, behalte asOf ${previous.asOf} (${previous.price})`);
-        if (Object.values(FUTURES).includes(item.symbol)) keptIndex.set(item.symbol, kept.row.asOf);
-      }
-      if (fallbackSymbols.has(item.symbol)) kept.row.fallback = true;
-      if (rollSymbols.has(item.symbol)) kept.row.roll = true;
-      built.push(kept.row);
-      continue;
-    }
-    const lastUtc = item.rows.at(-1).utc || item.rows.at(-1).d;
-    if (!dropsOpenCashBar(item.symbol) && !item.symbol.includes("=") && item.pending && lastUtc < item.pending) {
+  const loaded = await pool(list, async ([symbol, name]) => {
+    const pack = await candles(symbol);
+    return { name, symbol, rows: pack?.rows || null, pending: pack?.pending || null, closeSrc: pack?.closeSrc || null };
+  }, 3);
+  quotes[g] = await buildQuoteGroup(loaded, (prev.quotes && prev.quotes[g]) || [], {
+    alignFuture: futureAlignment,
+    rollCommodity: commodityRoll,
+    noteFallback,
+    noteRoll,
+    fallbackSymbols,
+    rollSymbols,
+    warn: (message) => console.warn(message),
+    completePending: async (item) => {
+      const lastUtc = item.rows.at(-1).utc || item.rows.at(-1).d;
+      if (dropsOpenCashBar(item.symbol) || item.symbol.includes("=") || !item.pending || lastUtc >= item.pending) return;
       quoteExtra += 1;
       const hourly = await candlesYahoo(item.symbol, "5d", "1h");
       if (!hourly) { quoteMiss += 1; console.warn(`${item.symbol}: Stundenkerze für den fehlenden Tagesschluss fehlt`); }
@@ -465,48 +485,15 @@ for (const [g, list] of Object.entries(QUOTES)) {
         const added = completed.at(-1);
         console.log(`${item.symbol}: Tagesschluss aus der Stundenkerze ${added.utc} ${added.c}`);
         item.rows = completed;
+        item.closeSrc = "hourly";
       } else { noteRoll(item.symbol); console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`); }
+    },
+  });
+  for (const row of quotes[g]) {
+    if (row && row.closeSrc && (String(row.symbol).startsWith("^") || row.symbol === "QQQ")) {
+      console.log(`${row.symbol}: Schluss ${row.closeSrc} ${row.asOf} ${row.price}`);
     }
-    const closes = item.rows.map((row) => row.c);
-    let d1 = ret(closes, 1), w1 = ret(closes, 5), through = null, overnight = null;
-    let basis = CONTINUOUS_FUTURES.has(item.symbol) ? "continuous" : null;
-    let settle = null;
-    const aligned = await futureAlignment(item.symbol, item.rows, bySym.get(FUTURES[item.symbol]));
-    const rolled = aligned ? null : await commodityRoll(item.symbol, item.rows);
-    if (rolled && rolled.day) d1 = null;
-    if (rolled && rolled.week) w1 = null;
-    if (aligned) {
-      d1 = aligned.d1;
-      w1 = aligned.w1;
-      through = aligned.through;
-      basis = aligned.basis || basis;
-      settle = aligned.settle;
-      if (aligned.d1 != null && aligned.indexDay != null && Math.abs(aligned.d1 - aligned.indexDay) > BASIS_LIMIT) d1 = null;
-      if (aligned.w1 != null && aligned.indexWeek != null && Math.abs(aligned.w1 - aligned.indexWeek) > BASIS_LIMIT) w1 = null;
-      if (aligned.overnight) overnight = { price: r2(aligned.overnight.price, 4), change: r2(aligned.overnight.change, 2), asOf: aligned.overnight.asOf };
-    }
-    const last = item.rows.at(-1);
-    const asOf = dropsOpenCashBar(item.symbol) ? last.d : (last.utc || last.d);
-    let fresh = { name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf, ...(basis ? { basis } : {}), ...(settle ? { settle } : {}), ...(through ? { through } : {}), ...(overnight ? { overnight } : {}) };
-    const indexSym = FUTURES[item.symbol];
-    if (indexSym && keptIndex.has(indexSym)) {
-      const aligned = alignKeptFuture(fresh, previous, keptIndex.get(indexSym));
-      if (aligned !== fresh) {
-        fresh = aligned;
-        console.warn(`${item.symbol}: Index ${indexSym} behalten, Woche aus dem gespeicherten Stand bis ${fresh.through}`);
-      } else console.warn(`${item.symbol}: Index ${indexSym} behalten, gespeicherte Woche passt nicht zu ${keptIndex.get(indexSym)}`);
-    }
-    const kept = preferFreshQuote(fresh, previous);
-    if (kept.kept) {
-      noteFallback(item.symbol);
-      console.warn(`${item.symbol}: asOf ${fresh.asOf} ist älter als ${previous.asOf} (${previous.price} gegenüber ${fresh.price}), behalte den gespeicherten Stand`);
-      if (Object.values(FUTURES).includes(item.symbol)) keptIndex.set(item.symbol, kept.row.asOf);
-    }
-    if (fallbackSymbols.has(item.symbol)) kept.row.fallback = true;
-    if (rollSymbols.has(item.symbol)) kept.row.roll = true;
-    built.push(kept.row);
   }
-  quotes[g] = built;
 }
 console.log(`Quotes: ${quoteExtra} Zusatzabrufe, ${quoteMiss} ohne Kerze, ${quoteFallback} Fallbacks, ${quoteRoll} Roll/offen`);
 
@@ -701,5 +688,6 @@ const out = ({
   narratives, opportunities, screener, momentumMap, martin,
   episodic: scanEpisodic(stockSeries, { earnings: earnings && earnings.map })
 });
+if (!MOCK) console.log(`Twelve: ${twelveCalls} Abrufe, ${twelveOk} erfolgreich`);
 finish(out);
 
