@@ -49,6 +49,7 @@ export async function buildQuoteGroup(loaded, previousRows, hooks = {}) {
     let fresh = {
       name: item.name, symbol: item.symbol, price: r2(closes.at(-1), 4), d1: r2(d1, 2), w1: r2(w1, 2), asOf,
       ...(item.closeSrc ? { closeSrc: item.closeSrc } : {}),
+      ...(item.closeAt ? { closeAt: item.closeAt } : {}),
       ...(basis ? { basis } : {}), ...(settle ? { settle } : {}), ...(through ? { through } : {}), ...(overnight ? { overnight } : {}),
     };
     const indexSym = FUTURES[item.symbol];

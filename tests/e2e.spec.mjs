@@ -329,11 +329,12 @@ test("Die Momentum-Map zeigt 1M gegen 3M", async ({ page }) => {
   const narrow = await page.evaluate(() => document.documentElement.scrollWidth <= 390);
   expect(narrow).toBe(true);
   const rising = JSON.parse(readFileSync(new URL("../data.json", import.meta.url), "utf8")).momentumMap.points.filter((point) => point.direction === "rising");
+  const risingPoint = rising.find((point) => point.symbol === "SOXX") || rising[0];
   await panel.locator("[data-map-filter='rising']").click();
   await expect(panel.locator(".map-point")).toHaveCount(rising.length);
-  await panel.locator("[data-map-id='SOXX']").evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  await expect(panel.locator("#momMapTip")).toContainText("Halbleiter");
-  await expect(panel.locator("[data-map-id='SOXX']")).toHaveClass(/selected/);
+  await panel.locator(`[data-map-id='${risingPoint.symbol}']`).evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await expect(panel.locator("#momMapTip")).toContainText(risingPoint.name);
+  await expect(panel.locator(`[data-map-id='${risingPoint.symbol}']`)).toHaveClass(/selected/);
   await page.setViewportSize({ width: 1280, height: 900 });
   await panel.locator(".map-plot").screenshot({ path: "test-results/mom-map.png" });
   await expect(panel.locator(".momentum-map-svg")).toBeVisible();

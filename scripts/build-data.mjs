@@ -57,6 +57,7 @@ function keepSection(name, produce, previous) {
 }
 let srcYahoo = 0, srcTwelve = 0;
 const TD_KEY = process.env.TWELVE_DATA_KEY || "";
+if (!MOCK) console.log(`TWELVE_DATA_KEY gesetzt: ${TD_KEY ? "ja" : "nein"}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
@@ -124,6 +125,24 @@ function warnTwelveOnce(key, message) {
   twelveWarned.add(key);
   console.warn(message);
 }
+function scrubTwelve(value) {
+  let text = String(value ?? "");
+  if (TD_KEY) {
+    text = text.split(TD_KEY).join("***");
+    text = text.split(encodeURIComponent(TD_KEY)).join("***");
+  }
+  return text.replace(/apikey=[^&\s"']+/gi, "apikey=***");
+}
+function logTwelveFailure(sym, http, body, extra) {
+  const status = body && body.status != null ? scrubTwelve(body.status) : "";
+  const code = body && body.code != null ? scrubTwelve(body.code) : "";
+  const message = scrubTwelve((body && body.message) || extra || "");
+  console.warn(`${sym}: Twelve Data HTTP ${http ?? "?"} status=${status} code=${code} message=${message}`);
+}
+function hourlyCloseAt(rows) {
+  const ts = rows && rows.at(-1) && rows.at(-1).ts;
+  return typeof ts === "number" ? new Date(ts * 1000).toISOString() : null;
+}
 async function candlesTwelve(sym, outputsize = 252) {
   const key = `${sym}|${outputsize}`;
   if (!twelveCache.has(key)) twelveCache.set(key, requestTwelve(sym, outputsize));
@@ -139,30 +158,48 @@ async function requestTwelve(sym, outputsize = 252) {
   const u = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=1day&outputsize=${outputsize}${exchange}&apikey=${encodeURIComponent(TD_KEY)}`;
   for (let t = 0; t < 2; t++) {
     twelveCalls += 1;
+    let http = null, body = null, logged = false;
     try {
       const r = await pull(u);
-      const j = await r.json();
-      if (j.status === "error" || !Array.isArray(j.values) || !j.values.length) throw 0;
+      http = r.status;
+      try { body = await r.json(); } catch { body = null; }
+      const j = body;
+      if (!j || !r.ok || j.status === "error" || !Array.isArray(j.values) || !j.values.length) {
+        logTwelveFailure(sym, http, j, j ? "keine Kerzen" : "Antwort ist kein JSON");
+        logged = true;
+        throw new Error("twelve");
+      }
       if (sym === "^NDX") {
         const exchangeName = j.meta && j.meta.exchange;
         if (!exchangeName) {
           warnTwelveOnce("ndx-missing", "^NDX: Twelve Data ohne Börse in der Antwort");
-          throw 0;
+          logTwelveFailure(sym, http, j, "Börse fehlt");
+          logged = true;
+          throw new Error("twelve");
         }
         if (!/^nasdaq$/i.test(exchangeName)) {
           warnTwelveOnce("ndx-exchange", `^NDX: Twelve Data Börse ${exchangeName} ist nicht NASDAQ`);
-          throw 0;
+          logTwelveFailure(sym, http, j, `Börse ${exchangeName} ist nicht NASDAQ`);
+          logged = true;
+          throw new Error("twelve");
         }
       }
       // Twelve liefert neu→alt; wir brauchen alt→neu
       const rows = [...j.values].reverse().map((v) => ({
         d: String(v.datetime || "").slice(0, 10), o: +v.open || +v.close, c: +v.close, h: +v.high, l: +v.low, v: +(v.volume || 0)
       })).filter((x) => Number.isFinite(x.c) && Number.isFinite(x.h) && Number.isFinite(x.l));
-      if (rows.length < 30) throw 0;
+      if (rows.length < 30) {
+        logTwelveFailure(sym, http, j, `nur ${rows.length} Kerzen`);
+        logged = true;
+        throw new Error("twelve");
+      }
       await sleep(8000); // Free-Tier schonen
       twelveOk += 1;
       return { rows: settleBars(rows, sym), name: (j.meta && j.meta.symbol) || sym, closeSrc: "twelve" };
-    } catch { await sleep(2000 * (t + 1)); }
+    } catch (error) {
+      if (!logged) logTwelveFailure(sym, http, body, error && error.message ? error.message : "Abruf fehlgeschlagen");
+      await sleep(2000 * (t + 1));
+    }
   }
   return null;
 }
@@ -218,7 +255,8 @@ async function loadCandles(sym) {
       const hourly = await candlesYahoo(sym, "5d", "1h");
       const filled = completeExpectedSession(pack, hourly && hourly.rows, expected);
       if (filled !== pack) {
-        pack = { ...filled, closeSrc: "hourly" };
+        const closeAt = hourlyCloseAt(filled.rows);
+        pack = { ...filled, closeSrc: "hourly", ...(closeAt ? { closeAt } : {}) };
         fromTwelve = false;
         console.warn(`${sym}: Tageskerze ${expected} aus der Stundenkerze ${filled.rows.at(-1).c}`);
       }
@@ -464,7 +502,7 @@ const quotes = {};
 for (const [g, list] of Object.entries(QUOTES)) {
   const loaded = await pool(list, async ([symbol, name]) => {
     const pack = await candles(symbol);
-    return { name, symbol, rows: pack?.rows || null, pending: pack?.pending || null, closeSrc: pack?.closeSrc || null };
+    return { name, symbol, rows: pack?.rows || null, pending: pack?.pending || null, closeSrc: pack?.closeSrc || null, closeAt: pack?.closeAt || null };
   }, 3);
   quotes[g] = await buildQuoteGroup(loaded, (prev.quotes && prev.quotes[g]) || [], {
     alignFuture: futureAlignment,
@@ -486,12 +524,14 @@ for (const [g, list] of Object.entries(QUOTES)) {
         console.log(`${item.symbol}: Tagesschluss aus der Stundenkerze ${added.utc} ${added.c}`);
         item.rows = completed;
         item.closeSrc = "hourly";
+        const closeAt = hourlyCloseAt(completed);
+        if (closeAt) item.closeAt = closeAt;
       } else { noteRoll(item.symbol); console.warn(`${item.symbol}: Tageskerze ${item.pending} ohne Schluss, Sitzung noch nicht abgeschlossen`); }
     },
   });
   for (const row of quotes[g]) {
     if (row && row.closeSrc && (String(row.symbol).startsWith("^") || row.symbol === "QQQ")) {
-      console.log(`${row.symbol}: Schluss ${row.closeSrc} ${row.asOf} ${row.price}`);
+      console.log(`${row.symbol}: Schluss ${row.closeSrc} ${row.asOf} ${row.price}${row.closeAt ? " " + row.closeAt : ""}`);
     }
   }
 }

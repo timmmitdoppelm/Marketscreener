@@ -219,5 +219,12 @@ export function preferFreshQuote(next, prev) {
   if (nextDay === prevDay && next && next.closeSrc === "hourly" && (prev.closeSrc === "daily" || prev.closeSrc === "twelve")) {
     return { row: prev, kept: true };
   }
+  // Zwei Stundenschlüsse am selben Tag: nur der spätere closeAt ersetzt den gespeicherten.
+  // Zeilen ohne closeSrc bleiben ersetzbar.
+  if (nextDay === prevDay && next && next.closeSrc === "hourly" && prev.closeSrc === "hourly") {
+    const nextAt = Date.parse(next.closeAt);
+    const prevAt = Date.parse(prev.closeAt);
+    if (!Number.isFinite(nextAt) || !Number.isFinite(prevAt) || nextAt <= prevAt) return { row: prev, kept: true };
+  }
   return { row: next, kept: false };
 }

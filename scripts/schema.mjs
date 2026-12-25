@@ -29,6 +29,7 @@ export function validate(d) {
       if (row && row.fallback != null && typeof row.fallback !== "boolean") e.push(`quotes.${g}[${i}].fallback`);
       if (row && row.roll != null && typeof row.roll !== "boolean") e.push(`quotes.${g}[${i}].roll`);
       if (row && row.closeSrc != null && !["daily", "hourly", "twelve"].includes(row.closeSrc)) e.push(`quotes.${g}[${i}].closeSrc`);
+      if (row && row.closeAt != null && (typeof row.closeAt !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(row.closeAt) || !Number.isFinite(Date.parse(row.closeAt)))) e.push(`quotes.${g}[${i}].closeAt`);
     });
   }
   if (is(r && r.score, "number") && (r.score < 0 || r.score > 100)) e.push("regime.score außerhalb 0–100");

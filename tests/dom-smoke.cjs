@@ -172,6 +172,20 @@ async function boot(data, savedCalculator, nowIso, url = "http://localhost/") {
   o = live(); o.meta.quoteFallback = 0; o.meta.quoteMiss = 0; o.meta.quoteRoll = 2; p = await boot(o); ok(/Roll\/offen 2×/.test(p.$("#statusBanner").textContent) && p.$("#statusBanner").classList.contains("ok") && !/Futures-Fallback/.test(p.$("#statusBanner").textContent), "Banner: Roll bleibt Info");
   o = live(); delete o.martin; p = await boot(o); ok(/keine Board-Daten/.test(p.t("mlBoard")), "Board: live ohne martin");
   o = live(); o.martin.premarket = []; p = await boot(o); p.click('[data-tab="premarket"]'); ok(/Daten geladen – aktuell keine Treffer/.test(p.t("mlBoard")), "Board: keine Treffer ≠ keine Daten");
+  {
+    const board = live();
+    const sample = board.martin.leader[0];
+    board.martin.leader = [
+      { ...sample, ticker: "PULL", distEma21: 0.4, distEma50: 1.5, distHigh: -9, vol1w: 1.2, atrExt: 1 },
+      { ...sample, ticker: "AWAY", distEma21: 6.2, distEma50: 8, distHigh: -9, vol1w: 1.2, atrExt: 1 },
+    ];
+    p = await boot(board);
+    const tickers = () => [...p.d.querySelectorAll("#mlBoard tbody tr td:first-child strong")].map((el) => el.textContent);
+    ok(tickers().includes("PULL") && tickers().includes("AWAY"), "Board: beide künstlichen Zeilen sichtbar");
+    p.click('[data-mf="pull"]');
+    ok(tickers().includes("PULL") && !tickers().includes("AWAY") && p.$('[data-mf="pull"]').classList.contains("active"), "nur EMA21-Pullback behält die passende Zeile");
+    p.w.close();
+  }
   // ---- History: chart gaps, real zeros and different chart/table windows
   o = live();
   o.history = o.history.slice(-34).map((h, i) => ({ ...h, health: { 30: 81, 32: 0, 33: 60 }[i] ?? null }));

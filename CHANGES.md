@@ -1,3 +1,9 @@
+## 2026-12-25 – Stundenschluss und Twelve-Log
+
+- Ein Stundenschluss trägt `closeAt`, den Zeitpunkt der letzten Stundenkerze. Am selben Tag ersetzt ein neuer Stundenschluss den gespeicherten nur, wenn `closeAt` später ist. Zeilen ohne `closeSrc` bleiben ersetzbar.
+- Scheitert Twelve Data, nennt das Log je Symbol den HTTP-Status und `status`, `code` und `message` der Antwort, ohne den Schlüssel. Der Lauf sagt, ob `TWELVE_DATA_KEY` gesetzt ist.
+- Die Browser-Tests klicken auf der gefilterten Momentum-Map einen tatsächlich aufsteigenden Punkt. SOXX muss nicht mehr aufsteigend sein.
+
 ## 2026-12-23 – Indexkerze und Future-Woche
 
 - Fehlt bei Yahoo die letzte NYSE-Sitzung, wird der Abruf wiederholt und für zugeordnete Symbole Twelve Data gefragt. Der Nasdaq 100 läuft dort als `NDX` an der NASDAQ. Bleibt die Tageskerze ohne Schluss, trägt die abgeschlossene Stundenkerze den Tag nach.

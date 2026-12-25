@@ -162,8 +162,9 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await expect(page.locator(".momentum-map-svg")).toBeVisible();
   await page.locator("[data-map-filter='rising']").click();
   await expect(page.locator(".map-point").first()).toBeVisible();
-  await page.locator("[data-map-id='SOXX']").evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  await expect(page.locator("#momMapTip")).toContainText("Halbleiter");
+  const risingId = await page.locator(".map-point").first().getAttribute("data-map-id");
+  await page.locator(`[data-map-id='${risingId}']`).evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await expect(page.locator("#momMapTip")).toContainText(`(${risingId})`);
   await page.locator("#momMapTrails").setChecked(false);
   await expect(page.locator(".map-trail")).toHaveCount(0);
   await page.locator("#momLukeBtn").click();

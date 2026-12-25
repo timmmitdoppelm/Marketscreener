@@ -131,6 +131,27 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
     { symbol: "^GSPC", price: 7349.16, asOf: "2026-12-22", closeSrc: "daily" },
     { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly" },
   ).kept) fail("Ein späterer Tagesschluss muss den Stundenwert ersetzen");
+  const storedHourly = { symbol: "^GSPC", price: 7315.88, asOf: "2026-12-22", closeSrc: "hourly", closeAt: "2026-12-22T20:30:00.000Z" };
+  const laterHourly = preferFreshQuote(
+    { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly", closeAt: "2026-12-22T21:00:00.000Z" },
+    storedHourly,
+  );
+  if (laterHourly.kept || laterHourly.row.price !== 7318.07) fail("Ein späterer Stundenschluss muss den gespeicherten Stundenschluss ersetzen");
+  const sameHourly = preferFreshQuote(
+    { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly", closeAt: "2026-12-22T20:30:00.000Z" },
+    storedHourly,
+  );
+  if (!sameHourly.kept || sameHourly.row.price !== 7315.88) fail("Gleicher closeAt darf den gespeicherten Stundenschluss nicht ersetzen");
+  const earlierHourly = preferFreshQuote(
+    { symbol: "^GSPC", price: 7310, asOf: "2026-12-22", closeSrc: "hourly", closeAt: "2026-12-22T19:30:00.000Z" },
+    storedHourly,
+  );
+  if (!earlierHourly.kept || earlierHourly.row.price !== 7315.88) fail("Früherer closeAt darf den gespeicherten Stundenschluss nicht ersetzen");
+  const legacyHourly = preferFreshQuote(
+    { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly", closeAt: "2026-12-22T21:00:00.000Z" },
+    { symbol: "^GSPC", price: 7300, asOf: "2026-12-22" },
+  );
+  if (legacyHourly.kept || legacyHourly.row.price !== 7318.07) fail("Zeile ohne closeSrc muss ersetzbar bleiben");
 }
 {
   const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
@@ -422,6 +443,10 @@ if (expectedLastNyseSession(new Date("2026-12-25T22:00:00Z")) !== "2026-12-24") 
   if (!keptNq || keptNq.through !== "2026-12-22" || keptNq.d1 !== -1.26 || keptNq.w1 !== 6.94 || keptNq.overnight) fail("NQ muss through, d1 und w1 vom gespeicherten Stand übernehmen und Overnight verlieren");
   if (weekAlignmentErrors({ quotes: { us: kept } }).length) fail("Ausgerichtete Quotes dürfen die Wochenprüfung nicht verfehlen");
 
+  const stamped = await buildQuoteGroup([
+    { name: "S&P 500", symbol: "^GSPC", rows: bars("2026-12-23", 7430.93), closeSrc: "hourly", closeAt: "2026-12-23T21:00:00.000Z" },
+  ], [], {});
+  if (!stamped[0] || stamped[0].closeAt !== "2026-12-23T21:00:00.000Z" || stamped[0].closeSrc !== "hourly") fail("Die Quote muss closeAt der Stundenkerze übernehmen");
   const hourly = await buildQuoteGroup([
     { name: "S&P 500", symbol: "^GSPC", rows: bars("2026-12-22", 7318.07), closeSrc: "hourly" },
     { name: "Nasdaq 100", symbol: "^NDX", rows: bars("2026-12-22", 27528.26), closeSrc: "daily" },
