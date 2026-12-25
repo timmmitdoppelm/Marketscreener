@@ -62,10 +62,9 @@ if (!MOCK) console.log(`TWELVE_DATA_KEY gesetzt: ${TD_KEY ? "ja" : "nein"}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-// Yahoo-Symbole → Twelve Data. Indizes fehlen: der Tarif liefert sie nicht, oder DAX/CAC kamen mit einem fremden Kurs.
+// Yahoo-Symbole → Twelve Data. ES kam als NYSE-Aktie um 70, NQ war ungültig, Silber und WTI erst ab Grow.
 const TD_MAP = {
-  "EURUSD=X": "EUR/USD", "GC=F": "XAU/USD", "SI=F": "XAG/USD", "CL=F": "WTI/USD",
-  "QQQ": "QQQ", "ES=F": "ES", "NQ=F": "NQ"
+  "EURUSD=X": "EUR/USD", "GC=F": "XAU/USD", "QQQ": "QQQ"
 };
 // Wiederholung und Stundenkerze für die Future-Indizes, die übrigen Indizes und die Twelve-Symbole.
 const INDEX_SYMBOLS = ["^GSPC", "^IXIC", "^NDX", "^DJI", "^RUT", "^GDAXI", "^FCHI", "^FTSE", "^N225", "^HSI", "^VIX"];

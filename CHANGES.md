@@ -1,3 +1,9 @@
+## 2026-12-25 – Proxy-Gleichlauf und Twelve-Prüfung
+
+- Der Index-Proxy entsteht nur, wenn die ETF-Tagesrendite am Vortag und an den letzten drei gemeinsamen Tagen höchstens 0,5 Prozentpunkte von der Indexrendite abweicht. Ein Crash oder eine Rally über 5 % am fehlenden Tag darf trotzdem einen Proxy bekommen.
+- Twelve Data bleibt nur für EUR/USD, XAU/USD und QQQ. ES lieferte eine NYSE-Aktie um 70, NQ war ungültig, Silber und WTI sind erst ab dem Grow-Tarif verfügbar.
+- Weicht ein Twelve-Schluss um mehr als 20 % vom gespeicherten Kurs oder von der Yahoo-Reihe ab, wird die Reihe verworfen und der Lauf warnt. Yahoo-Kerzen tragen den bereinigten Schluss und den Ex-Dividenden-Tag.
+
 ## 2026-12-25 – Proxy und Twelve-Indizes
 
 - Der Index-Proxy nutzt den bereinigten ETF-Schluss, wenn Yahoo ihn liefert. Am Ex-Dividenden-Tag ohne bereinigten Schluss und bei klar abweichendem ETF-Tag entsteht kein Proxy. Hoch und Tief der Proxy-Kerze spannen Vortag und Schluss, das Volumen bleibt 0.
