@@ -61,15 +61,14 @@ if (!MOCK) console.log(`TWELVE_DATA_KEY gesetzt: ${TD_KEY ? "ja" : "nein"}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-// Yahoo-Symbole → Twelve Data (nur gängige Indizes/ETFs; Futures oft nicht im Free-Tier)
+// Yahoo-Symbole → Twelve Data. Indizes fehlen: der Tarif liefert sie nicht, oder DAX/CAC kamen mit einem fremden Kurs.
 const TD_MAP = {
-  "^GSPC": "SPX", "^IXIC": "IXIC", "^NDX": "NDX", "^DJI": "DJI", "^RUT": "RUT",
-  "^GDAXI": "DAX", "^FCHI": "CAC", "^FTSE": "UKX", "^N225": "NI225", "^HSI": "HSI",
-  "^VIX": "VIX", "EURUSD=X": "EUR/USD", "GC=F": "XAU/USD", "SI=F": "XAG/USD", "CL=F": "WTI/USD",
+  "EURUSD=X": "EUR/USD", "GC=F": "XAU/USD", "SI=F": "XAG/USD", "CL=F": "WTI/USD",
   "QQQ": "QQQ", "ES=F": "ES", "NQ=F": "NQ"
 };
-// Wiederholung, Twelve und Stundenkerze nur für die Future-Indizes und die Twelve-Symbole.
-const SESSION_RECOVERY = new Set([...Object.values(FUTURES), ...Object.keys(TD_MAP)]);
+// Wiederholung und Stundenkerze für die Future-Indizes, die übrigen Indizes und die Twelve-Symbole.
+const INDEX_SYMBOLS = ["^GSPC", "^IXIC", "^NDX", "^DJI", "^RUT", "^GDAXI", "^FCHI", "^FTSE", "^N225", "^HSI", "^VIX"];
+const SESSION_RECOVERY = new Set([...Object.values(FUTURES), ...INDEX_SYMBOLS, ...Object.keys(TD_MAP)]);
 function tdSymbol(sym) {
   if (TD_MAP[sym]) return TD_MAP[sym];
   // reine Ticker ohne Yahoo-Sonderzeichen

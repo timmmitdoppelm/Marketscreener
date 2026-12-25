@@ -1,3 +1,8 @@
+## 2026-12-25 – Proxy und Twelve-Indizes
+
+- Der Index-Proxy nutzt den bereinigten ETF-Schluss, wenn Yahoo ihn liefert. Am Ex-Dividenden-Tag ohne bereinigten Schluss und bei klar abweichendem ETF-Tag entsteht kein Proxy. Hoch und Tief der Proxy-Kerze spannen Vortag und Schluss, das Volumen bleibt 0.
+- Twelve Data wird für die Indizes nicht mehr gefragt. Ein Probe-Abruf je Symbol lieferte keine brauchbare Indexreihe. Antwortet Twelve mit Code 404 und „available starting with“, enden weitere Versuche für dieses Symbol im selben Lauf.
+
 ## 2026-12-25 – Stundenschluss und Twelve-Log
 
 - Ein Stundenschluss trägt `closeAt`, den Zeitpunkt der letzten Stundenkerze. Am selben Tag ersetzt ein neuer Stundenschluss den gespeicherten nur, wenn `closeAt` später ist. Zeilen ohne `closeSrc` bleiben ersetzbar.
