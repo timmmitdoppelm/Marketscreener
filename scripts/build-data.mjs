@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
 import { nyYmd, cashSessionClosed, earlyCloseYmd, nyseHolidays, expectedLastNyseSession } from "./market-session.mjs";
-import { INDEX_PROXY, applyIndexProxy, completeExpectedSession, lastBarDate, recoverStaleDaily, seriesStale } from "./quote-freshness.mjs";
+import { INDEX_PROXY, applyIndexProxy, completeExpectedSession, lastBarDate, recoverStaleDaily, seriesStale, twelveClosePlausible } from "./quote-freshness.mjs";
+import { fetchYahooChart, logYahooDividendOnce } from "./yahoo-chart.mjs";
 import { buildQuoteGroup } from "./quote-group.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct, meanFinite as avg } from "./indicators.mjs";
@@ -83,27 +84,13 @@ async function candlesYahoo(sym, range = "1y", interval = "1d") {
   return yahooCache.get(key);
 }
 async function requestYahooOnce(sym, range = "1y", interval = "1d") {
-  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}&events=div`;
   const min = interval === "1d" ? 30 : 8;
   for (let t = 0; t < 3; t++) {
     try {
-      const r = await pull(u, { "User-Agent": "Mozilla/5.0" }); if (!r.ok) throw 0;
-      const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
-      const adj = res.indicators.adjclose && res.indicators.adjclose[0] && res.indicators.adjclose[0].adjclose;
-      const divDays = new Set(Object.values((res.events && res.events.dividends) || {}).map((item) => item && item.date ? nyYmd(new Date(item.date * 1000)) : "").filter(Boolean));
-      const rows = res.timestamp.map((ts, i) => {
-        const at = new Date(ts * 1000);
-        const close = q.close[i];
-        if (close == null || (interval === "1d" && (q.high?.[i] == null || q.low?.[i] == null))) return null;
-        const day = nyYmd(at);
-        const adjusted = Array.isArray(adj) && adj[i] > 0 ? adj[i] : null;
-        // utc ist das Kalenderdatum der Börse bei Nikkei & Co.: Yahoo stempelt die Kerze auf 00:00 UTC, das in New York noch der Vortag ist.
-        return { d: day, utc: at.toISOString().slice(0, 10), ts, o: q.open?.[i] ?? close, c: close, h: q.high?.[i] ?? close, l: q.low?.[i] ?? close, v: q.volume?.[i], ...(adjusted ? { ac: adjusted } : {}), ...(divDays.has(day) ? { exDiv: true } : {}) };
-      }).filter(Boolean);
-      if (rows.length < min) throw 0;
-      const lastTs = res.timestamp.at(-1);
-      const pending = q.close.at(-1) == null && lastTs ? new Date(lastTs * 1000).toISOString().slice(0, 10) : null;
-      return { rows: settleBars(rows, sym), name: res.meta.shortName || sym, pending, closeSrc: "daily" };
+      const parsed = await fetchYahooChart(sym, range, interval, pull);
+      if (!parsed || parsed.rows.length < min) throw 0;
+      if (!MOCK) logYahooDividendOnce(sym, parsed.dividends);
+      return { rows: settleBars(parsed.rows, sym), name: parsed.name || sym, pending: parsed.pending, closeSrc: "daily" };
     } catch { await sleep(800 * (t + 1)); }
   }
   return null;
@@ -205,9 +192,18 @@ async function requestTwelve(sym, outputsize = 252) {
         logged = true;
         throw new Error("twelve");
       }
+      const settled = settleBars(rows, sym);
+      const twelveClose = settled.at(-1) && settled.at(-1).c;
+      const stored = storedQuotePrice(sym);
+      const yahooClose = await yahooLastClose(sym);
+      if (!twelveClosePlausible(twelveClose, [stored, yahooClose])) {
+        console.warn(`${sym}: Twelve-Schluss ${twelveClose} weicht mehr als 20 % vom gespeicherten Kurs ${stored ?? "—"} oder von Yahoo ${yahooClose ?? "—"} ab, Reihe verworfen`);
+        logged = true;
+        throw new Error("twelve");
+      }
       await sleep(8000); // Free-Tier schonen
       twelveOk += 1;
-      return { rows: settleBars(rows, sym), name: (j.meta && j.meta.symbol) || sym, closeSrc: "twelve" };
+      return { rows: settled, name: (j.meta && j.meta.symbol) || sym, closeSrc: "twelve" };
     } catch (error) {
       if (!logged) logTwelveFailure(sym, http, body, error && error.message ? error.message : "Abruf fehlgeschlagen");
       await sleep(2000 * (t + 1));
@@ -226,6 +222,20 @@ function warnStaleOnce(sym, last, expected) {
   if (MOCK || staleWarned.has(sym)) return;
   staleWarned.add(sym);
   console.warn(`${sym}: letzte Kerze ${last} ist älter als die Sitzung ${expected}`);
+}
+function storedQuotePrice(sym) {
+  for (const rows of Object.values((prev && prev.quotes) || {})) {
+    const row = (rows || []).find((item) => item && item.symbol === sym);
+    if (row && row.price > 0) return row.price;
+  }
+  return null;
+}
+async function yahooLastClose(sym) {
+  const pending = yahooCache.get(`${sym}|1y|1d`);
+  if (!pending) return null;
+  const pack = await pending;
+  const row = pack && pack.rows && pack.rows.at(-1);
+  return row && row.c > 0 ? row.c : null;
 }
 const candleCache = new Map();
 async function candles(sym) {

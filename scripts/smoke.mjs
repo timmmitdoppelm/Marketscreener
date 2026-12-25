@@ -5,7 +5,8 @@ import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, earlyCloseYmd, expectedLastNyseSession, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
 import { weekAlignmentErrors } from "./quote-check.mjs";
-import { alignKeptFuture, applyIndexProxy, completeExpectedSession, recoverStaleDaily } from "./quote-freshness.mjs";
+import { alignKeptFuture, applyIndexProxy, completeExpectedSession, recoverStaleDaily, twelveClosePlausible } from "./quote-freshness.mjs";
+import { fetchYahooChart } from "./yahoo-chart.mjs";
 import { buildQuoteGroup } from "./quote-group.mjs";
 import { ema, ret, rankRs, coveredPct, meanFinite } from "./indicators.mjs";
 import { shellFingerprint } from "./shell-version.mjs";
@@ -163,12 +164,12 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
   ).kept) fail("Ein Stundenschluss muss den Proxy derselben Sitzung ersetzen");
 }
 {
-  const stale = { rows: [{ d: "2026-12-21", c: 7000 }] };
-  const proxied = applyIndexProxy(stale, [{ d: "2026-12-21", c: 100 }, { d: "2026-12-22", c: 101 }], "2026-12-22", "SPY");
+  const stale = { rows: [{ d: "2026-12-17", c: 7000 }, { d: "2026-12-18", c: 7000 }, { d: "2026-12-21", c: 7000 }] };
+  const proxied = applyIndexProxy(stale, [{ d: "2026-12-17", c: 100 }, { d: "2026-12-18", c: 100 }, { d: "2026-12-21", c: 100 }, { d: "2026-12-22", c: 101 }], "2026-12-22", "SPY");
   const proxyBar = proxied && proxied.rows.at(-1);
   if (!proxied || proxied.closeSrc !== "proxy" || proxied.proxy !== "SPY" || !proxyBar || proxyBar.d !== "2026-12-22" || Math.abs(proxyBar.c - 7070) > 1e-6) fail("Fehlender Indexschluss muss als SPY-Proxy gekennzeichnet werden");
   if (proxyBar.h !== 7070 || proxyBar.l !== 7000 || proxyBar.v !== 0) fail("Proxy-Kerze muss Hoch und Tief aus Vortag und Schluss setzen und Volumen 0 behalten");
-  if (applyIndexProxy(stale, [{ d: "2026-12-21", c: 100 }], "2026-12-22", "SPY") !== stale) fail("Ohne ETF-Schluss darf kein Proxy entstehen");
+  if (applyIndexProxy(stale, [{ d: "2026-12-17", c: 100 }, { d: "2026-12-18", c: 100 }, { d: "2026-12-21", c: 100 }], "2026-12-22", "SPY") !== stale) fail("Ohne ETF-Schluss darf kein Proxy entstehen");
   const flatIndex = { rows: [
     { d: "2026-12-16", c: 7000 }, { d: "2026-12-17", c: 7000 }, { d: "2026-12-18", c: 7000 }, { d: "2026-12-21", c: 7000 },
   ] };
@@ -182,11 +183,41 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
     { d: "2026-12-22", c: 99.7, ac: 99.7, exDiv: true },
   ], "2026-12-22", "SPY");
   if (!exDivAdj || exDivAdj === flatIndex || Math.abs(exDivAdj.rows.at(-1).c - 7000) > 1e-6) fail("Ex-Dividende mit bereinigtem Schluss muss den unveränderten Indexstand behalten");
-  const drifted = applyIndexProxy(flatIndex, [
-    { d: "2026-12-16", c: 100 }, { d: "2026-12-17", c: 100 }, { d: "2026-12-18", c: 100 }, { d: "2026-12-21", c: 100 },
-    { d: "2026-12-22", c: 94 },
+  const crashIndex = { rows: [
+    { d: "2026-12-16", c: 10000 }, { d: "2026-12-17", c: 10000 }, { d: "2026-12-18", c: 9400 }, { d: "2026-12-21", c: 9400 },
+  ] };
+  const crash = applyIndexProxy(crashIndex, [
+    { d: "2026-12-16", c: 100 }, { d: "2026-12-17", c: 100 }, { d: "2026-12-18", c: 94 }, { d: "2026-12-21", c: 94 },
+    { d: "2026-12-22", c: 88.36 },
   ], "2026-12-22", "SPY");
-  if (drifted !== flatIndex) fail("Weicht der ETF-Tag klar von der Indexbewegung ab, darf kein Proxy entstehen");
+  if (!crash || crash === crashIndex || crash.closeSrc !== "proxy" || Math.abs(crash.rows.at(-1).c - 8836) > 1e-6) fail("Ein gemeinsamer −6-%-Tag muss einen Proxy erlauben");
+  const diverged = applyIndexProxy(crashIndex, [
+    { d: "2026-12-16", c: 100 }, { d: "2026-12-17", c: 100 }, { d: "2026-12-18", c: 100 }, { d: "2026-12-21", c: 100 },
+    { d: "2026-12-22", c: 101 },
+  ], "2026-12-22", "SPY");
+  if (diverged !== crashIndex) fail("Läuft der ETF an den gemeinsamen Tagen auseinander, darf kein Proxy entstehen");
+  if (twelveClosePlausible(44.07, [18000])) fail("Ein Twelve-Schluss von 44,07 darf gegen 18000 nicht plausibel sein");
+  if (!twelveClosePlausible(18000, [18100, 17900])) fail("Ein Twelve-Schluss nahe am Vorstand muss plausibel bleiben");
+}
+{
+  const days = [];
+  for (let i = 0; i < 32; i++) days.push(new Date(Date.UTC(2026, 10, 20 + i, 14, 30)));
+  const ex = Date.parse("2026-12-18T13:30:00Z") / 1000;
+  const stamps = days.map((day) => Math.floor(day.getTime() / 1000));
+  const closes = stamps.map((_, i) => 100 + i);
+  const payload = { chart: { result: [{
+    meta: { shortName: "SPY" },
+    timestamp: stamps,
+    indicators: {
+      quote: [{ open: closes, high: closes.map((v) => v + 1), low: closes.map((v) => v - 1), close: closes, volume: closes.map(() => 1000) }],
+      adjclose: [{ adjclose: closes.map((v, i) => (nyYmd(days[i]) === "2026-12-18" ? v - 0.4 : v)) }],
+    },
+    events: { dividends: { [String(ex)]: { amount: 1.2, date: ex } } },
+  }] } };
+  const parsed = await fetchYahooChart("SPY", "1y", "1d", async () => ({ ok: true, json: async () => payload }));
+  const exRow = parsed && parsed.rows.find((row) => row.d === "2026-12-18");
+  if (!exRow || exRow.exDiv !== true || !(exRow.ac > 0) || Math.abs(exRow.ac - (exRow.c - 0.4)) > 1e-9) fail("Ex-Tag 13:30 UTC muss exDiv und adjclose am Handelstag 2026-12-18 tragen");
+  if (parsed.rows.some((row) => row.d !== "2026-12-18" && row.exDiv)) fail("exDiv darf nur am Handelstag der Dividende stehen");
 }
 {
   const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));

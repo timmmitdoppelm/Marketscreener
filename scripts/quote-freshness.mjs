@@ -41,28 +41,37 @@ export function completeExpectedSession(pack, hourlyRows, expected, now = Date.n
 /** Twelve und Stooq liefern den Indexschluss nicht. Der ETF-Tagesschritt setzt den letzten Indexstand fort. */
 export const INDEX_PROXY = { "^GSPC": "SPY", "^NDX": "QQQ" };
 
-const PROXY_GAP = 0.05;
-const PROXY_LOOKBACK = 10;
+const PROXY_TRACK = 0.005;
 
-function barPrice(row) {
-  if (row && row.ac > 0) return row.ac;
+function closeOf(row) {
   return row && row.c > 0 ? row.c : null;
 }
 
-function median(values) {
-  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
-  if (!sorted.length) return null;
-  return sorted[Math.floor(sorted.length / 2)];
+function dayReturn(rows, day) {
+  const index = (rows || []).findIndex((row) => row && row.d === day);
+  if (index < 1) return null;
+  const prev = closeOf(rows[index - 1]);
+  const now = closeOf(rows[index]);
+  if (!(prev > 0) || !(now > 0)) return null;
+  return now / prev - 1;
 }
 
-function dailyReturns(rows, priceOf) {
-  const out = [];
-  for (let i = 1; i < rows.length; i++) {
-    const prev = priceOf(rows[i - 1]);
-    const now = priceOf(rows[i]);
-    if (prev > 0 && now > 0) out.push(now / prev - 1);
-  }
-  return out;
+function tracksIndex(pack, etfRows, before) {
+  const etfDays = new Set((etfRows || []).filter((row) => row && row.d && row.d < before && row.c > 0).map((row) => row.d));
+  const common = (pack.rows || []).filter((row) => row && row.d && row.d < before && row.c > 0 && etfDays.has(row.d)).map((row) => row.d);
+  const days = common.filter((day) => dayReturn(pack.rows, day) != null && dayReturn(etfRows, day) != null).slice(-3);
+  if (!days.length) return false;
+  return days.every((day) => {
+    const indexRet = dayReturn(pack.rows, day);
+    const etfRet = dayReturn(etfRows, day);
+    return indexRet != null && etfRet != null && Math.abs(etfRet - indexRet) <= PROXY_TRACK;
+  });
+}
+
+/** Twelve-Schluss verwerfen, wenn er mehr als 20 % vom gespeicherten Kurs oder von Yahoo abweicht. */
+export function twelveClosePlausible(twelveClose, references) {
+  if (!(twelveClose > 0)) return false;
+  return (references || []).every((reference) => !(reference > 0) || Math.abs(twelveClose / reference - 1) <= 0.2);
 }
 
 export function applyIndexProxy(pack, etfRows, expected, proxySymbol) {
@@ -77,11 +86,9 @@ export function applyIndexProxy(pack, etfRows, expected, proxySymbol) {
   if (etfNow.exDiv && !adjusted) return pack;
   const etfPrevPx = adjusted ? etfPrev.ac : etfPrev.c;
   const etfNowPx = adjusted ? etfNow.ac : etfNow.c;
-  const etfRet = etfNowPx / etfPrevPx - 1;
-  const indexWindow = pack.rows.slice(-(PROXY_LOOKBACK + 1));
-  const indexRets = dailyReturns(indexWindow, (row) => (row && row.c > 0 ? row.c : null));
-  const indexMove = median(indexRets);
-  if (indexMove != null && indexRets.length >= 3 && Math.abs(etfRet - indexMove) > PROXY_GAP) return pack;
+  // Der Vortag bzw. die letzten drei gemeinsamen Tage müssen auf 0,5 Prozentpunkte zusammenpassen.
+  // Der fehlende Tag selbst darf ein Crash oder eine Rally über 5 % sein.
+  if (!tracksIndex(pack, etfRows, expected)) return pack;
   const close = prev.c * (etfNowPx / etfPrevPx);
   if (!(close > 0)) return pack;
   // Hoch, Tief und Volumen sind nur Platzhalter. Der Proxy kennt nur den fortgeschriebenen Schluss.
