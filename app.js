@@ -395,6 +395,7 @@
     if (r.basis === "continuous") bits.push("fortlaufend");
     if (r.settle === "13:00") bits.push("Halbtag 13:00");
     if (r.settle === "daily") bits.push("Tageskerze");
+    if (r.closeSrc === "proxy") bits.push(r.proxy ? `Proxy ${r.proxy}` : "Proxy");
     return bits;
   }
   function renderTable(id, rows) {
@@ -2785,7 +2786,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-dc07a69c";
+        const SHELL_V = "pulse-aeb12618";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";

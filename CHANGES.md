@@ -2,6 +2,7 @@
 
 - Ein Stundenschluss trägt `closeAt`, den Zeitpunkt der letzten Stundenkerze. Am selben Tag ersetzt ein neuer Stundenschluss den gespeicherten nur, wenn `closeAt` später ist. Zeilen ohne `closeSrc` bleiben ersetzbar.
 - Scheitert Twelve Data, nennt das Log je Symbol den HTTP-Status und `status`, `code` und `message` der Antwort, ohne den Schlüssel. Der Lauf sagt, ob `TWELVE_DATA_KEY` gesetzt ist.
+- Der Tarif liefert SPX erst ab Pro und NDX an der NASDAQ nicht. Stooq antwortet aus GitHub Actions mit 403. Fehlt der Indexschluss weiter, setzt der Tagesschritt von SPY bzw. QQQ den letzten Indexstand fort. Die Quote trägt `closeSrc` `proxy` und die Seite zeigt „Proxy SPY“ oder „Proxy QQQ“.
 - Die Browser-Tests klicken auf der gefilterten Momentum-Map einen tatsächlich aufsteigenden Punkt. SOXX muss nicht mehr aufsteigend sein.
 
 ## 2026-12-23 – Indexkerze und Future-Woche

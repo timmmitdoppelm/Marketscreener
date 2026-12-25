@@ -5,7 +5,7 @@ import { validate } from "./schema.mjs";
 import { localAnswer, internetAnswer, MODEL } from "../chat.js";
 import { HOL, earlyCloseYmd, expectedLastNyseSession, isExtendedWeek, nextYmd, nyYmd, nyseHolidays } from "./market-session.mjs";
 import { weekAlignmentErrors } from "./quote-check.mjs";
-import { alignKeptFuture, completeExpectedSession, recoverStaleDaily } from "./quote-freshness.mjs";
+import { alignKeptFuture, applyIndexProxy, completeExpectedSession, recoverStaleDaily } from "./quote-freshness.mjs";
 import { buildQuoteGroup } from "./quote-group.mjs";
 import { ema, ret, rankRs, coveredPct, meanFinite } from "./indicators.mjs";
 import { shellFingerprint } from "./shell-version.mjs";
@@ -152,6 +152,21 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
     { symbol: "^GSPC", price: 7300, asOf: "2026-12-22" },
   );
   if (legacyHourly.kept || legacyHourly.row.price !== 7318.07) fail("Zeile ohne closeSrc muss ersetzbar bleiben");
+  const keptHourly = preferFreshQuote(
+    { symbol: "^GSPC", price: 7400, asOf: "2026-12-22", closeSrc: "proxy", proxy: "SPY" },
+    { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly", closeAt: "2026-12-22T21:00:00.000Z" },
+  );
+  if (!keptHourly.kept || keptHourly.row.price !== 7318.07) fail("Ein Proxy darf einen Stundenschluss am selben Datum nicht ersetzen");
+  if (preferFreshQuote(
+    { symbol: "^GSPC", price: 7318.07, asOf: "2026-12-22", closeSrc: "hourly", closeAt: "2026-12-22T21:00:00.000Z" },
+    { symbol: "^GSPC", price: 7400, asOf: "2026-12-22", closeSrc: "proxy", proxy: "SPY" },
+  ).kept) fail("Ein Stundenschluss muss den Proxy derselben Sitzung ersetzen");
+}
+{
+  const stale = { rows: [{ d: "2026-12-21", c: 7000 }] };
+  const proxied = applyIndexProxy(stale, [{ d: "2026-12-21", c: 100 }, { d: "2026-12-22", c: 101 }], "2026-12-22", "SPY");
+  if (!proxied || proxied.closeSrc !== "proxy" || proxied.proxy !== "SPY" || proxied.rows.at(-1).d !== "2026-12-22" || Math.abs(proxied.rows.at(-1).c - 7070) > 1e-6) fail("Fehlender Indexschluss muss als SPY-Proxy gekennzeichnet werden");
+  if (applyIndexProxy(stale, [{ d: "2026-12-21", c: 100 }], "2026-12-22", "SPY") !== stale) fail("Ohne ETF-Schluss darf kein Proxy entstehen");
 }
 {
   const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));

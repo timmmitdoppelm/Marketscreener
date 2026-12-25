@@ -1,4 +1,4 @@
-const V = "pulse-dc07a69c", DATA_WAIT_MS = 3500;
+const V = "pulse-aeb12618", DATA_WAIT_MS = 3500;
 const SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js?v=" + V, "chat.js?v=" + V];
 function retired(name) {
   return name !== V && (/^pulse-[0-9a-f]{8}$/.test(name) || /^pulse-v\d+$/.test(name));

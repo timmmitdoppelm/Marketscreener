@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import { validate } from "./schema.mjs";
 import { nyYmd, cashSessionClosed, earlyCloseYmd, nyseHolidays, expectedLastNyseSession } from "./market-session.mjs";
-import { completeExpectedSession, lastBarDate, recoverStaleDaily, seriesStale } from "./quote-freshness.mjs";
+import { INDEX_PROXY, applyIndexProxy, completeExpectedSession, lastBarDate, recoverStaleDaily, seriesStale } from "./quote-freshness.mjs";
 import { buildQuoteGroup } from "./quote-group.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct, meanFinite as avg } from "./indicators.mjs";
@@ -261,6 +261,16 @@ async function loadCandles(sym) {
         console.warn(`${sym}: Tageskerze ${expected} aus der Stundenkerze ${filled.rows.at(-1).c}`);
       }
     }
+    if (seriesStale(pack, expected) && INDEX_PROXY[sym]) {
+      const proxySymbol = INDEX_PROXY[sym];
+      const etf = await candlesYahoo(proxySymbol);
+      const proxied = applyIndexProxy(pack, etf && etf.rows, expected, proxySymbol);
+      if (proxied !== pack) {
+        pack = proxied;
+        fromTwelve = false;
+        console.warn(`${sym}: kein Indexschluss ${expected}, Proxy ${proxySymbol} ${pack.rows.at(-1).c}`);
+      }
+    }
     if (seriesStale(pack, expected)) warnStaleOnce(sym, lastBarDate(pack), expected);
   }
   if (pack) { if (fromTwelve) srcTwelve++; else srcYahoo++; return pack; }
@@ -502,7 +512,7 @@ const quotes = {};
 for (const [g, list] of Object.entries(QUOTES)) {
   const loaded = await pool(list, async ([symbol, name]) => {
     const pack = await candles(symbol);
-    return { name, symbol, rows: pack?.rows || null, pending: pack?.pending || null, closeSrc: pack?.closeSrc || null, closeAt: pack?.closeAt || null };
+    return { name, symbol, rows: pack?.rows || null, pending: pack?.pending || null, closeSrc: pack?.closeSrc || null, closeAt: pack?.closeAt || null, proxy: pack?.proxy || null };
   }, 3);
   quotes[g] = await buildQuoteGroup(loaded, (prev.quotes && prev.quotes[g]) || [], {
     alignFuture: futureAlignment,
@@ -531,7 +541,7 @@ for (const [g, list] of Object.entries(QUOTES)) {
   });
   for (const row of quotes[g]) {
     if (row && row.closeSrc && (String(row.symbol).startsWith("^") || row.symbol === "QQQ")) {
-      console.log(`${row.symbol}: Schluss ${row.closeSrc} ${row.asOf} ${row.price}${row.closeAt ? " " + row.closeAt : ""}`);
+      console.log(`${row.symbol}: Schluss ${row.closeSrc}${row.proxy ? " " + row.proxy : ""} ${row.asOf} ${row.price}${row.closeAt ? " " + row.closeAt : ""}`);
     }
   }
 }

@@ -28,7 +28,8 @@ export function validate(d) {
       if (row && row.settle != null && !["16:00", "13:00", "daily"].includes(row.settle)) e.push(`quotes.${g}[${i}].settle`);
       if (row && row.fallback != null && typeof row.fallback !== "boolean") e.push(`quotes.${g}[${i}].fallback`);
       if (row && row.roll != null && typeof row.roll !== "boolean") e.push(`quotes.${g}[${i}].roll`);
-      if (row && row.closeSrc != null && !["daily", "hourly", "twelve"].includes(row.closeSrc)) e.push(`quotes.${g}[${i}].closeSrc`);
+      if (row && row.closeSrc != null && !["daily", "hourly", "twelve", "proxy"].includes(row.closeSrc)) e.push(`quotes.${g}[${i}].closeSrc`);
+      if (row && row.proxy != null && !["SPY", "QQQ"].includes(row.proxy)) e.push(`quotes.${g}[${i}].proxy`);
       if (row && row.closeAt != null && (typeof row.closeAt !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(row.closeAt) || !Number.isFinite(Date.parse(row.closeAt)))) e.push(`quotes.${g}[${i}].closeAt`);
     });
   }

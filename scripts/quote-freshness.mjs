@@ -38,6 +38,22 @@ export function completeExpectedSession(pack, hourlyRows, expected, now = Date.n
   return { ...pack, rows: [...pack.rows, added], pending: null };
 }
 
+/** Twelve und Stooq liefern den Indexschluss nicht. Der ETF-Tagesschritt setzt den letzten Indexstand fort. */
+export const INDEX_PROXY = { "^GSPC": "SPY", "^NDX": "QQQ" };
+
+export function applyIndexProxy(pack, etfRows, expected, proxySymbol) {
+  if (!pack || !Array.isArray(pack.rows) || !expected || !proxySymbol || lastBarDate(pack) >= expected) return pack;
+  const prev = pack.rows.at(-1);
+  if (!prev || !(prev.c > 0) || typeof prev.d !== "string") return pack;
+  const etfPrev = (etfRows || []).find((row) => row && row.d === prev.d && row.c > 0);
+  const etfNow = (etfRows || []).find((row) => row && row.d === expected && row.c > 0);
+  if (!etfPrev || !etfNow) return pack;
+  const close = prev.c * (etfNow.c / etfPrev.c);
+  if (!(close > 0)) return pack;
+  const added = { d: expected, utc: expected, o: close, h: close, l: close, c: close, v: 0 };
+  return { ...pack, rows: [...pack.rows, added], pending: null, closeSrc: "proxy", proxy: proxySymbol };
+}
+
 export function newerPack(current, candidate) {
   if (!candidate || !Array.isArray(candidate.rows) || !candidate.rows.length) return current || null;
   if (!current || !Array.isArray(current.rows) || !current.rows.length) return candidate;

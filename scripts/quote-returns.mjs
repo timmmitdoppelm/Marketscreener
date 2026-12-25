@@ -226,5 +226,9 @@ export function preferFreshQuote(next, prev) {
     const prevAt = Date.parse(prev.closeAt);
     if (!Number.isFinite(nextAt) || !Number.isFinite(prevAt) || nextAt <= prevAt) return { row: prev, kept: true };
   }
+  // Ein ETF-Proxy ersetzt keinen Indexschluss derselben Sitzung.
+  if (nextDay === prevDay && next && next.closeSrc === "proxy" && ["daily", "twelve", "hourly", "proxy"].includes(prev.closeSrc)) {
+    return { row: prev, kept: true };
+  }
   return { row: next, kept: false };
 }

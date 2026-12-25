@@ -186,6 +186,15 @@ async function boot(data, savedCalculator, nowIso, url = "http://localhost/") {
     ok(tickers().includes("PULL") && !tickers().includes("AWAY") && p.$('[data-mf="pull"]').classList.contains("active"), "nur EMA21-Pullback behält die passende Zeile");
     p.w.close();
   }
+  {
+    const marked = live();
+    const gspc = marked.quotes.us.find((row) => row.symbol === "^GSPC");
+    gspc.closeSrc = "proxy";
+    gspc.proxy = "SPY";
+    p = await boot(marked);
+    ok(/Proxy SPY/.test(p.t("tableUS")), "Indexschluss aus dem Proxy ist gekennzeichnet");
+    p.w.close();
+  }
   // ---- History: chart gaps, real zeros and different chart/table windows
   o = live();
   o.history = o.history.slice(-34).map((h, i) => ({ ...h, health: { 30: 81, 32: 0, 33: 60 }[i] ?? null }));
