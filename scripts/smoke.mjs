@@ -165,8 +165,28 @@ if (!d.momentumMap || d.momentumMap.points.length < 5 || d.momentumMap.points.so
 {
   const stale = { rows: [{ d: "2026-12-21", c: 7000 }] };
   const proxied = applyIndexProxy(stale, [{ d: "2026-12-21", c: 100 }, { d: "2026-12-22", c: 101 }], "2026-12-22", "SPY");
-  if (!proxied || proxied.closeSrc !== "proxy" || proxied.proxy !== "SPY" || proxied.rows.at(-1).d !== "2026-12-22" || Math.abs(proxied.rows.at(-1).c - 7070) > 1e-6) fail("Fehlender Indexschluss muss als SPY-Proxy gekennzeichnet werden");
+  const proxyBar = proxied && proxied.rows.at(-1);
+  if (!proxied || proxied.closeSrc !== "proxy" || proxied.proxy !== "SPY" || !proxyBar || proxyBar.d !== "2026-12-22" || Math.abs(proxyBar.c - 7070) > 1e-6) fail("Fehlender Indexschluss muss als SPY-Proxy gekennzeichnet werden");
+  if (proxyBar.h !== 7070 || proxyBar.l !== 7000 || proxyBar.v !== 0) fail("Proxy-Kerze muss Hoch und Tief aus Vortag und Schluss setzen und Volumen 0 behalten");
   if (applyIndexProxy(stale, [{ d: "2026-12-21", c: 100 }], "2026-12-22", "SPY") !== stale) fail("Ohne ETF-Schluss darf kein Proxy entstehen");
+  const flatIndex = { rows: [
+    { d: "2026-12-16", c: 7000 }, { d: "2026-12-17", c: 7000 }, { d: "2026-12-18", c: 7000 }, { d: "2026-12-21", c: 7000 },
+  ] };
+  const exDivRaw = applyIndexProxy(flatIndex, [
+    { d: "2026-12-16", c: 100 }, { d: "2026-12-17", c: 100 }, { d: "2026-12-18", c: 100 }, { d: "2026-12-21", c: 100 },
+    { d: "2026-12-22", c: 99.7, exDiv: true },
+  ], "2026-12-22", "SPY");
+  if (exDivRaw !== flatIndex) fail("Ex-Dividende ohne bereinigten Schluss darf keinen Proxy setzen");
+  const exDivAdj = applyIndexProxy(flatIndex, [
+    { d: "2026-12-16", c: 100, ac: 99.7 }, { d: "2026-12-17", c: 100, ac: 99.7 }, { d: "2026-12-18", c: 100, ac: 99.7 }, { d: "2026-12-21", c: 100, ac: 99.7 },
+    { d: "2026-12-22", c: 99.7, ac: 99.7, exDiv: true },
+  ], "2026-12-22", "SPY");
+  if (!exDivAdj || exDivAdj === flatIndex || Math.abs(exDivAdj.rows.at(-1).c - 7000) > 1e-6) fail("Ex-Dividende mit bereinigtem Schluss muss den unveränderten Indexstand behalten");
+  const drifted = applyIndexProxy(flatIndex, [
+    { d: "2026-12-16", c: 100 }, { d: "2026-12-17", c: 100 }, { d: "2026-12-18", c: 100 }, { d: "2026-12-21", c: 100 },
+    { d: "2026-12-22", c: 94 },
+  ], "2026-12-22", "SPY");
+  if (drifted !== flatIndex) fail("Weicht der ETF-Tag klar von der Indexbewegung ab, darf kein Proxy entstehen");
 }
 {
   const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));

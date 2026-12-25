@@ -41,6 +41,30 @@ export function completeExpectedSession(pack, hourlyRows, expected, now = Date.n
 /** Twelve und Stooq liefern den Indexschluss nicht. Der ETF-Tagesschritt setzt den letzten Indexstand fort. */
 export const INDEX_PROXY = { "^GSPC": "SPY", "^NDX": "QQQ" };
 
+const PROXY_GAP = 0.05;
+const PROXY_LOOKBACK = 10;
+
+function barPrice(row) {
+  if (row && row.ac > 0) return row.ac;
+  return row && row.c > 0 ? row.c : null;
+}
+
+function median(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function dailyReturns(rows, priceOf) {
+  const out = [];
+  for (let i = 1; i < rows.length; i++) {
+    const prev = priceOf(rows[i - 1]);
+    const now = priceOf(rows[i]);
+    if (prev > 0 && now > 0) out.push(now / prev - 1);
+  }
+  return out;
+}
+
 export function applyIndexProxy(pack, etfRows, expected, proxySymbol) {
   if (!pack || !Array.isArray(pack.rows) || !expected || !proxySymbol || lastBarDate(pack) >= expected) return pack;
   const prev = pack.rows.at(-1);
@@ -48,9 +72,20 @@ export function applyIndexProxy(pack, etfRows, expected, proxySymbol) {
   const etfPrev = (etfRows || []).find((row) => row && row.d === prev.d && row.c > 0);
   const etfNow = (etfRows || []).find((row) => row && row.d === expected && row.c > 0);
   if (!etfPrev || !etfNow) return pack;
-  const close = prev.c * (etfNow.c / etfPrev.c);
+  const adjusted = etfPrev.ac > 0 && etfNow.ac > 0;
+  // Ohne bereinigten Schluss würde die Dividende den Indexschluss am Ex-Tag nach unten ziehen.
+  if (etfNow.exDiv && !adjusted) return pack;
+  const etfPrevPx = adjusted ? etfPrev.ac : etfPrev.c;
+  const etfNowPx = adjusted ? etfNow.ac : etfNow.c;
+  const etfRet = etfNowPx / etfPrevPx - 1;
+  const indexWindow = pack.rows.slice(-(PROXY_LOOKBACK + 1));
+  const indexRets = dailyReturns(indexWindow, (row) => (row && row.c > 0 ? row.c : null));
+  const indexMove = median(indexRets);
+  if (indexMove != null && indexRets.length >= 3 && Math.abs(etfRet - indexMove) > PROXY_GAP) return pack;
+  const close = prev.c * (etfNowPx / etfPrevPx);
   if (!(close > 0)) return pack;
-  const added = { d: expected, utc: expected, o: close, h: close, l: close, c: close, v: 0 };
+  // Hoch, Tief und Volumen sind nur Platzhalter. Der Proxy kennt nur den fortgeschriebenen Schluss.
+  const added = { d: expected, utc: expected, o: prev.c, h: Math.max(prev.c, close), l: Math.min(prev.c, close), c: close, v: 0 };
   return { ...pack, rows: [...pack.rows, added], pending: null, closeSrc: "proxy", proxy: proxySymbol };
 }
 

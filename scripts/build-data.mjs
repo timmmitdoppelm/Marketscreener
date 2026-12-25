@@ -84,18 +84,22 @@ async function candlesYahoo(sym, range = "1y", interval = "1d") {
   return yahooCache.get(key);
 }
 async function requestYahooOnce(sym, range = "1y", interval = "1d") {
-  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`;
+  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}&events=div`;
   const min = interval === "1d" ? 30 : 8;
   for (let t = 0; t < 3; t++) {
     try {
       const r = await pull(u, { "User-Agent": "Mozilla/5.0" }); if (!r.ok) throw 0;
       const res = (await r.json()).chart.result[0], q = res.indicators.quote[0];
+      const adj = res.indicators.adjclose && res.indicators.adjclose[0] && res.indicators.adjclose[0].adjclose;
+      const divDays = new Set(Object.values((res.events && res.events.dividends) || {}).map((item) => item && item.date ? nyYmd(new Date(item.date * 1000)) : "").filter(Boolean));
       const rows = res.timestamp.map((ts, i) => {
         const at = new Date(ts * 1000);
         const close = q.close[i];
         if (close == null || (interval === "1d" && (q.high?.[i] == null || q.low?.[i] == null))) return null;
+        const day = nyYmd(at);
+        const adjusted = Array.isArray(adj) && adj[i] > 0 ? adj[i] : null;
         // utc ist das Kalenderdatum der Börse bei Nikkei & Co.: Yahoo stempelt die Kerze auf 00:00 UTC, das in New York noch der Vortag ist.
-        return { d: nyYmd(at), utc: at.toISOString().slice(0, 10), ts, o: q.open?.[i] ?? close, c: close, h: q.high?.[i] ?? close, l: q.low?.[i] ?? close, v: q.volume?.[i] };
+        return { d: day, utc: at.toISOString().slice(0, 10), ts, o: q.open?.[i] ?? close, c: close, h: q.high?.[i] ?? close, l: q.low?.[i] ?? close, v: q.volume?.[i], ...(adjusted ? { ac: adjusted } : {}), ...(divDays.has(day) ? { exDiv: true } : {}) };
       }).filter(Boolean);
       if (rows.length < min) throw 0;
       const lastTs = res.timestamp.at(-1);
@@ -120,6 +124,10 @@ async function requestYahoo(sym, range = "1y", interval = "1d") {
 const twelveCache = new Map();
 let twelveCalls = 0, twelveOk = 0;
 const twelveWarned = new Set();
+const twelvePlanBlocked = new Set();
+function twelvePlanMessage(body) {
+  return body && Number(body.code) === 404 && /available starting with/i.test(String(body.message || ""));
+}
 function warnTwelveOnce(key, message) {
   if (twelveWarned.has(key)) return;
   twelveWarned.add(key);
@@ -150,6 +158,7 @@ async function candlesTwelve(sym, outputsize = 252) {
 }
 async function requestTwelve(sym, outputsize = 252) {
   if (!TD_KEY) return null;
+  if (twelvePlanBlocked.has(sym)) return null;
   const s = tdSymbol(sym);
   if (!s) return null;
   // Free: 8 credits/min – ein time_series-Call ≈ 1 Credit
@@ -167,6 +176,10 @@ async function requestTwelve(sym, outputsize = 252) {
       if (!j || !r.ok || j.status === "error" || !Array.isArray(j.values) || !j.values.length) {
         logTwelveFailure(sym, http, j, j ? "keine Kerzen" : "Antwort ist kein JSON");
         logged = true;
+        if (twelvePlanMessage(j)) {
+          twelvePlanBlocked.add(sym);
+          return null;
+        }
         throw new Error("twelve");
       }
       if (sym === "^NDX") {

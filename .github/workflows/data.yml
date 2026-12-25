@@ -42,6 +42,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
+      - name: Twelve-Indizes prüfen
+        if: github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'data:')
+        env:
+          TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}
+        run: node scripts/probe-twelve-indices.mjs
       - name: US-Session (New York) prüfen
         if: github.event_name == 'schedule'
         id: sess
