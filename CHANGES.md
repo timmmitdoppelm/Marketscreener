@@ -1,3 +1,12 @@
+## 2026-12-30 – Universum, Setups und ruhigeres Regime
+
+- Das Universum ist S&P 500, Nasdaq 100 und DAX. RS wird in den USA und in Europa getrennt gerankt. Laggards stehen in den Opportunities, und „seit dem Tief“ misst die letzten 20 Sitzungen.
+- Jeder Titel hat eine Detailseite mit EMA9, enger Base, austrocknendem Volumen, Anchored VWAP und Fundamentaldaten. Der Krypto-Screener zeigt die 40 größten Coins mit Trend, Stärke gegen BTC, Dominanz und OKX-Funding. Token-Unlocks haben keine freie Quelle.
+- Das Regime nimmt Indextrend, VIX und den Spread HYG gegen LQD dazu. Unter der SMA200 von QQQ bleibt die Stufe höchstens selektiv und wechselt erst nach drei gleichen Tagen. SMH zählt nicht mehr neben SOXX.
+- Der Episodic-Backtest zieht 0,1R Kosten ab und nutzt die längere Kursreihe. Delistete Titel fehlen, der Test bleibt auf die heutigen Indexmitglieder beschränkt.
+- Die Datenaktualisierung läuft vorbörslich und nach dem US-Schluss. Die Altersgrenze ist 72 Stunden in der Handelswoche und 96 Stunden sonst.
+- Die Fragen-Antwort liest DAX-Ticker wie G24.DE als eigenen Titel und nicht als das US-Kürzel hinter dem Punkt.
+
 ## 2026-12-25 – Proxy-Gleichlauf und Twelve-Prüfung
 
 - Der Index-Proxy entsteht nur, wenn die ETF-Tagesrendite am Vortag und an den letzten drei gemeinsamen Tagen höchstens 0,5 Prozentpunkte von der Indexrendite abweicht. Ein Crash oder eine Rally über 5 % am fehlenden Tag darf trotzdem einen Proxy bekommen.

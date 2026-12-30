@@ -260,7 +260,7 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
     }
     return "";
   });
-  expect(ticker).toMatch(/^[A-Z.]{1,6}$/);
+  expect(ticker).toMatch(/^[A-Z0-9][A-Z0-9.-]{0,11}$/);
   const ask = async (question) => {
     const before = await page.locator("#chatLog .chat-msg.bot").count();
     await page.locator("#chatInput").fill(question);

@@ -7,7 +7,7 @@
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
 <meta name="referrer" content="no-referrer" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-6jrdrpEv58mh2cxV8V68aSLV15w7sddfbYhH90RRNV4='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-NlrYx6VnBBA7L8qtpM+18fng12/df2dP6mFywfvbQtA='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -148,7 +148,7 @@ canvas { display: block; width: 100%; max-width: 100%; }
 }
 @media (pointer: coarse) {
   :root { --nav-h: 52px; }
-  .btn, .pill, input:not([type=checkbox]), select { min-height: 44px; }
+  .btn, .pill, summary, input:not([type=checkbox]), select { min-height: 44px; }
   .watch-del { min-width: 44px; }
   .jump-bar { background: var(--bg); }
   .jump-nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; }
@@ -220,7 +220,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
 .calc-row select { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: var(--mono); font-size: 14px; padding: 9px 12px; }
 .legal { text-align: left; max-width: 760px; margin: 16px auto 0; font-size: 12px; color: var(--text-muted); }
-.legal summary { cursor: pointer; padding: 6px 0; } .legal p { margin: 6px 0 10px; line-height: 1.6; }
+.legal summary, .play-long summary { cursor: pointer; padding: 6px 0; } .legal p { margin: 6px 0 10px; line-height: 1.6; } .play-long { margin: 0 0 16px; }
 .btn-link { background: var(--bg-card); border: 1px solid var(--border); }
 [hidden] { display: none !important; }
 .status-banner { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px; padding: 8px 16px; font-size: 13px; text-align: center; border-bottom: 1px solid var(--border); }
@@ -467,17 +467,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="tile"><div class="tile-label">Opportunities</div><div class="tile-value" id="execOppValue">—</div><div class="tile-state" id="execOppState">Fresh · Leaders · Resets</div></div>
     </div>
     <div class="card changes-card"><h3>Was hat sich verändert?</h3><ul class="change-list" id="changeList"><li class="muted">—</li></ul></div>
+    <div class="card" style="margin-bottom:16px"><h3>Alarme</h3><ul class="change-list" id="alarmList"><li class="muted">Alarme erscheinen mit dem Datenstand.</li></ul><p class="hint">Ausbruch nahe am 52-Wochen-Hoch, Rücksetzer an die EMA9 und ein bestätigter Regimewechsel. Keine Anlageberatung.</p></div>
     <div class="tables-grid">
       <div class="card"><h3>US Indizes & Futures</h3><p class="hint" style="margin-top:2px">1T und 1W von ES und NQ enden am Kassa-Schluss 16:00 ET, an Halbtagen um 13:00. Overnight ist die Bewegung danach, solange derselbe Kontrakt handelt. NQ steht gegen den Nasdaq 100. Gold, Silber und Öl sind fortlaufend; bei Öl bleibt 1W in der Rollwoche leer.</p><div class="table-wrap"><table class="data-table" id="tableUS"><thead><tr><th>Symbol</th><th>Kurs</th><th>1T%</th><th>1W%</th></tr></thead><tbody></tbody></table></div></div>
       <div class="card"><h3>Europa & Global</h3><div class="table-wrap"><table class="data-table" id="tableGlobal"><thead><tr><th>Symbol</th><th>Kurs</th><th>1T%</th><th>1W%</th></tr></thead><tbody></tbody></table></div></div>
       <div class="card"><h3>Krypto</h3><div class="table-wrap"><table class="data-table" id="tableCrypto"><thead><tr><th>Asset</th><th>Kurs</th><th>1T%</th><th>1W%</th></tr></thead><tbody></tbody></table></div></div>
       <div class="card"><h3>Rohstoffe & FX</h3><div class="table-wrap"><table class="data-table" id="tableCmdty"><thead><tr><th>Asset</th><th>Kurs</th><th>1T%</th><th>1W%</th></tr></thead><tbody></tbody></table></div></div>
     </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Krypto-Screener</h3>
+      <p class="hint" id="cryptoScanHint">Die größten Coins nach Marktkapitalisierung, mit Trend, Stärke gegen BTC, Dominanz und Funding. Token-Unlocks haben keine freie Quelle; Umlauf gegen Gesamtmenge steht als Verdünnungshinweis.</p>
+      <div class="table-wrap"><table class="data-table" id="cryptoScanTable"><thead><tr><th>Coin</th><th>Kurs</th><th>1T</th><th>7T</th><th>30T</th><th>vs BTC 7T</th><th>Dominanz</th><th>Funding</th><th>Trend</th><th>Umlauf / Gesamt</th></tr></thead><tbody></tbody></table></div>
+    </div>
   </section>
 
   <!-- 02 REGIME -->
   <section id="regime" class="section">
-    <div class="section-header"><span class="section-num">02</span><h2>Market Regime</h2><span class="section-desc">Breadth · Momentum · Narratives</span></div>
+    <div class="section-header"><span class="section-num">02</span><h2>Market Regime</h2><span class="section-desc">Breadth · Indextrend · VIX · Kredit</span></div>
     <div class="regime-grid">
       <div class="card regime-score-card">
         <div class="regime-score" id="regimeScore">—</div>
@@ -531,7 +537,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <button class="btn" data-mode="thrust">THRUST</button>
       </div>
     </div>
-    <div class="card"><div class="table-wrap"><table class="data-table" id="narrativesTable"><thead><tr><th>#</th><th>Narrative</th><th>Strength</th><th>Thrust</th><th>Status</th><th>Mitglieder</th><th>Top-Titel</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><div class="table-wrap"><table class="data-table" id="narrativesTable"><thead><tr><th>#</th><th>Narrative</th><th>Strength</th><th>Thrust 1M</th><th>Status</th><th>Mitglieder</th><th>Top-Titel</th></tr></thead><tbody></tbody></table></div></div>
   </section>
 
   <!-- 05 OPPORTUNITIES -->
@@ -547,7 +553,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <button class="pill" data-filter="laggards">Laggards</button>
       </div>
     </div>
-    <div class="card"><div class="table-wrap"><table class="data-table" id="opportunitiesTable"><thead><tr><th>Ticker</th><th>Name</th><th>RS</th><th>Thrust</th><th>Quality</th><th>Structure</th><th>Narrative</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><div class="table-wrap"><table class="data-table" id="opportunitiesTable"><thead><tr><th>Ticker</th><th>Name</th><th>RS</th><th>Thrust 1W</th><th>Quality</th><th>Structure</th><th>Narrative</th></tr></thead><tbody></tbody></table></div></div>
   </section>
 
   <!-- 06 SCREENER -->
@@ -603,8 +609,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
               <button class="btn" id="momLukPullbackBtn">Martin Pullback</button>
               <button class="btn" id="momQullaBtn">Qullamaggie</button>
               <button class="btn" id="momQulla3mBtn">Qullamaggie 3M-Leader</button>
+              <button class="btn" id="momBaseBtn">Enge Base</button>
+              <button class="btn" id="momEma9Btn">EMA9-Rücksetzer</button>
             </div>
-            <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset bleibt Perf 1M, ATR-Extension und RS. Martin Leader setzt Umsatz über 300 Mio. $ und Volumen über 500.000 Stück, ohne die Video-Schwellen. Martin Pullback setzt ADR ab 5 %, Umsatz über 300 Mio. $ und Volumen über 500.000. Luk handelt Aktien mit ADR ab ca. 5 %, Kauf des ersten Rücksetzers in steigende EMA. EMA 9 liegt nicht im Datensatz; geprüft wird nur Kurs über EMA21/EMA50 über die Tags im Luk-Board. Qullamaggie setzt ADR ab 4 %, Umsatz ab 3 Mio. $, den EMA-Stapel und RS ab 80. ADR 4 % ist eine Näherung; Kullamägi nennt im Blog nur „hohe ADR“, Sekundärquellen 4–5 %. Der 3M-Leader setzt RS ab 90 und ADR ab 5 %, ohne die Standardschwellen zu ändern. Marktkapitalisierung liegt für dieses Universum nicht vor.</p>
+            <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset bleibt Perf 1M, ATR-Extension und RS. Martin Leader setzt Umsatz über 300 Mio. $ und Volumen über 500.000 Stück, ohne die Video-Schwellen. Martin Pullback setzt ADR ab 5 %, Umsatz über 300 Mio. $ und Volumen über 500.000. Luk handelt Aktien mit ADR ab ca. 5 %, Kauf des ersten Rücksetzers in steigende EMA. EMA9, enge Base, austrocknendes Volumen und Anchored VWAP stehen auf der Detailseite. Qullamaggie setzt ADR ab 4 %, Umsatz ab 3 Mio. $, den EMA-Stapel und RS ab 80. ADR 4 % ist eine Näherung; Kullamägi nennt im Blog nur „hohe ADR“, Sekundärquellen 4–5 %. Der 3M-Leader setzt RS ab 90 und ADR ab 5 %, ohne die Standardschwellen zu ändern. Marktkapitalisierung, Wachstum und Bewertung stehen auf der Detailseite.</p>
           </div>
         </div>
       </div>
@@ -629,7 +637,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="card" style="margin-bottom:12px">
         <div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-muted);margin-bottom:6px">SCREENER-FILTER (Video-Logik)</div>
         <div class="controls" style="margin:0">
-          <label class="hint" style="display:flex;align-items:center;gap:6px">Kursplus (Proxy RS/Perf) ≥ <input type="number" id="corrPerf" value="10" min="0" step="1" style="width:64px" /> %</label>
+          <label class="hint" style="display:flex;align-items:center;gap:6px">Seit dem Tief ≥ <input type="number" id="corrPerf" value="10" min="0" step="1" style="width:64px" /> %</label>
           <label class="hint" style="display:flex;align-items:center;gap:6px">ADR / ATR Ext. ≥ <input type="number" id="corrAdr" value="1.5" min="0" step="0.1" style="width:64px" /></label>
           <label class="hint" style="display:flex;align-items:center;gap:6px">Min. Qualität (RS) ≥ <input type="number" id="corrRs" value="60" min="0" max="100" step="1" style="width:64px" /></label>
           <label class="hint" style="display:flex;align-items:center;gap:6px">ADR 20T ≥ <input type="number" id="corrAdr20" value="" min="0" step="0.1" style="width:64px" placeholder="aus" /> %</label>
@@ -637,12 +645,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <button class="btn" id="corrApplyBtn">Anwenden</button>
           <button class="btn" id="corrPresetBtn">Video-Preset</button>
         </div>
-        <p class="hint" style="margin-top:8px;margin-bottom:0">Video-Preset bleibt die Proxy-Schwellen aus dem Korrektur-Video. ADR über 20 Tage und der Umsatz über 5 Tage sind zusätzlich gemessen. Börsenwert über 50 Mrd. $ liegt in diesem Universum nicht vor. Der Zeitraum im Video-Beispiel sind etwa 15 Handelstage ab dem Index-Tief.</p>
+        <p class="hint" style="margin-top:8px;margin-bottom:0">Der Filter misst das Kursplus seit dem tiefsten Schluss der letzten 20 Sitzungen, nicht pauschal einen Monat. ADR über 20 Tage und der Umsatz über 5 Tage sind zusätzlich gemessen. Die Marktkapitalisierung steht auf der Detailseite.</p>
       </div>
       <div class="tables-grid">
         <div class="card">
           <h3 style="margin-top:0">Gewinner-Liste</h3>
-          <div class="table-wrap"><table class="data-table" id="corrTable"><thead><tr><th>Ticker</th><th>Close</th><th>1M % · RS-Rang</th><th>ATR Ext.</th><th>Thema</th><th>ADR</th><th>$Vol</th><th>Setup</th></tr></thead><tbody></tbody></table></div>
+          <div class="table-wrap"><table class="data-table" id="corrTable"><thead><tr><th>Ticker</th><th>Close</th><th>Seit Tief · RS-Rang</th><th>ATR Ext.</th><th>Thema</th><th>ADR</th><th>$Vol</th><th>Setup</th></tr></thead><tbody></tbody></table></div>
           <p class="hint" id="corrCount" style="margin-top:8px;margin-bottom:0"></p>
         </div>
         <div class="card">
@@ -667,6 +675,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <h3 style="margin-top:0">Trefferquote im eigenen Universum</h3>
         <p class="hint" id="epBacktest" style="margin:0">Der Backtest steht hier, sobald der Datenlauf die Tagesreihen ausgewertet hat.</p>
       </div>
+    </div>
+    <div class="card" id="tickerDetail" style="margin-top:14px" hidden>
+      <h3 id="tickerDetailTitle">Titel</h3>
+      <div id="tickerDetailBody"></div>
     </div>
   </section>
 
@@ -842,9 +854,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     </div>
 
     <div class="card" style="margin-bottom:16px"><h3>Screener-Board · Kandidaten nach seinen 3 Screenern</h3>
-      <p class="hint" style="margin-bottom:10px">Mechanischer Filter über das Universum aus <code>data.json</code> (nur ~75 liquide US-Titel, kein Gesamtmarkt). Marktkapitalisierung wird über den Tagesumsatz angenähert, „Vol. 1W“ als Ø Tagesspanne der letzten 5 Tage. Tab „ETFs / Sektoren“ zeigt Indizes und Sektoren-ETFs mit Relativstärke gegen SPY. Tab „Top 10“ zeigt die zehn größten US-Titel nach FTSE Russell vom 30.10.2026, nicht den heutigen Rang, unabhängig von den Filtern. Ticker anklicken = Chart laden, „+“ = Watchlist. Kein Signal, keine Empfehlung.</p>
+      <p class="hint" style="margin-bottom:10px">Mechanischer Filter über S&amp;P 500, Nasdaq 100 und DAX aus <code>data.json</code>. Die Marktkapitalisierung steht auf der Detailseite; im Board bleibt der Tagesumsatz die Liquiditätsnähe, „Vol. 1W“ als Ø Tagesspanne der letzten 5 Tage. Tab „ETFs / Sektoren“ zeigt Indizes und Sektoren-ETFs mit Relativstärke gegen SPY. Tab „Top 10“ zeigt die zehn größten US-Titel nach FTSE Russell vom 30.10.2026, nicht den heutigen Rang, unabhängig von den Filtern. Ticker anklicken = Chart laden, „+“ = Watchlist. Kein Signal, keine Empfehlung.</p>
       <div class="btn-group" id="mlBoardTabs" role="group"><button class="btn active" data-tab="leader">1 Leader</button><button class="btn" data-tab="potent">2 Potent</button><button class="btn" data-tab="premarket">3 Pre-Market</button><button class="btn" data-tab="mega">Top 10 (Marktkap.)</button><button class="btn" data-tab="etfs">ETFs / Sektoren</button></div>
       <div id="mlBoard" style="margin-top:12px"></div><p class="hint" id="mlBoardMeta" style="margin-top:8px"></p></div>
+<details class="play-long"><summary>Playbook-Text Martin Luk</summary>
     <div class="card" style="margin-bottom:16px">
       <h3>Kernprinzip</h3>
       <p style="font-size:14px;line-height:1.6;color:var(--text-muted)">
@@ -1021,7 +1034,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <p class="hint" style="margin-top:12px">Kontext aus dem Video: Eingeblendet werden Ergebnisse aus dem US Investing Championship (Aktien-Division, financial-competitions.com): 2024 +283,1 % (Platz 6), 2025 +969,8 % (Platz 1), 2026 bis 31.10. +2.115,4 % (Platz 1), jeweils gegen Nasdaq 100 mit +24,9 / +20,2 / +12,4 %. Nicht unabhängig geprüft; vergangene Ergebnisse sind keine Garantie. Keine Anlageberatung.</p>
     </div>
 
-    <div class="card" style="margin-bottom:16px">
+</details>
+
+        <div class="card" style="margin-bottom:16px">
       <h3>Martin-Style Screener-Checkliste</h3>
       <p class="hint" style="margin-bottom:12px">Abhaken vor dem Entry – inspiriert von seinen Streams, kein automatisches Signal.</p>
       <div id="mlChecklist" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;font-size:13px">
@@ -1098,6 +1113,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <span class="section-desc">Kristjan Kullamägi · Momentum Breakouts · keine Finanzberatung</span>
     </div>
 
+<details class="play-long"><summary>Playbook-Text Qullamaggie</summary>
     <div class="card" style="margin-bottom:16px"><h3>Faktencheck &amp; Quellenstatus</h3><p class="hint"><b>Stufenmodell:</b> P = eigener Blog (8.1.2021, samt seinen Antworten), A = Buch „Market Wizards: The Next Generation“ (2026, Zusammenfassung), B = Interview/Streams (Selbstaussage), C = Drittquelle, E = Eigenrechnung. Winrate, Risiko und Positionsgröße sind Selbstangaben. Nichts davon ist von dieser Seite unabhängig geprüft; Kontomeilensteine und Wettbewerbsstände stammen aus Buch- bzw. Veranstalterangaben. Die Seite zeigt Interpretationen, keine amtlichen Regeln. Keine Finanzberatung.</p></div>
     <div class="card" style="margin-bottom:16px">
       <h3>Kernprinzip</h3>
@@ -1154,8 +1170,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <li><span class="tag">5</span><span>Stop = Tagestief. Eine ADR-Obergrenze nennt der Blog nur für Breakouts (nie breiter als ATR/ADR). 1–1,5× ADR bei EPs ist hier eine Näherung (C).</span></li>
         </ul>
         <p class="hint" style="margin:10px 0 0">Die messbare Fassung steht im Screener unter Episodic Pivot: Gap, Volumen, ADR, Buy- und Sell-Stop, plus der Backtest auf den Tagesreihen dieses Universums.</p>
-        <button class="btn" id="qqEpOpen" type="button" style="margin-top:10px">Episodic Pivot im Screener öffnen</button>
-        <div id="qqEpStats" style="margin-top:12px"></div>
       </div>
       <div class="card">
         <h3>Parabolic Short</h3>
@@ -1176,8 +1190,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <li><span class="tag">4</span><span>10 EMA &gt; 20 EMA &gt; 50 SMA (Sekundärquellen-Regel). Kullamägi selbst: Aktie „surft“ die 10-/20-Tage-Linie, „manchmal“ die 50-Tage-Linie; die 200-Tage-Linie sei „nicht so wichtig“ (P). Eine harte 50-MA-Regel nennt er nicht.</span></li>
           <li><span class="tag">5</span><span>Marktfilter: in schwachen Phasen weniger / keine Trades</span></li>
         </ul>
-        <p class="hint" style="margin:10px 0 0">ADR, Dollar-Umsatz, der EMA-Stapel und die 1-/3-/6-Monats-Rendite stehen in der Strength-Liste. Der Button setzt dieselben Schwellen im Momentum-Tab: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA10 über EMA20 über SMA50, RS ab 80. ADR 4 % ist eine Näherung; Kullamägi nennt im Blog nur „hohe ADR“, Sekundärquellen 4–5 %. Top 1–2 % von 72 Titeln wären ein bis zwei Namen; RS 80 ist das obere Fünftel dieses Universums. Ein Move-Kennzeichen heißt: 1M oder 3M mindestens +30 %.</p>
-        <button class="btn" id="qqScanOpen" type="button" style="margin-top:10px">Qullamaggie-Filter im Screener</button>
+        <p class="hint" style="margin:10px 0 0">ADR, Dollar-Umsatz, der EMA-Stapel und die 1-/3-/6-Monats-Rendite stehen in der Strength-Liste. Der Button setzt dieselben Schwellen im Momentum-Tab: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA10 über EMA20 über SMA50, RS ab 80. ADR 4 % ist eine Näherung; Kullamägi nennt im Blog nur „hohe ADR“, Sekundärquellen 4–5 %. RS 80 ist das obere Fünftel des jeweiligen Marktes, USA und Europa getrennt. Ein Move-Kennzeichen heißt: 1M oder 3M mindestens +30 %.</p>
       </div>
     </div>
 
@@ -1192,7 +1205,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <li><span class="tag">5</span><span>Winrate ~25–30 % reicht, wenn Gewinner groß sind</span></li>
         </ul>
       </div>
-      <div class="card">
+    </div>
+</details>
+    <p style="margin:0 0 16px"><button class="btn" id="qqScanOpen" type="button">Qullamaggie-Filter im Screener</button> <button class="btn" id="qqEpOpen" type="button">Episodic Pivot im Screener öffnen</button></p>
+    <div id="qqEpStats" style="margin:0 0 16px"></div>
+
+    <div class="card" style="margin-bottom:16px">
         <h3>Qulla-Style Checkliste</h3>
         <p class="hint" style="margin-bottom:10px">Vor dem Entry abhaken – inspiriert von öffentlichen Regeln, kein Autosignal.</p>
         <div id="qqChecklist" style="display:grid;grid-template-columns:1fr;gap:6px;font-size:13px">
@@ -1214,8 +1232,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         </div>
         <p class="hint" style="margin-top:10px" id="qqCheckStatus">0 / 15 abgehakt</p>
       </div>
-    </div>
 
+    <details class="play-long"><summary>Weitere Qullamaggie-Notizen</summary>
     <div class="card" id="qqPrimary" style="margin-bottom:16px"><h3>Rahmen aus der Primärquelle</h3>
       <ul class="change-list" style="margin:0">
         <li><span class="tag">1</span><span>Nie mehr als 30 % des Kontos über Nacht in einer Aktie/einem ETF; intraday mehr möglich (kein Gaprisiko) <span class="structure-tag">P</span></span></li>
@@ -1324,6 +1342,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         Keine Finanzberatung. Eigenes Risiko.
       </p>
     </div>
+    </details>
   </section>
 
 
@@ -1335,6 +1354,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <span class="section-desc">Gigantic-Cassocked-Rebirth · Contrarian Crypto · keine Finanzberatung</span>
     </div>
 
+<details class="play-long"><summary>Playbook-Text GCR</summary>
     <div class="card" style="margin-bottom:16px"><h3>Faktencheck &amp; Quellenstatus</h3><p class="hint">Stand 05.12.2026. <b>Belegt</b> (The Block, März/Mai 2022): Wette über 10 Mio. $ mit Do Kwon auf einen LUNA-Kurs unter ca. 88 $ nach einem Jahr, beide Seiten zahlten in den Escrow von Cobie ein; zusätzlich zeigte GCR einen Short über ca. 10,3 Mio. $ bei ca. 90 $. <b>Nur aus Sekundärquellen / nicht geprüft:</b> Zahl der Shorts im November 2021 (~30), Cover-Kurs ~0,72 $, Gesamtrenditen. Die Person ist anonym; Angaben lassen sich nicht unabhängig verifizieren.</p></div>
     <div class="card" style="margin-bottom:16px">
       <h3>Kernprinzip</h3>
@@ -1432,7 +1452,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       </ol>
     </div>
 
-    <div class="tables-grid" style="margin-bottom:16px">
+</details>
+
+        <div class="tables-grid" style="margin-bottom:16px">
       <div class="card">
         <h3>GCR-Style Checkliste</h3>
         <p class="hint" style="margin-bottom:10px">Vor großen Richtungs-Bets — kein Autosignal.</p>
@@ -1511,6 +1533,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <div><label for="jnSetup">Setup</label><select id="jnSetup"><option>Breakout</option><option>Episodic Pivot</option><option>Parabolic Short</option><option>Pullback</option><option>Contrarian</option><option>Sonstiges</option></select></div></div>
         <div class="calc-row two-col"><div><label for="jnEntry">Entry</label><input type="number" id="jnEntry" step="0.01" /></div><div><label for="jnStop">Stop</label><input type="number" id="jnStop" step="0.01" /></div></div>
         <div class="calc-row two-col"><div><label for="jnExit">Exit (leer = offen)</label><input type="number" id="jnExit" step="0.01" /></div><div><label for="jnQty">Stück</label><input type="number" id="jnQty" step="1" /></div></div>
+        <div class="calc-row two-col"><div><label for="jnExitDate">Ausstiegsdatum</label><input type="date" id="jnExitDate" /></div><div><label for="jnFees">Gebühren</label><input type="number" id="jnFees" step="0.01" min="0" /></div></div>
+        <div class="calc-row two-col"><div><label for="jnPartialQty">Teilverkauf Stück</label><input type="number" id="jnPartialQty" step="1" min="0" /></div><div><label for="jnPartialPx">Teilverkauf Kurs</label><input type="number" id="jnPartialPx" step="0.01" /></div></div>
         <div class="calc-row"><label for="jnNote">Notiz</label><input type="text" id="jnNote" maxlength="140" /></div>
         <div class="controls"><button class="btn active" id="jnSave">Speichern</button><button class="btn btn-link" id="jnCancel" hidden>Abbrechen</button><button class="btn btn-link" id="jnFromCalc">Aus Rechner übernehmen</button></div>
         <p class="hint neg" id="jnMsg" role="status"></p>
@@ -1531,7 +1555,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <div class="controls" style="margin-top:10px"><button class="btn btn-link" id="jnToExp">In Expectancy-Rechner übernehmen</button><button class="btn btn-link" id="jnCsv">CSV exportieren</button><button class="btn btn-link" id="jnCsvImp">CSV importieren</button><input type="file" id="jnCsvFile" accept=".csv,text/csv" hidden /></div>
       </div>
     </div>
-    <div class="card" style="margin-top:14px"><div class="table-wrap"><table class="data-table" id="jnTable"><thead><tr><th>Datum</th><th>Ticker</th><th>Dir</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Exit</th><th>R</th><th>Notiz</th><th></th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card" style="margin-top:14px"><div class="table-wrap"><table class="data-table" id="jnTable"><thead><tr><th>Datum</th><th>Ticker</th><th>Dir</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Exit</th><th>Ausstieg</th><th>R</th><th>Notiz</th><th></th></tr></thead><tbody></tbody></table></div></div>
   </section>
 
   <footer class="footer">
@@ -1560,7 +1584,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     </form>
     <p class="hint">Zuerst der Datenstand, danach das Internet. Die Quelle steht unter jedem Teil. Keine Anlageberatung.</p>
   </section>
-<script src="app.js?v=pulse-aeb12618"></script>
+<script src="app.js?v=pulse-623ff236"></script>
 </div><!-- /appShell -->
 </body>
 </html>

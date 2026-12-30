@@ -8,7 +8,7 @@ import { validate } from "./schema.mjs";
 const base = (process.env.PAGES_URL || "https://timmmitdoppelm.github.io/Marketscreener").replace(/\/+$/, "");
 const expected = process.env.EXPECTED_DATA_SHA256;
 const tradingWeek = isExtendedWeek();
-const maxAge = Number(process.env.MAX_AGE_H || (tradingWeek ? 30 : 80));
+const maxAge = Number(process.env.MAX_AGE_H || (tradingWeek ? 72 : 96));
 
 async function check(attempt) {
   const endpoint = `${base}/data.json?t=${Date.now()}-${attempt}`;

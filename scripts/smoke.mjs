@@ -271,6 +271,11 @@ if (!isExtendedWeek(new Date("2027-12-31T20:00:00Z"))) fail("31.12.2027 ist ein 
 for (const k of ["narratives", "opportunities", "screener", "universe"]) if (!Array.isArray(d[k])) fail(k + " kein Array");
 const setups = d.universe.filter((row) => row.adr != null || row.perf6m != null);
 if (setups.length < 60 || setups.some((row) => !("adr" in row) || !("dv" in row) || !("perf6m" in row) || typeof row.stack !== "boolean" || row.price == null)) fail("Universum ohne ADR, Umsatz, 6M oder EMA-Stapel");
+if (d.meta.universe < 400 || !d.universe.some((row) => row.market === "EU") || !setups.some((row) => row.ema9 != null && row.perfFromLow != null && row.marketCap != null)) fail("Universum, Setups oder Fundamentaldaten fehlen");
+if (!d.opportunities.some((row) => row.quality === "Laggard")) fail("Laggards fehlen in den Opportunities");
+if (!d.crypto || !Array.isArray(d.crypto.coins) || d.crypto.coins.length < 30) fail("Krypto-Screener fehlt");
+if (!["Indextrend", "VIX", "Kredit"].every((name) => (d.regime.components || []).some((c) => c.name === name))) fail("Regime ohne Indextrend, VIX oder Kredit");
+if (d.regime.confirmDays !== 3) fail("Regime ohne Bestätigungstage");
 if (!d.martin || !d.martin.etfs.length || !d.martin.mega.length) fail("martin-Board leer");
 if (typeof d.meta.partial !== "boolean") fail("meta.partial fehlt");
 if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: " + (d.history && d.history.length));
@@ -292,8 +297,8 @@ if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: "
   const legacy = { date: "2026-09-01", source: "backfill", regime: 51, health: null, state: "SELEKTIV", breadth: 46, etfBreadth: 37, topTheme: "Biotech", topThemeStr: 94 };
   const unknown = { ...legacy, date: "2026-09-02", health: 99 };
   delete unknown.source;
-  const knownLive = { ...legacy, date: "2026-09-03", source: "live", method: 2 };
-  const complete = { ...legacy, date: "2026-09-04", health: 0, method: 2 };
+  const knownLive = { ...legacy, date: "2026-09-03", source: "live", method: 3 };
+  const complete = { ...legacy, date: "2026-09-04", health: 0, method: 3 };
   const archived = { date: "2026-12-14", regime: 28, health: 11, state: "RISK OFF", breadth: 29, etfBreadth: 12, topTheme: "Biotech", topThemeStr: 88 };
   const seed = { history: [legacy, unknown, knownLive, complete, archived] };
   const run = (coverage, previous) => {
@@ -311,7 +316,7 @@ if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: "
     const full = run("full", seed);
     assert.equal(full.data.history.length, 90);
     assert.ok(!full.data.history.some((point) => point.date === "2026-12-15"), "Offene Sitzung bekommt keinen History-Punkt");
-    assert.equal(full.on(legacy.date).method, 2, "Alte Live- und Backfill-Punkte werden einmal neu berechnet");
+    assert.equal(full.on(legacy.date).method, 3, "Alte Live- und Backfill-Punkte werden einmal neu berechnet");
     assert.equal(full.on(legacy.date).source, "backfill");
     assert.equal(full.on(legacy.date).health, 100);
     assert.notEqual(full.on(legacy.date).regime, legacy.regime);
@@ -325,7 +330,7 @@ if (!Array.isArray(d.history) || d.history.length < 60) fail("history zu kurz: "
     assert.ok(!full.calls.includes("twelve S02 long"), "Gesättigter Yahoo-Warmup braucht keinen Fallback");
 
     const partial = run("partial", seed);
-    assert.equal(partial.on(legacy.date).method, 2);
+    assert.equal(partial.on(legacy.date).method, 3);
     assert.equal(partial.on(legacy.date).health, null);
     assert.deepEqual(partial.on(legacy.date).healthBreadth, { sma50: 11, sma200: 8, total: 12 });
     assert.ok(partial.calls.includes("twelve S10 long"));
@@ -383,13 +388,14 @@ if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodi
   for (let i = 26; i < 40; i++) rows[i] = { d: rows[i].d, o: 118 + (i - 26), h: 130 + (i - 26), l: 117, c: 120 + (i - 26) * 2, v: 1e6 };
   const report = scanEpisodic([{ t: "TEST", name: "Test", theme: "Demo", rows }], { earnings: { TEST: { date: "2024-01-26" } } });
   const trade = report.backtest.video.n === 1 && report.samples[0];
-  if (!trade || trade.r !== 2.5 || trade.reason !== "zeit" || !report.recent.some((row) => row.earnings)) fail("EP-Backtest (Gewinner) ist falsch: " + JSON.stringify(report.backtest));
+  if (!trade || trade.r !== 2.4 || trade.reason !== "zeit" || !report.recent.some((row) => row.earnings)) fail("EP-Backtest (Gewinner) ist falsch: " + JSON.stringify(report.backtest));
+  if (report.backtest.costR !== 0.1 || report.backtest.survivorsOnly !== true) fail("EP-Backtest ohne Kosten oder ohne Hinweis auf überlebende Titel");
   if (report.backtest.qulla.n !== 1) fail("Qulla-Filter muss den Gewinner behalten");
   const stopped = rows.map((row) => ({ ...row }));
   stopped[26] = { d: stopped[26].d, o: 118, h: 119, l: 100, c: 101, v: 1e6 };
   for (let i = 27; i < stopped.length; i++) stopped[i] = { d: stopped[i].d, ...flat(101) };
   const loss = scanEpisodic([{ t: "TEST", rows: stopped }]);
-  if (loss.backtest.video.n !== 1 || loss.samples[0].r !== -1) fail("EP-Stop muss −1R sein");
+  if (loss.backtest.video.n !== 1 || loss.samples[0].r !== -1.1) fail("EP-Stop muss −1R plus 0,1R Kosten sein");
   const gapped = stopped.map((row) => ({ ...row }));
   gapped[26] = { d: gapped[26].d, o: 100, h: 119, l: 99, c: 101, v: 1e6 };
   const through = scanEpisodic([{ t: "TEST", rows: gapped }]);
@@ -401,7 +407,7 @@ if (!html.includes('data-scr-tab="episodic"') || !html.includes("scrPanelEpisodi
 }
 if (!d.episodic || !d.episodic.backtest || !d.episodic.backtest.video) fail("MOCK-Datenlauf ohne Episodic-Backtest");
 if (!Array.isArray(d.meta.holidays) || d.meta.holidays.join() !== [...HOL].join()) fail("Feiertage im Datenstand weichen vom Generator ab");
-if (d.meta.method !== 2 || d.history.at(-1).method !== 2) fail("Datenstand ohne Berechnungsmethode");
+if (d.meta.method !== 3 || d.history.at(-1).method !== 3) fail("Datenstand ohne Berechnungsmethode");
 if (![d.meta.quoteExtra, d.meta.quoteMiss, d.meta.quoteFallback, d.meta.quoteRoll, d.meta.sectionFallback].every((n) => Number.isInteger(n) && n >= 0)) fail("Quote-Zähler fehlen im MOCK-Datenstand");
 if (!Array.isArray(d.meta.sectionKept)) fail("sectionKept fehlt im MOCK-Datenstand");
 if (!d.meta.quoteSymbols || !Array.isArray(d.meta.quoteSymbols.fallback) || !Array.isArray(d.meta.quoteSymbols.roll)) fail("quoteSymbols fehlt im MOCK-Datenstand");
@@ -557,6 +563,11 @@ if (expectedLastNyseSession(new Date("2026-12-25T22:00:00Z")) !== "2026-12-24") 
   const rule = localAnswer(live, "Was ist eine Kaufzone?");
   if (!rule || !rule.includes("ATR-Extension")) fail("Kaufzonen-Regel fehlt");
   if (localAnswer(live, "Hat Bitcoin eine Kaufzone?")?.includes("keinen passenden Titel") !== true) fail("Unbekannter Titel darf keine Zone erfinden");
+  const dax = (live.universe || []).find((item) => /\.DE$/.test(item.ticker));
+  if (dax) {
+    const answer = localAnswer(live, "Hat " + dax.ticker + " eine Kaufzone?");
+    if (!answer || !answer.includes(dax.ticker) || answer.includes("Deere")) fail("DAX-Ticker darf nicht als US-Kürzel gelesen werden: " + answer);
+  }
   if (localAnswer(live, "Was ist eine Aktie?") !== null) fail("Allgemeine Frage darf keinen Datenstand erfinden");
   const machines = localAnswer(live, "Hat Intuitive Machines eine Kaufzone?");
   if (!machines || !machines.includes("LUNR") || machines.includes("ISRG")) fail("Intuitive Machines darf nicht Intuitive Surgical treffen");

@@ -54,6 +54,8 @@ function build(pack) {
 function findRecords(index, question) {
   const low = question.toLowerCase();
   const words = new Set((low.match(/[a-z0-9]{2,}/g) || []).filter((word) => !STOP.has(word)));
+  // G24.DE darf nicht als Deere (DE) gelesen werden, der Punkt trennt sonst das Suffix.
+  const symbols = new Set(low.match(/[a-z0-9]+(?:[.-][a-z0-9]+)+/g) || []);
   const exact = [];
   const named = [];
   const seen = new Set();
@@ -61,7 +63,8 @@ function findRecords(index, question) {
   for (const rec of index.list) {
     const ticker = rec.ticker.toLowerCase();
     const head = (rec.name || "").toLowerCase().split(",")[0].trim();
-    if (words.has(ticker) && !STOP.has(ticker)) {
+    const suffixOnly = [...symbols].some((symbol) => symbol !== ticker && (symbol.endsWith("." + ticker) || symbol.endsWith("-" + ticker)));
+    if ((symbols.has(ticker) || words.has(ticker)) && !STOP.has(ticker) && !suffixOnly) {
       exact.push(rec);
       seen.add(rec.ticker);
     }

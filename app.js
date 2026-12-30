@@ -308,7 +308,7 @@
   }
   /** Veraltet-Schwelle: in der 23/5-Woche enger; nur in der Wochenend-Lücke toleranter. */
   function staleHoursLimit(now = new Date()) {
-    return isUsExtendedWeek(now) ? 26 : 80;
+    return isUsExtendedWeek(now) ? 72 : 96;
   }
   function updateSessionClock() {
     const { state, detail, tone } = usSessionPhase();
@@ -959,7 +959,7 @@
       $("#regimeDelta").textContent = r.delta >= 0 ? `▲ +${r.delta} vs. Vortag` : `▼ ${r.delta} vs. Vortag`;
     }
     const mix = $("#regimeMixHint");
-    if (mix) mix.textContent = "Breadth mischt 55 % Einzeltitel und 45 % ETFs. ETF-Breadth steht in der Liste extra und zählt nicht noch einmal in den Score.";
+    if (mix) mix.textContent = "Breadth mischt 55 % Einzeltitel und 45 % ETFs. ETF-Breadth steht extra und zählt nicht noch einmal. Dazu kommen Indextrend, VIX und der Kreditspread aus HYG gegen LQD. Die Stufe wechselt erst nach 3 gleichen Tagen." + (r.qqqBelow200 ? " QQQ liegt unter der SMA200, deshalb bleibt die Stufe höchstens selektiv." : "") + (r.rawState && r.rawState !== r.state ? ` Rohstufe ${r.rawState}, bestätigt ist ${r.state}.` : "");
     $("#regimeComponents").innerHTML = (r.components || []).map((c) => `
       <div class="comp-row">
         <span>${esc(c.name)}</span>
@@ -1147,7 +1147,7 @@
     rows.sort((a, b) => b.rs - a.rs);
     $("#opportunitiesTable tbody").innerHTML = rows.map((r) => `
       <tr>
-        <td><strong>${esc(r.ticker)}</strong></td><td class="muted">${esc(r.name)}</td>
+        <td>${tickerLink(r.ticker)}</td><td class="muted">${esc(r.name)}</td>
         <td>${r.rs}</td><td class="${pctClass(r.thrust)}">${fmtPct(r.thrust,1)}</td>
         <td><span class="badge-quality ${String(r.quality).toLowerCase().replace(/[^a-z-]/g, "")}">${esc(r.quality)}</span></td>
         <td><div class="structure-tags">${(r.structure||[]).map((s)=>`<span class="structure-tag">${esc(s)}</span>`).join("")||"—"}</div></td>
@@ -1202,6 +1202,11 @@
       if (r.distEma21 != null) row.distEma21 = r.distEma21;
       if (r.distEma50 != null) row.distEma50 = r.distEma50;
       if (r.stack) row.stack = true;
+      ["perfFromLow", "ema9", "distEma9", "tightBase", "volumeDry", "baseRange", "dryVol", "avwap", "distAvwap", "marketCap", "trailingPE", "forwardPE", "profitMargin", "revenueGrowth", "earningsGrowth", "debtToEquity", "grossMargin", "market", "name", "lowDate", "avwapAnchor", "distHigh", "aboveSma50"].forEach((key) => {
+        if (r[key] != null && row[key] == null) row[key] = r[key];
+      });
+      if (r.tightBase) row.tightBase = true;
+      if (r.volumeDry) row.volumeDry = true;
       row.source = row.source ? row.source + ", " + src : src;
       by.set(t, row);
     };
@@ -1324,12 +1329,79 @@
       ? " " + report.backtest.longer.map((bucket) => epLine(bucket.qulla, `Dieselben Zusätze, geschlossen nach ${bucket.sessions} Sitzungen`)).join(" ")
       : "";
     const text = report
-      ? epLine(video, "Nur Gap ≥ 10 %, geschlossen nach 10 Sitzungen") + " " + epLine(qulla, "Zusätzlich Volumen ≥ 2×, Stop ≤ 1,5× ADR, 63 Tage nicht unter −25 % und kein Markt-Tag, ebenfalls 10 Sitzungen") + longer + markets + " Das Video-Schema 7× −1R + 10R = +3R ist eine Illustration, kein Sollwert. Ein Gap durch den Sell-Stop wird zum Eröffnungskurs gebucht und kann schlechter als −1R sein. Trades ohne volle Haltedauer bleiben offen und zählen nicht mit. Mehrere Trades desselben Titels sind nicht unabhängig, und das Universum sind die Themen dieser Seite, nicht alle US-Aktien."
+      ? epLine(video, "Nur Gap ≥ 10 %, geschlossen nach 10 Sitzungen") + " " + epLine(qulla, "Zusätzlich Volumen ≥ 2×, Stop ≤ 1,5× ADR, 63 Tage nicht unter −25 % und kein Markt-Tag, ebenfalls 10 Sitzungen") + longer + markets + ` Kosten ${String(report.backtest.costR ?? 0.1).replace(".", ",")}R je Trade. Die Kursreihen reichen über ${report.backtest.sessions || "—"} Sitzungen. Delistete Titel fehlen, der Test bleibt auf die heutigen Indexmitglieder beschränkt.` + " Das Video-Schema 7× −1R + 10R = +3R ist eine Illustration, kein Sollwert. Ein Gap durch den Sell-Stop wird zum Eröffnungskurs gebucht und kann schlechter als −1R sein. Trades ohne volle Haltedauer bleiben offen und zählen nicht mit. Mehrere Trades desselben Titels sind nicht unabhängig."
       : "Der Backtest steht hier, sobald der Datenlauf die Tagesreihen ausgewertet hat.";
     const box = $("#epBacktest");
     if (box) box.textContent = text;
     const side = $("#qqEpStats");
     if (side) side.innerHTML = report ? `<p class="hint" style="margin:0">${esc(text)}</p>` : "";
+  }
+
+  function tickerLink(ticker) {
+    return `<a href="#tickerDetail" data-detail="${esc(ticker)}"><strong>${esc(ticker)}</strong></a>`;
+  }
+  function passCorrection(r, perfMin, rsMin, atrMin, extra = {}) {
+    if (r.rs == null || r.rs < rsMin) return false;
+    const move = r.perfFromLow ?? r.perf1m;
+    if (perfMin > 0 && move != null && move < perfMin) return false;
+    if (atrMin > 0 && r.atrExt != null && r.atrExt < atrMin) return false;
+    if (extra.adrMin != null && !(r.adr >= extra.adrMin)) return false;
+    if (extra.dvMin != null && !(r.dv >= extra.dvMin)) return false;
+    if (extra.volMin != null && !(r.vol1w >= extra.volMin)) return false;
+    if (extra.avgVolMin != null && !(r.avgVol >= extra.avgVolMin)) return false;
+    if (extra.stack && !r.stack) return false;
+    return true;
+  }
+  function showTicker(ticker) {
+    const row = universeRows().find((item) => item.ticker === ticker) || scanOf(ticker);
+    const box = $("#tickerDetail"), title = $("#tickerDetailTitle"), body = $("#tickerDetailBody");
+    if (!box || !body) return;
+    box.hidden = false;
+    if (title) title.textContent = ticker + (row && row.name ? " · " + row.name : "");
+    const cap = row && row.marketCap != null ? (row.marketCap / 1e9).toFixed(1).replace(".", ",") + " Mrd." : "—";
+    const yn = (value) => value ? "ja" : "nein";
+    body.innerHTML = `<div class="table-wrap"><table class="data-table"><tbody>
+      <tr><td>Kurs</td><td>${fmtPrice(row && row.close)}</td><td>RS</td><td>${row && row.rs != null ? row.rs : "—"}</td></tr>
+      <tr><td>1M / 3M / 6M</td><td>${fmtPct(row && row.perf1m, 1)} / ${fmtPct(row && row.perf3m, 1)} / ${fmtPct(row && row.perf6m, 1)}</td><td>Seit Tief</td><td>${fmtPct(row && row.perfFromLow, 1)}${row && row.lowDate ? " · " + esc(row.lowDate) : ""}</td></tr>
+      <tr><td>EMA9</td><td>${fmtPrice(row && row.ema9, 2)} · ${fmtPct(row && row.distEma9, 1)}</td><td>Anchored VWAP</td><td>${fmtPrice(row && row.avwap, 2)} · ${fmtPct(row && row.distAvwap, 1)}${row && row.avwapAnchor ? " ab " + esc(row.avwapAnchor) : ""}</td></tr>
+      <tr><td>Enge Base</td><td>${yn(row && row.tightBase)} · Spanne ${row && row.baseRange != null ? fmtPct(row.baseRange, 1) : "—"}</td><td>Volumen trocken</td><td>${yn(row && row.volumeDry)} · ${row && row.dryVol != null ? fmtPrice(row.dryVol, 2) : "—"}</td></tr>
+      <tr><td>Marktkapitalisierung</td><td>${cap}</td><td>KGV / Forward</td><td>${row && row.trailingPE != null ? fmtPrice(row.trailingPE, 1) : "—"} / ${row && row.forwardPE != null ? fmtPrice(row.forwardPE, 1) : "—"}</td></tr>
+      <tr><td>Umsatzwachstum</td><td>${fmtPct(row && row.revenueGrowth, 1)}</td><td>Gewinnwachstum</td><td>${fmtPct(row && row.earningsGrowth, 1)}</td></tr>
+      <tr><td>Nettomarge / Bruttomarge</td><td>${fmtPct(row && row.profitMargin, 1)} / ${fmtPct(row && row.grossMargin, 1)}</td><td>Verschuldung</td><td>${row && row.debtToEquity != null ? fmtPrice(row.debtToEquity, 1) : "—"}</td></tr>
+    </tbody></table></div><p class="hint">Setup-Werte aus den Tagesschlusskursen. Fundamentaldaten von Yahoo, ohne Gewähr. Keine Anlageberatung.</p>`;
+    box.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function renderCryptoScan() {
+    const body = $("#cryptoScanTable tbody");
+    const hint = $("#cryptoScanHint");
+    const scan = DATA && DATA.crypto;
+    if (!body) return;
+    if (!scan || !Array.isArray(scan.coins) || !scan.coins.length) {
+      body.innerHTML = `<tr><td colspan="10" class="muted">Kein Krypto-Screener im Datenstand.</td></tr>`;
+      return;
+    }
+    if (hint) hint.textContent = `BTC-Dominanz ${scan.dominanceBtc ?? "—"} %. ${scan.unlockNote || "Token-Unlocks fehlen."}`;
+    body.innerHTML = scan.coins.map((coin) => {
+      const dilution = coin.circulating > 0 && coin.total > 0 ? Math.round(coin.circulating / coin.total * 100) + " %" : "—";
+      const funding = coin.funding == null ? "—" : (coin.funding * 100).toFixed(3).replace(".", ",") + " %";
+      return `<tr><td><strong>${esc(coin.symbol)}</strong> <span class="muted">${esc(coin.name)}</span></td><td>${fmtPrice(coin.price, coin.price >= 100 ? 2 : 4)}</td><td class="${pctClass(coin.perf1)}">${fmtPct(coin.perf1, 1)}</td><td class="${pctClass(coin.perf7)}">${fmtPct(coin.perf7, 1)}</td><td class="${pctClass(coin.perf30)}">${fmtPct(coin.perf30, 1)}</td><td class="${pctClass(coin.vsBtc7)}">${fmtPct(coin.vsBtc7, 1)}</td><td>${coin.dominance == null ? "—" : fmtPrice(coin.dominance, 2) + " %"}</td><td>${funding}</td><td>${esc(coin.trend || "—")}</td><td>${dilution}</td></tr>`;
+    }).join("");
+  }
+  function renderAlarms() {
+    const list = $("#alarmList");
+    if (!list) return;
+    const rows = universeRows();
+    const breaks = rows.filter((row) => row.distHigh != null ? row.distHigh >= -2 : false).slice(0, 6);
+    const martin = MARTIN || {};
+    const nearHigh = (martin.leader || []).filter((row) => row.distHigh != null && row.distHigh >= -2).slice(0, 6);
+    const pullbacks = rows.filter((row) => row.distEma9 != null && Math.abs(row.distEma9) <= 1.5 && (row.rs == null || row.rs >= 60)).slice(0, 6);
+    const regime = (DATA.changes || []).filter((change) => change.tag === "REGIME");
+    const items = [];
+    if (regime.length) regime.forEach((change) => items.push(`<li><span class="tag">REGIME</span><span>${esc(change.text)}</span></li>`));
+    const breakNames = (breaks.length ? breaks : nearHigh).map((row) => row.ticker);
+    if (breakNames.length) items.push(`<li><span class="tag">AUSBRUCH</span><span>${breakNames.map((ticker) => tickerLink(ticker)).join(", ")} höchstens 2 % unter dem 52-Wochen-Hoch.</span></li>`);
+    if (pullbacks.length) items.push(`<li><span class="tag">EMA9</span><span>${pullbacks.map((row) => tickerLink(row.ticker)).join(", ")} liegen an der EMA9.</span></li>`);
+    list.innerHTML = items.join("") || `<li class="muted">Kein Ausbruch, kein EMA9-Rücksetzer und kein Regimewechsel im aktuellen Stand.</li>`;
   }
 
   function renderScreener() {
@@ -1338,7 +1410,7 @@
       const extra = scanOf(r.ticker);
       return `
       <tr>
-        <td><strong>${esc(r.ticker)}</strong></td><td>${fmtPrice(r.close)}</td>
+        <td>${tickerLink(r.ticker)}</td><td>${fmtPrice(r.close)}</td>
         <td>${fmtPrice(r.rs1m, 0)}</td><td>${fmtPrice(r.atrExt, 1)}</td>
         <td class="${pctClass(r.distEma20)}">${fmtPct(r.distEma20,1)}</td>
         <td class="muted">${esc(r.narrative)}</td>
@@ -1502,7 +1574,7 @@
       tb.innerHTML = rows.slice(0, 40).map((r) => {
         const strength = strengthCell(r);
         return `<tr>
-          <td><strong>${esc(r.ticker)}</strong></td>
+          <td>${tickerLink(r.ticker)}</td>
           <td>${fmtPrice(r.close)}</td>
           <td>${strength}</td>
           <td>${r.atrExt != null ? fmtPrice(r.atrExt, 1) : "—"}</td>
@@ -1525,16 +1597,16 @@
     const atrMin = Number($("#corrAdr")?.value ?? 1.5);
     const rsMin = Number($("#corrRs")?.value ?? 60);
     const extra = screenExtras("corr");
-    let rows = universeRows().filter((r) => passScreen(r, perfMin, rsMin, atrMin, extra));
-    rows.sort((a, b) => (b.perf1m ?? b.rs ?? 0) - (a.perf1m ?? a.rs ?? 0));
+    let rows = universeRows().filter((r) => passCorrection(r, perfMin, rsMin, atrMin, extra));
+    rows.sort((a, b) => (b.perfFromLow ?? b.rs ?? 0) - (a.perfFromLow ?? a.rs ?? 0));
     const tb = $("#corrTable tbody");
     if (tb) {
       tb.innerHTML = rows.slice(0, 30).map((r) => {
         const strength = strengthCell(r);
         return `<tr>
-          <td><strong>${esc(r.ticker)}</strong></td>
+          <td>${tickerLink(r.ticker)}</td>
           <td>${fmtPrice(r.close)}</td>
-          <td>${strength}</td>
+          <td>${r.perfFromLow != null ? fmtPct(r.perfFromLow, 1) + " · RS " + fmtPrice(r.rs, 0) : strength}</td>
           <td>${r.atrExt != null ? fmtPrice(r.atrExt, 1) : "—"}</td>
           <td class="muted">${esc(r.theme)}</td>
           <td>${r.adr == null ? "—" : fmtPct(r.adr, 1)}</td>
@@ -1544,7 +1616,7 @@
       }).join("") || `<tr><td colspan="8" class="muted">Keine Treffer.</td></tr>`;
     }
     const c = $("#corrCount");
-    if (c) c.textContent = `${rows.length} Outperformer-Kandidaten (Proxy seit Datenstand)`;
+    if (c) c.textContent = `${rows.length} Gewinner seit dem Tief der letzten 20 Sitzungen`;
 
     // theme clusters
     const themes = {};
@@ -1875,6 +1947,8 @@
       jump(id);
     });
     document.addEventListener("click", (e) => {
+      const detail = e.target.closest("[data-detail]");
+      if (detail) { e.preventDefault(); showTicker(detail.dataset.detail); return; }
       const link = e.target.closest("a.ov-detail[href^='#']");
       const id = link && (link.getAttribute("href") || "").slice(1);
       if (!id || !document.getElementById(id)) return;
@@ -2055,7 +2129,27 @@
       if ($("#momDv")) $("#momDv").value = 300;
       if ($("#momAvgVol")) $("#momAvgVol").value = 500000;
       renderMomentum();
-      toast("Martin Pullback: ADR ab 5 %, erster Rücksetzer. EMA 9 liegt nicht im Datensatz.");
+      toast("Martin Pullback: ADR ab 5 %, erster Rücksetzer. EMA9 steht auf der Detailseite.");
+    });
+    $("#momBaseBtn")?.addEventListener("click", () => {
+      setMom(0, 0, 0);
+      clearExtras("mom");
+      renderMomentum();
+      const rows = universeRows().filter((r) => r.tightBase && r.volumeDry);
+      const tb = $("#momTable tbody");
+      if (tb) tb.innerHTML = rows.slice(0, 40).map((r) => `<tr><td>${tickerLink(r.ticker)}</td><td>${fmtPrice(r.close)}</td><td>${strengthCell(r)}</td><td>${r.atrExt != null ? fmtPrice(r.atrExt, 1) : "—"}</td><td class="${pctClass(r.dist)}">${r.dist != null ? fmtPct(r.dist, 1) : "—"}</td><td class="muted">${esc(r.theme)}</td><td class="muted">enge Base</td><td>${r.adr == null ? "—" : fmtPct(r.adr, 1)}</td><td>${r.dv == null ? "—" : fmtPrice(r.dv, 0) + " Mio."}</td><td>${r.vol1w == null ? "—" : fmtPct(r.vol1w, 1)}</td><td class="muted">${esc(setupMarks(r))}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Keine enge Base mit austrocknendem Volumen.</td></tr>`;
+      if ($("#momCount")) $("#momCount").textContent = `${rows.length} Titel mit enger Base und austrocknendem Volumen`;
+      toast("Enge Base: 15-Tage-Spanne höchstens 12 %, Volumen der letzten 5 Tage höchstens 70 % der 20 Tage davor.");
+    });
+    $("#momEma9Btn")?.addEventListener("click", () => {
+      setMom(0, 0, 60);
+      clearExtras("mom");
+      renderMomentum();
+      const rows = universeRows().filter((r) => r.rs >= 60 && r.distEma9 != null && Math.abs(r.distEma9) <= 1.5 && r.aboveSma50 !== false);
+      const tb = $("#momTable tbody");
+      if (tb) tb.innerHTML = rows.slice(0, 40).map((r) => `<tr><td>${tickerLink(r.ticker)}</td><td>${fmtPrice(r.close)}</td><td>${strengthCell(r)}</td><td>${r.atrExt != null ? fmtPrice(r.atrExt, 1) : "—"}</td><td class="${pctClass(r.distEma9)}">${fmtPct(r.distEma9, 1)}</td><td class="muted">${esc(r.theme)}</td><td class="muted">EMA9</td><td>${r.adr == null ? "—" : fmtPct(r.adr, 1)}</td><td>${r.dv == null ? "—" : fmtPrice(r.dv, 0) + " Mio."}</td><td>${r.vol1w == null ? "—" : fmtPct(r.vol1w, 1)}</td><td class="muted">${esc(setupMarks(r))}</td></tr>`).join("") || `<tr><td colspan="11" class="muted">Kein Rücksetzer an die EMA9.</td></tr>`;
+      if ($("#momCount")) $("#momCount").textContent = `${rows.length} Titel höchstens 1,5 % von der EMA9`;
+      toast("EMA9-Rücksetzer: Abstand zur EMA9 höchstens 1,5 %, RS ab 60.");
     });
     $("#momQulla3mBtn")?.addEventListener("click", () => {
       setMom(0, 0, 90);
@@ -2257,7 +2351,20 @@
     } catch { return []; }
   }
   function jSave(a) { try { localStorage.setItem("pulse_journal", JSON.stringify(a)); } catch (_) { toast("Speichern nicht möglich (Speicher voll?)"); } }
-  const jR = (t) => (Number.isFinite(t.exit) && t.entry !== t.stop ? t.dir * (t.exit - t.entry) / Math.abs(t.entry - t.stop) : null);
+  const jR = (t) => {
+    if (!Number.isFinite(t.exit) || t.entry === t.stop) return null;
+    const risk = Math.abs(t.entry - t.stop);
+    const qty = t.qty > 0 ? t.qty : 1;
+    let pnl = 0, left = qty;
+    if (t.partialQty > 0 && Number.isFinite(t.partialPx)) {
+      const part = Math.min(t.partialQty, qty);
+      pnl += t.dir * (t.partialPx - t.entry) * part;
+      left -= part;
+    }
+    pnl += t.dir * (t.exit - t.entry) * left;
+    if (Number.isFinite(t.fees)) pnl -= t.fees;
+    return pnl / (risk * qty);
+  };
   function download(text, name, type) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
   function renderJournal() {
     const all = jLoad().sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id), rs = all.map(jR).filter((r) => r != null);
@@ -2276,7 +2383,7 @@
     { const w = all.filter((t) => !Number.isFinite(t.exit)).map((t) => ({ t: t.ticker, e: earnInfo(t.ticker) })).filter((x) => x.e && x.e.days <= 7);
       $("#jnEarn").textContent = w.length ? "Earnings bei offenen Trades: " + w.map((x) => `${x.t} (${x.e.days === 0 ? "heute" : "in " + x.e.days + " T."})`).join(", ") : ""; }
     $("#jnToExp").dataset.v = JSON.stringify({ wr: wr * 100, aw, al });
-    $("#jnTable tbody").innerHTML = all.length ? all.map((t) => { const r = jR(t); const id = safeId(t.id); return `<tr><td>${esc(t.date)}</td><td><strong>${esc(t.ticker)}</strong></td><td>${t.dir === 1 ? "L" : "S"}</td><td class="muted">${esc(t.setup)}</td><td>${fmtPrice(t.entry)}</td><td>${fmtPrice(t.stop)}</td><td>${Number.isFinite(t.exit) ? fmtPrice(t.exit) : '<button class="btn" data-act="close" data-id="' + id + '" style="padding:2px 8px">schließen</button>'}</td><td class="${r == null ? "muted" : pctClass(r)}">${r == null ? "offen" : rTxt(r)}</td><td class="muted">${esc(t.note)}</td><td><button class="btn" data-act="edit" data-id="${id}" style="padding:2px 8px" aria-label="Trade bearbeiten">✎</button> <button class="btn" data-act="del" data-id="${id}" style="padding:2px 8px" aria-label="Trade löschen">✕</button></td></tr>`; }).join("") : '<tr><td colspan="10" class="muted">Noch keine Trades.</td></tr>';
+      $("#jnTable tbody").innerHTML = all.length ? all.map((t) => { const r = jR(t); const id = safeId(t.id); return `<tr><td>${esc(t.date)}</td><td><strong>${esc(t.ticker)}</strong></td><td>${t.dir === 1 ? "L" : "S"}</td><td class="muted">${esc(t.setup)}</td><td>${fmtPrice(t.entry)}</td><td>${fmtPrice(t.stop)}</td><td>${Number.isFinite(t.exit) ? fmtPrice(t.exit) : '<button class="btn" data-act="close" data-id="' + id + '" style="padding:2px 8px">schließen</button>'}</td><td>${esc(t.exitDate || "—")}</td><td class="${r == null ? "muted" : pctClass(r)}">${r == null ? "offen" : rTxt(r)}</td><td class="muted">${esc(t.note)}</td><td><button class="btn" data-act="edit" data-id="${id}" style="padding:2px 8px" aria-label="Trade bearbeiten">✎</button> <button class="btn" data-act="del" data-id="${id}" style="padding:2px 8px" aria-label="Trade löschen">✕</button></td></tr>`; }).join("") : '<tr><td colspan="11" class="muted">Noch keine Trades.</td></tr>';
     const c = $("#jnChart"), ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, wd = c.getBoundingClientRect().width, h = 110;
     c.width = wd * dpr; c.height = h * dpr; ctx.scale(dpr, dpr); ctx.clearRect(0, 0, wd, h);
     const ch = [...all].reverse().map(jR).filter((r) => r != null); let cum = 0; const eq = [0, ...ch.map((r) => (cum += r))];
@@ -2295,6 +2402,12 @@
     if (t.exit != null && !(t.exit > 0)) return null;
     if (t.qty != null && !(t.qty > 0)) return null;
     if (t.exit == null) delete t.exit; if (t.qty == null) delete t.qty;
+    t.exitDate = /^\d{4}-\d{2}-\d{2}$/.test(String(o.exitDate || "")) ? o.exitDate : "";
+    t.fees = n(o.fees); t.partialQty = n(o.partialQty); t.partialPx = n(o.partialPx);
+    if (!t.exitDate) delete t.exitDate;
+    if (t.fees == null || t.fees < 0) delete t.fees;
+    if (!(t.partialQty > 0)) delete t.partialQty;
+    if (!(t.partialPx > 0)) delete t.partialPx;
     return t;
   }
   function parseCsv(text) {
@@ -2310,7 +2423,7 @@
   }
   function importJournalCsv(text) {
     if (text.length > 1e6) return { ok: 0, bad: 1, msg: "Datei zu groß" };
-    const rows = parseCsv(text), head = (rows.shift() || []).map((x) => x.trim().toLowerCase()), map = { datum: "date", ticker: "ticker", richtung: "dir", setup: "setup", entry: "entry", stop: "stop", exit: "exit", "stück": "qty", notiz: "note" };
+    const rows = parseCsv(text), head = (rows.shift() || []).map((x) => x.trim().toLowerCase()), map = { datum: "date", ticker: "ticker", richtung: "dir", setup: "setup", entry: "entry", stop: "stop", exit: "exit", "stück": "qty", notiz: "note", ausstieg: "exitDate", "gebühren": "fees", "teilstück": "partialQty", teilkurs: "partialPx" };
     if (!head.includes("ticker") || !head.includes("entry")) return { ok: 0, bad: rows.length || 1, msg: "Kopfzeile nicht erkannt" };
     const cur = jLoad(), key = (t) => [t.date, t.ticker, t.entry, t.stop].join("|"), seen = new Set(cur.map(key)); let ok = 0, bad = 0; const add = [];
     rows.slice(0, 2000).forEach((r, i) => {
@@ -2325,9 +2438,13 @@
   function jEditStart(t) {
     jEdit = t.id; $("#jnDate").value = t.date; $("#jnTicker").value = t.ticker; $("#jnDir").value = String(t.dir); $("#jnSetup").value = t.setup;
     $("#jnEntry").value = t.entry; $("#jnStop").value = t.stop; $("#jnExit").value = Number.isFinite(t.exit) ? t.exit : ""; $("#jnQty").value = Number.isFinite(t.qty) ? t.qty : ""; $("#jnNote").value = t.note || "";
+    if ($("#jnExitDate")) $("#jnExitDate").value = t.exitDate || "";
+    if ($("#jnFees")) $("#jnFees").value = Number.isFinite(t.fees) ? t.fees : "";
+    if ($("#jnPartialQty")) $("#jnPartialQty").value = Number.isFinite(t.partialQty) ? t.partialQty : "";
+    if ($("#jnPartialPx")) $("#jnPartialPx").value = Number.isFinite(t.partialPx) ? t.partialPx : "";
     $("#jnSave").textContent = "Aktualisieren"; $("#jnCancel").hidden = false; $("#jnMsg").textContent = "";
   }
-  function jEditEnd() { jEdit = null; $("#jnSave").textContent = "Speichern"; $("#jnCancel").hidden = true; ["jnTicker", "jnEntry", "jnStop", "jnExit", "jnQty", "jnNote"].forEach((id) => ($("#" + id).value = "")); }
+  function jEditEnd() { jEdit = null; $("#jnSave").textContent = "Speichern"; $("#jnCancel").hidden = true; ["jnTicker", "jnEntry", "jnStop", "jnExit", "jnQty", "jnNote", "jnExitDate", "jnFees", "jnPartialQty", "jnPartialPx"].forEach((id) => { if ($("#" + id)) $("#" + id).value = ""; }); }
   function initJournal() {
     $("#jnDate").value = new Date().toLocaleDateString("en-CA");
     $("#jnCancel").addEventListener("click", jEditEnd);
@@ -2337,10 +2454,11 @@
       toast(r.msg || `${r.ok} Trades importiert, ${r.bad} abgelehnt/Duplikate`); renderJournal();
     });
     $("#jnSave").addEventListener("click", () => {
-      const t = { id: Date.now(), date: $("#jnDate").value, ticker: $("#jnTicker").value.trim().toUpperCase(), dir: parseInt($("#jnDir").value, 10), setup: $("#jnSetup").value, entry: num("jnEntry"), stop: num("jnStop"), exit: num("jnExit"), qty: num("jnQty"), note: $("#jnNote").value.trim() };
+      const t = { id: Date.now(), date: $("#jnDate").value, ticker: $("#jnTicker").value.trim().toUpperCase(), dir: parseInt($("#jnDir").value, 10), setup: $("#jnSetup").value, entry: num("jnEntry"), stop: num("jnStop"), exit: num("jnExit"), qty: num("jnQty"), note: $("#jnNote").value.trim(), exitDate: $("#jnExitDate")?.value || "", fees: num("jnFees"), partialQty: num("jnPartialQty"), partialPx: num("jnPartialPx") };
       const msg = !/^[A-Z0-9.=^-]{1,12}$/.test(t.ticker) ? "Ticker ungültig." : !t.date ? "Datum fehlt." : t.entry == null || t.stop == null ? "Entry und Stop sind Pflicht." : (t.dir === 1 ? t.stop >= t.entry : t.stop <= t.entry) ? "Stop liegt auf der falschen Seite." : "";
       $("#jnMsg").textContent = msg; if (msg) return;
       if (t.exit == null) delete t.exit; if (t.qty == null) delete t.qty;
+      if (!t.exitDate) delete t.exitDate; if (t.fees == null) delete t.fees; if (t.partialQty == null) delete t.partialQty; if (t.partialPx == null) delete t.partialPx;
       jSave(jEdit ? jLoad().map((x) => (x.id === jEdit ? { ...t, id: jEdit } : x)) : [...jLoad(), t]); jEditEnd(); renderJournal();
     });
     $("#jnFromCalc").addEventListener("click", () => {
@@ -2351,7 +2469,7 @@
       const b = e.target.closest("button[data-act]"); if (!b) return; const id = +b.dataset.id; let a = jLoad();
       if (b.dataset.act === "edit") { const t = a.find((x) => x.id === id); if (t) jEditStart(t); return; }
       if (b.dataset.act === "del") { if (!confirm("Trade löschen?")) return; a = a.filter((t) => t.id !== id); }
-      else { const v = parseFloat((prompt("Exit-Kurs:") || "").replace(",", ".")); if (!Number.isFinite(v)) return; a = a.map((t) => (t.id === id ? { ...t, exit: v } : t)); }
+      else { const v = parseFloat((prompt("Exit-Kurs:") || "").replace(",", ".")); if (!Number.isFinite(v)) return; const day = new Date().toLocaleDateString("en-CA"); a = a.map((t) => (t.id === id ? { ...t, exit: v, exitDate: t.exitDate || day } : t)); }
       jSave(a); renderJournal();
     });
     $("#jnToExp").addEventListener("click", (e) => {
@@ -2365,8 +2483,8 @@
         const safe = /^-?\d+(\.\d+)?$/.test(raw) ? raw : raw.replace(/^[=+\-@\t\r]/, "'$&");
         return '"' + safe.replace(/"/g, '""') + '"';
       };
-      const rows = jLoad().map((t) => [t.date, t.ticker, t.dir === 1 ? "Long" : "Short", t.setup, t.entry, t.stop, t.exit, t.qty, jR(t) == null ? "" : jR(t).toFixed(2), t.note].map(q).join(","));
-      download(["Datum,Ticker,Richtung,Setup,Entry,Stop,Exit,Stück,R,Notiz", ...rows].join("\n"), "pulse-journal.csv", "text/csv");
+      const rows = jLoad().map((t) => [t.date, t.ticker, t.dir === 1 ? "Long" : "Short", t.setup, t.entry, t.stop, t.exit, t.qty, jR(t) == null ? "" : jR(t).toFixed(2), t.note, t.exitDate || "", t.fees ?? "", t.partialQty ?? "", t.partialPx ?? ""].map(q).join(","));
+      download(["Datum,Ticker,Richtung,Setup,Entry,Stop,Exit,Stück,R,Notiz,Ausstieg,Gebühren,TeilStück,TeilKurs", ...rows].join("\n"), "pulse-journal.csv", "text/csv");
     });
     window.addEventListener("resize", renderJournal); renderJournal();
   }
@@ -2627,7 +2745,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       if (Array.isArray(META.holidays) && META.holidays.length && META.holidays.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) activeHol = META.holidays;
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
-        DATA = { ...FALLBACK, meta: j.meta, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], universe: UNIVERSE, martin: j.martin || null, episodic: j.episodic || null, momentumMap: j.momentumMap || null };
+        DATA = { ...FALLBACK, meta: j.meta, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], universe: UNIVERSE, martin: j.martin || null, episodic: j.episodic || null, momentumMap: j.momentumMap || null, crypto: j.crypto || null };
         STATIC_Q = j.quotes; MARTIN = j.martin || null; EARN = j.earnings || null;
       }
       return true;
@@ -2652,7 +2770,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       b.className = "badge snapshot-badge " + (DEMO || SNAPSHOT_OFFLINE || META.partial || (Date.now() - Date.parse(META.generated)) / 36e5 > staleHoursLimit() ? "offline" : "live");
       b.textContent = DEMO ? "DEMO-DATEN" : "Stand " + berlinStamp(META.generated);
     });
-    [renderExecutive, renderRegime, renderHealth, renderNarratives, renderOpportunities, renderScreener, renderEpisodic, renderAnalyses, renderMartin, renderEarnRadar].forEach((fn) => {
+    [renderExecutive, renderRegime, renderHealth, renderNarratives, renderOpportunities, renderScreener, renderEpisodic, renderAnalyses, renderMartin, renderEarnRadar, renderCryptoScan, renderAlarms].forEach((fn) => {
       try { fn(); } catch (err) { console.error(fn.name, err); }
     });
   }
@@ -2786,7 +2904,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-aeb12618";
+        const SHELL_V = "pulse-623ff236";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";

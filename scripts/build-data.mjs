@@ -8,11 +8,15 @@ import { fetchYahooChart, logYahooDividendOnce } from "./yahoo-chart.mjs";
 import { buildQuoteGroup } from "./quote-group.mjs";
 import { scanEpisodic } from "./episodic.mjs";
 import { ema, sma, atr14, ret, rankRs, coveredPct, meanFinite as avg } from "./indicators.mjs";
-import { DEFAULT_THEMES } from "./themes.mjs";
+import { DEFAULT_THEMES, themeFor } from "./themes.mjs";
+import { loadConstituents } from "./constituents.mjs";
+import { setupFields } from "./setups.mjs";
+import { loadFundamentals } from "./fundamentals.mjs";
+import { loadCryptoScan } from "./crypto-scan.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
 import { FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
-const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 2;
+const OUT = process.env.OUT || "data.json", MOCK = process.env.MOCK === "1", METHOD = 3;
 const FETCH_MS = 15000;
 function pull(url, headers) {
   return fetch(url, { signal: AbortSignal.timeout(FETCH_MS), ...(headers ? { headers } : {}) });
@@ -26,10 +30,10 @@ const DEFAULT_ETF_THEMES = {
   "Halbleiter": "SOXX", "Software": "IGV", "Cloud / Internet": "FDN", "Cybersecurity": "HACK",
   "KI / Robotics": "BOTZ", "Biotech": "IBB", "Fintech": "FINX", "Clean Energy": "ICLN",
   "Nuclear": "NLR", "Defense": "ITA", "Retail": "XRT", "Regional Banks": "KRE",
-  "Gold Miners": "GDX", "Broad Tech": "XLK", "Semiconductor Eq": "SMH", "China Tech": "CQQQ"
+  "Gold Miners": "GDX", "Broad Tech": "XLK", "China Tech": "CQQQ"
 };
 const ETF_THEMES = CFG.etfThemes || DEFAULT_ETF_THEMES;
-const REGIME_ETFS = CFG.regimeEtfs || ["SPY", "QQQ", "IWM", "DIA", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "SMH", "SOXX"];
+const REGIME_ETFS = CFG.regimeEtfs || ["SPY", "QQQ", "IWM", "DIA", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "SOXX"];
 
 // Die 10 größten US-Titel nach Marktkapitalisierung (FTSE Russell, Rank-Day 30.10.2026) – bei Bedarf anpassen
 const MEGA = CFG.mega || ["AAPL","NVDA","MSFT","GOOGL","AMZN","SPCX","TSLA","META","AVGO","LLY"];
@@ -77,12 +81,12 @@ function tdSymbol(sym) {
 }
 
 const yahooCache = new Map();
-async function candlesYahoo(sym, range = "1y", interval = "1d") {
+async function candlesYahoo(sym, range = "5y", interval = "1d") {
   const key = `${sym}|${range}|${interval}`;
   if (!yahooCache.has(key)) yahooCache.set(key, requestYahoo(sym, range, interval));
   return yahooCache.get(key);
 }
-async function requestYahooOnce(sym, range = "1y", interval = "1d") {
+async function requestYahooOnce(sym, range = "5y", interval = "1d") {
   const min = interval === "1d" ? 30 : 8;
   for (let t = 0; t < 3; t++) {
     try {
@@ -94,7 +98,7 @@ async function requestYahooOnce(sym, range = "1y", interval = "1d") {
   }
   return null;
 }
-async function requestYahoo(sym, range = "1y", interval = "1d") {
+async function requestYahoo(sym, range = "5y", interval = "1d") {
   const pack = await requestYahooOnce(sym, range, interval);
   if (!pack || interval !== "1d" || !dropsOpenCashBar(sym) || !SESSION_RECOVERY.has(sym)) return pack;
   const expected = expectedLastNyseSession();
@@ -230,7 +234,7 @@ function storedQuotePrice(sym) {
   return null;
 }
 async function yahooLastClose(sym) {
-  const pending = yahooCache.get(`${sym}|1y|1d`);
+  const pending = yahooCache.get(`${sym}|5y|1d`);
   if (!pending) return null;
   const pack = await pending;
   const row = pack && pack.rows && pack.rows.at(-1);
@@ -316,7 +320,7 @@ function rowsUntil(rows, date) {
   while (n > 0 && rows[n - 1].d > date) n--;
   return n === rows.length ? rows : rows.slice(0, n);
 }
-function scorePack(stocks, etfs) {
+function scorePack(stocks, etfs, context = {}) {
   const leg = (label, known, pass, list) => ({ label, pct: coveredPct(list, known, pass) });
   const breadth = [
     leg("> EMA10", (u) => u.ema10 != null, (u) => u.close > u.ema10, stocks),
@@ -339,25 +343,48 @@ function scorePack(stocks, etfs) {
     const strength = ranked.length ? Math.round(avg(ranked)) : 0;
     const thrust = r2(avg(m.map((u) => u.r21)));
     const alive = thrust != null && thrust > -2;
-    return [{ name, strength, thrust, members: m.length, leaders: [...m].sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 3).map((u) => u.t), status: strength >= 60 && thrust > 0 ? "Active" : strength >= 45 && alive ? "Emerging" : "Fading" }];
+    // Ein positiver Monat ist keine nachlassende Phase, auch wenn die Stärke noch niedrig ist.
+    const status = strength >= 60 && thrust > 0 ? "Active" : (strength >= 45 && alive) || (thrust != null && thrust > 0) ? "Emerging" : "Fading";
+    return [{ name, strength, thrust, thrustUnit: "1M", members: m.length, leaders: [...m].sort((a, b) => (b.rs || 0) - (a.rs || 0)).slice(0, 3).map((u) => u.t), status }];
   });
   const stockLegs = [breadth[1].pct, breadth[2].pct].filter((n) => Number.isFinite(n));
   const stockBreadthScore = stockLegs.length ? Math.round(stockLegs.reduce((s, n) => s + n, 0) / stockLegs.length) : null;
   const blendedBreadth = !Number.isFinite(stockBreadthScore) ? etfBreadthScore
     : !Number.isFinite(etfBreadthScore) ? stockBreadthScore
     : Math.round(stockBreadthScore * 0.55 + etfBreadthScore * 0.45);
+  const qqq = context.qqq;
+  const indexBits = qqq ? [qqq.sma50 != null && qqq.close > qqq.sma50, qqq.sma200 != null && qqq.close > qqq.sma200] : [];
+  const indexTrend = indexBits.length === 2 && indexBits.every((bit) => bit !== undefined) && qqq.sma50 != null && qqq.sma200 != null
+    ? (indexBits[0] && indexBits[1] ? 100 : indexBits[0] || indexBits[1] ? 50 : 0)
+    : null;
+  const vix = context.vix;
+  const vixScore = vix > 0 ? (vix < 16 ? 85 : vix < 20 ? 65 : vix < 28 ? 35 : 10) : null;
+  const creditScore = Number.isFinite(context.credit) ? (context.credit > 1 ? 75 : context.credit > -1 ? 50 : 25) : null;
   const comps = [
     { name: "Breadth", value: blendedBreadth },
     { name: "Momentum", value: pct(stocks, (u) => u.r21 > 0) },
     { name: "Narratives", value: narratives.length ? Math.round(pct(narratives, (n) => n.status !== "Fading")) : null },
+    { name: "Indextrend", value: indexTrend },
+    { name: "VIX", value: vixScore },
+    { name: "Kredit", value: creditScore },
     ...(etfBreadthScore != null ? [{ name: "ETF-Breadth", value: etfBreadthScore }] : [])
   ].filter((c) => Number.isFinite(c.value));
   const scored = comps.filter((c) => c.name !== "ETF-Breadth");
   const scoreMean = avg(scored.map((c) => c.value));
   const score = scoreMean == null ? null : Math.round(scoreMean);
-  const state = score == null ? "UNBEKANNT" : [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]].find(([m]) => score >= m)[1];
+  let state = score == null ? "UNBEKANNT" : [[80, "SEHR OFFENSIV"], [65, "OFFENSIV"], [45, "SELEKTIV"], [30, "DEFENSIV"], [0, "RISK OFF"]].find(([m]) => score >= m)[1];
+  const qqqBelow200 = !!(qqq && qqq.sma200 != null && qqq.close < qqq.sma200);
+  if (qqqBelow200 && (state === "OFFENSIV" || state === "SEHR OFFENSIV")) state = "SELEKTIV";
   const topNar = [...narratives].sort((a, b) => b.strength - a.strength)[0];
-  return { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, topNar };
+  return { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, rawState: state, qqqBelow200, topNar };
+}
+
+function confirmRegime(previous, proposed, recentRaw) {
+  if (!previous || previous === "UNBEKANNT") return proposed;
+  if (proposed === previous) return previous;
+  const last = (recentRaw || []).slice(-3);
+  if (last.length >= 3 && last.every((state) => state === proposed)) return proposed;
+  return previous;
 }
 function healthScore(Q, aboveSma200, sma50Breadth, sma200Breadth) {
   const above = (ma) => ma != null && Q.close > ma;
@@ -390,11 +417,35 @@ function finish(out) {
   console.log(`OK ${OUT}: ${U.length} Titel, Regime ${score} ${state}` + (fails ? ` | partial: ${fails} Abrufe fehlgeschlagen` : "") + ` | yahoo=${srcYahoo} twelve=${srcTwelve}`);
 }
 const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, "utf8")) : {};
-const tickers = [...new Set([...Object.values(THEMES).flat(), ...MEGA])];
-const [qqq, ...res] = await pool(["QQQ", ...tickers], candles);
+const customUniverse = !!CFG.themes;
+const listed = customUniverse ? { rows: [], source: "config" } : await loadConstituents({ mock: MOCK, pull });
+const listedByTicker = new Map(listed.rows.map((row) => [row.t, row]));
+const tickers = [...new Set([
+  ...(customUniverse ? [] : listed.rows.map((row) => row.t)),
+  ...Object.values(THEMES).flat(),
+  ...MEGA,
+])];
+const [qqq, ...res] = await pool(["QQQ", ...tickers], candles, MOCK ? 8 : 6);
 if (!qqq) { console.error("QQQ nicht ladbar – data.json bleibt unverändert"); process.exit(1); }
-const stockSeries = tickers.map((t, i) => res[i] && res[i].rows.length > 63 ? { t, name: res[i].name, theme: Object.keys(THEMES).find((k) => THEMES[k].includes(t)) || "Mega Caps", rows: res[i].rows } : null).filter(Boolean);
-const U = rankRs(stockSeries.map((s) => ({ t: s.t, name: s.name, theme: s.theme, ...stats(s.rows) })));
+const stockSeries = tickers.map((t, i) => {
+  if (!res[i] || res[i].rows.length <= 63) return null;
+  const listedRow = listedByTicker.get(t);
+  return {
+    t,
+    name: (listedRow && listedRow.name) || res[i].name || t,
+    theme: themeFor(t, THEMES) || (listedRow && (listedRow.sector || listedRow.index)) || "Mega Caps",
+    market: (listedRow && listedRow.market) || "US",
+    index: (listedRow && listedRow.index) || "",
+    rows: res[i].rows,
+  };
+}).filter(Boolean);
+const scoredStocks = stockSeries.map((s) => ({ t: s.t, name: s.name, theme: s.theme, market: s.market, index: s.index, ...stats(s.rows) }));
+const U = [
+  ...rankRs(scoredStocks.filter((row) => row.market !== "EU")),
+  ...rankRs(scoredStocks.filter((row) => row.market === "EU")),
+];
+const fundamentals = await loadFundamentals(stockSeries.map((row) => row.t), { mock: MOCK || customUniverse, pull, pool });
+const crypto = await loadCryptoScan({ mock: MOCK || customUniverse, pull, pool }) || prev.crypto || null;
 
 const Q = stats(qqq.rows), closes = qqq.rows.map((r) => r.c);
 
@@ -426,13 +477,22 @@ const etfVsSpy = etfRows.filter((e) => e.t !== "SPY" && spyE).map((e) => ({
   aboveSma50: !!(e.sma50 && e.close > e.sma50)
 })).sort((a, b) => (b.rs1m ?? -999) - (a.rs1m ?? -999));
 // ETF-Breadth steckt schon in Breadth (55/45). scorePack mittelt sie nicht ein zweites Mal.
-const { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state, topNar } = scorePack(U, etfRows);
+const vixPack = await candles("^VIX");
+const hygPack = await candles("HYG");
+const lqdPack = await candles("LQD");
+const credit = hygPack && lqdPack ? r2((ret(hygPack.rows.map((row) => row.c), 21) ?? 0) - (ret(lqdPack.rows.map((row) => row.c), 21) ?? 0)) : null;
+const regimeContext = { qqq: Q, vix: vixPack && vixPack.rows.length ? vixPack.rows.at(-1).c : null, credit };
+const { breadth, etfBreadth, etfBreadthScore, narratives, stockBreadthScore, comps, score, state: rawState, qqqBelow200, topNar } = scorePack(U, etfRows, regimeContext);
+let state = rawState;
 const hScore = healthScore(Q, Q.sma200 != null && Q.close > Q.sma200, breadth[2].pct, breadth[3].pct);
 const hState = hScore >= 70 ? "STARK" : hScore >= 45 ? "NEUTRAL" : "SCHWACH";
 const modifiers = [Q.close < Q.ema20 && "UNTER EMA20", Q.atrExt >= 6 && "EXTENDED", Q.r5 > 0 && hScore < 55 && "ERHOLUNG"].filter(Boolean);
 const quality = (u) => u.sma50 != null && u.rs >= T.leaderRs && u.close > u.sma50 ? "Leader" : u.rs != null && u.rs < 40 ? "Laggard" : "Neutral";
-const opportunities = [...U].sort((a, b) => b.rs - a.rs).slice(0, 40).map((u) => ({ ticker: u.t, name: u.name, rs: u.rs, thrust: r2(u.r5), quality: quality(u), narrative: u.theme,
-  structure: [u.fresh && "Fresh", u.atrExt >= T.extAtr && "Extended", u.sma50 && u.close < u.ema20 && u.close > u.sma50 && "Reset", Math.abs(u.dist20) <= 1.5 && u.close > u.sma50 && u.ema10 > u.ema20 && "EMA20 Pullback"].filter(Boolean) }));
+const opportunityRow = (u) => ({ ticker: u.t, name: u.name, rs: u.rs, thrust: r2(u.r5), thrustUnit: "1W", quality: quality(u), narrative: u.theme, market: u.market,
+  structure: [u.fresh && "Fresh", u.atrExt >= T.extAtr && "Extended", u.sma50 && u.close < u.ema20 && u.close > u.sma50 && "Reset", Math.abs(u.dist20) <= 1.5 && u.close > u.sma50 && u.ema10 > u.ema20 && "EMA20 Pullback"].filter(Boolean) });
+const leaders = [...U].sort((a, b) => b.rs - a.rs).slice(0, 40);
+const laggards = [...U].filter((u) => u.rs != null && u.rs < 40).sort((a, b) => a.rs - b.rs).slice(0, 40);
+const opportunities = [...leaders, ...laggards.filter((row) => !leaders.some((lead) => lead.t === row.t))].map(opportunityRow);
 function adr20Of(rows) {
   const tail = rows.slice(-20).filter((row) => row.c > 0 && row.h >= row.l);
   return tail.length >= 10 ? r2(avg(tail.map((row) => (row.h - row.l) / row.c * 100))) : null;
@@ -441,15 +501,26 @@ const scan = stockSeries.map((series) => {
   const u = U.find((row) => row.t === series.t);
   if (!u) return null;
   const closes = series.rows.map((row) => row.c);
+  const fund = fundamentals.get(series.t) || {};
   return {
-    ticker: series.t, name: u.name, theme: u.theme, close: r2(u.close, 2), rs: u.rs, atrExt: r2(u.atrExt),
+    ticker: series.t, name: u.name, theme: u.theme, market: u.market, index: u.index, close: r2(u.close, 2), rs: u.rs, atrExt: r2(u.atrExt),
     perf1m: r2(u.r21), perf3m: r2(u.r63), perf6m: r2(ret(closes, 126)),
     adr: adr20Of(series.rows), vol1w: r2(u.vol1w), avgVol: Math.round(u.avgVol10 || 0), dv: Math.round((u.dv5 || 0) / 1e6),
     distEma20: r2(u.dist20),
     distEma21: u.ema21 ? r2((u.close / u.ema21 - 1) * 100) : null,
     distEma50: u.ema50 ? r2((u.close / u.ema50 - 1) * 100) : null,
     stack: !!(u.ema10 > u.ema20 && u.sma50 && u.ema20 > u.sma50 && u.close > u.sma50),
-    aboveSma50: !!(u.sma50 && u.close > u.sma50)
+    aboveSma50: !!(u.sma50 && u.close > u.sma50),
+    distHigh: u.hi52 ? r2((u.close / u.hi52 - 1) * 100) : null,
+    ...setupFields(series.rows),
+    marketCap: fund.marketCap ?? null,
+    trailingPE: fund.trailingPE == null ? null : r2(fund.trailingPE, 1),
+    forwardPE: fund.forwardPE == null ? null : r2(fund.forwardPE, 1),
+    profitMargin: fund.profitMargin == null ? null : r2(fund.profitMargin * 100, 1),
+    revenueGrowth: fund.revenueGrowth == null ? null : r2(fund.revenueGrowth * 100, 1),
+    earningsGrowth: fund.earningsGrowth == null ? null : r2(fund.earningsGrowth * 100, 1),
+    debtToEquity: fund.debtToEquity == null ? null : r2(fund.debtToEquity, 1),
+    grossMargin: fund.grossMargin == null ? null : r2(fund.grossMargin * 100, 1),
   };
 }).filter(Boolean);
 const screener = U.filter((u) => u.rs >= T.screenRs && u.sma50 && u.close > u.sma50).sort((a, b) => b.rs - a.rs).slice(0, 25).map((u) => ({ ticker: u.t, close: r2(u.close, 2), rs1m: u.rs, atrExt: r2(u.atrExt), distEma20: r2(u.dist20), narrative: u.theme }));
@@ -460,7 +531,7 @@ const liquid = U.filter((u) => u.avgVol10 > T.avgVol);
 const leader = liquid.filter((u) => u.dv5 > T.dvLeader).sort((a, b) => b.r21 - a.r21).slice(0, 20).map(row);
 const themeCount = {}; leader.slice(0, 10).forEach((r) => (themeCount[r.theme] = (themeCount[r.theme] || 0) + 1));
 const potent = liquid.filter((u) => u.dv5 > T.dvOther && u.close > u.ema50 && u.close >= u.ema21 && u.vol1w > T.vol1w).sort((a, b) => b.vol1w - a.vol1w).slice(0, 20).map(row);
-const cand = liquid.filter((u) => u.dv5 > T.dvOther && u.vol1w > T.vol1w), pcs = await pool(cand.map((u) => u.t), pre, 4);
+const cand = liquid.filter((u) => u.dv5 > T.dvOther && u.vol1w > T.vol1w).sort((a, b) => b.vol1w - a.vol1w).slice(0, 40), pcs = await pool(cand.map((u) => u.t), pre, 4);
 const premarket = cand.map((u, i) => ({ ...row(u), premkt: pcs[i] })).filter((r) => r.premkt != null).sort((a, b) => Math.abs(b.premkt) - Math.abs(a.premkt)).slice(0, 15);
 const mega = MEGA.map((t) => U.find((u) => u.t === t)).filter(Boolean).map(row);
 // ETFs: Index- und Sektor-Überblick inkl. Relativstärke gegen SPY
@@ -657,11 +728,15 @@ function historicalHealth(date) {
 }
 // Regime-Lücken wie bisher aus 1y-Kerzen nachrechnen; live publizierte Werte bleiben unverändert.
 function snapshot(date) {
-  const stocks = rankRs(stockSeries.map((s) => {
+  const scored = stockSeries.map((s) => {
     const rows = rowsUntil(s.rows, date);
     if (rows.length <= 63) return null;
-    return { t: s.t, name: s.name, theme: s.theme, ...stats(rows) };
-  }).filter(Boolean));
+    return { t: s.t, name: s.name, theme: s.theme, market: s.market, ...stats(rows) };
+  }).filter(Boolean);
+  const stocks = [
+    ...rankRs(scored.filter((row) => row.market !== "EU")),
+    ...rankRs(scored.filter((row) => row.market === "EU")),
+  ];
   const etfs = etfSeries.map((s) => {
     const rows = rowsUntil(s.rows, date);
     if (rows.length <= 40) return null;
@@ -669,9 +744,13 @@ function snapshot(date) {
   }).filter(Boolean);
   const qRows = rowsUntil(qqq.rows, date);
   if (stocks.length < 10 || qRows.length <= 60) return null;
-  const snap = scorePack(stocks, etfs);
+  const vRows = vixPack ? rowsUntil(vixPack.rows, date) : [];
+  const hRows = hygPack ? rowsUntil(hygPack.rows, date) : [];
+  const lRows = lqdPack ? rowsUntil(lqdPack.rows, date) : [];
+  const creditDay = hRows.length > 21 && lRows.length > 21 ? r2((ret(hRows.map((row) => row.c), 21) ?? 0) - (ret(lRows.map((row) => row.c), 21) ?? 0)) : null;
+  const snap = scorePack(stocks, etfs, { qqq: stats(qRows), vix: vRows.length ? vRows.at(-1).c : null, credit: creditDay });
   return {
-    date, source: "backfill", method: METHOD, regime: snap.score, state: snap.state, ...historicalHealth(date),
+    date, source: "backfill", method: METHOD, regime: snap.score, state: snap.state, rawState: snap.rawState, ...historicalHealth(date),
     breadth: snap.stockBreadthScore, etfBreadth: snap.etfBreadthScore,
     topTheme: snap.topNar ? snap.topNar.name : null, topThemeStr: snap.topNar ? snap.topNar.strength : null
   };
@@ -684,6 +763,27 @@ const history = [...pastDates.map((date) => {
   if (!qDates.has(date)) return h || null;
   return snapshot(date) || h || null;
 }).filter(Boolean), histPoint].sort((a, b) => a.date.localeCompare(b.date));
+{
+  let confirmed = null;
+  const raws = [];
+  for (const point of history) {
+    if (point === histPoint) break;
+    const kept = stored.get(point.date);
+    const raw = point.rawState || point.state;
+    raws.push(raw);
+    if (kept && (kept.source == null || kept.method === METHOD)) {
+      confirmed = point.state;
+      continue;
+    }
+    point.rawState = raw;
+    point.state = confirmRegime(confirmed, raw, raws);
+    confirmed = point.state;
+  }
+}
+const priorRaw = history.filter((point) => point.date < sessionDate).slice(-2).map((point) => point.rawState || point.state);
+state = confirmRegime(prev.regime && prev.regime.state, rawState, [...priorRaw, rawState]);
+histPoint.state = state;
+histPoint.rawState = rawState;
 const priorPoint = [...history].reverse().find((point) => point.date < sessionDate && point.method === METHOD && Number.isFinite(point.regime));
 const dayRef = priorPoint ? { date: priorPoint.date, score: priorPoint.regime } : { date: sessionDate, score };
 const changes = [];
@@ -736,8 +836,8 @@ const tape = keepSection("tape", () => {
 }, (prev.health && prev.health.tape) || emptyTape);
 
 const out = ({
-  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, partial: fails > 0, failed: fails, quoteExtra, quoteMiss, quoteFallback, quoteRoll, quoteSymbols: { fallback: [...fallbackSymbols], roll: [...rollSymbols] }, sectionFallback, sectionKept, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
-  changes, history, earnings, quotes,
+  meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, universeSource: listed.source, universeUs: U.filter((row) => row.market !== "EU").length, universeEu: U.filter((row) => row.market === "EU").length, partial: fails > 0, failed: fails, quoteExtra, quoteMiss, quoteFallback, quoteRoll, quoteSymbols: { fallback: [...fallbackSymbols], roll: [...rollSymbols] }, sectionFallback, sectionKept, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
+  changes, history, earnings, quotes, crypto,
   // Eine Liste: ETFs nur mit Kurs, Aktien zusätzlich mit den Setup-Feldern. scan entfällt.
   universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => {
     const base = { ticker: u.t, name: u.name, price: r2(u.close, 2), d1: r2(u.r1, 2), w1: r2(u.r5, 2) };
@@ -747,7 +847,7 @@ const out = ({
     return { ...base, close: base.price, ...fields };
   }),
   regime: {
-    score, state, delta: score - dayRef.score, dayRef, components: comps,
+    score, state, rawState, qqqBelow200, confirmDays: 3, delta: score - dayRef.score, dayRef, components: comps,
     tacticalMap: [{ min: 80, level: "strong-offensive" }, { min: 65, level: "offensive" }, { min: 45, level: "selective" }, { min: 30, level: "defensive" }, { min: 0, level: "risk-off" }],
     stockBreadth: breadth,
     etfBreadth,

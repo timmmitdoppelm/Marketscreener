@@ -156,6 +156,15 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await page.locator("#oppFilters [data-filter='leaders']").click();
   await expect(page.locator("#oppFilters [data-filter='leaders']")).toHaveClass(/active/);
   expect(await page.locator("#opportunitiesTable tbody tr").count()).toBeLessThanOrEqual(oppAll);
+  await page.locator("#oppFilters [data-filter='laggards']").click();
+  await expect(page.locator("#opportunitiesTable")).toContainText("Laggard");
+  await expect(page.locator("#cryptoScanTable tbody tr")).toHaveCount(40);
+  await expect(page.locator("#regimeMixHint")).toContainText("3 gleichen Tagen");
+  await page.locator("#screenerTable [data-detail]").first().click();
+  await expect(page.locator("#tickerDetail")).toBeVisible();
+  await expect(page.locator("#tickerDetailBody")).toContainText("EMA9");
+  await expect(page.locator("#tickerDetailBody")).toContainText("Marktkapitalisierung");
+  expect(await fits(page)).toBe(true);
 
   await page.locator("[data-scr-tab='momentum']").click();
   await expect(page.locator("#scrPanelMomentum")).toBeVisible();
@@ -229,8 +238,15 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await page.locator("#jnEntry").fill("100");
   await page.locator("#jnStop").fill("90");
   await page.locator("#jnQty").fill("5");
+  await page.locator("#jnExit").fill("120");
+  await page.locator("#jnExitDate").fill("2026-12-29");
+  await page.locator("#jnFees").fill("2");
+  await page.locator("#jnPartialQty").fill("2");
+  await page.locator("#jnPartialPx").fill("110");
   await page.locator("#jnSave").click();
   await expect(page.locator("#jnTable")).toContainText("NVDA");
+  await expect(page.locator("#jnTable")).toContainText("2026-12-29");
+  await expect(page.locator("#jnTable")).toContainText("+1,56R");
   await expect(page.locator("#jnTrades")).not.toHaveText("—");
 
   await page.locator("#chatOpen").click();

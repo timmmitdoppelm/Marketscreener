@@ -53,6 +53,8 @@ function stopFill(bar, stop) {
   return bar.o <= stop ? bar.o : stop;
 }
 
+const COST_R = 0.1;
+
 function tradeOf(rows, index, event, hold) {
   const day = rows[index];
   const next = rows[index + 1];
@@ -60,7 +62,7 @@ function tradeOf(rows, index, event, hold) {
   const fill = next.o >= day.h ? next.o : day.h;
   const risk = fill - day.l;
   if (!(risk > 0)) return null;
-  const asR = (price) => round((price - fill) / risk, 2);
+  const asR = (price) => round((price - fill) / risk - COST_R, 2);
   const stopped = (bar, days, peak) => {
     const exit = stopFill(bar, day.l);
     return { ...event, fill: round(fill, 2), exit: round(exit, 2), r: asR(exit), mfe: peak == null ? 0 : asR(peak), days, reason: "stop" };
@@ -173,6 +175,9 @@ export function scanEpisodic(seriesList, options = {}) {
     recent: shown.slice(0, 25),
     marketDays: marketDates.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6),
     backtest: {
+      costR: COST_R,
+      sessions: Math.max(0, ...((seriesList || []).map((series) => (series.rows || []).length))),
+      survivorsOnly: true,
       video: summarize(video),
       qulla: summarize(qulla),
       longer: longer.map((bucket) => ({ sessions: bucket.sessions, video: summarize(bucket.video), qulla: summarize(bucket.qulla) }))

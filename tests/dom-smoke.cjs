@@ -229,6 +229,14 @@ async function boot(data, savedCalculator, nowIso, url = "http://localhost/") {
   ok(!/^0 Treffer/.test(p.t("momCount")), "Martin Leader findet Titel mit Umsatz und Volumen");
   p.click("#momQulla3mBtn");
   ok(p.$("#momAdr20").value === "5" && p.$("#momRs").value === "90", "3M-Leader setzt ADR 5 und RS 90");
+  p.click("#oppFilters [data-filter='laggards']");
+  ok([...p.d.querySelectorAll("#opportunitiesTable tbody tr")].some((tr) => /Laggard/.test(tr.textContent)), "Laggards-Filter zeigt schwache Titel");
+  const detailLink = p.$("#screenerTable [data-detail]");
+  ok(!!detailLink, "Screener-Ticker ist anklickbar");
+  if (detailLink) { p.click(detailLink); ok(!p.$("#tickerDetail").hidden && /EMA9/.test(p.t("tickerDetailBody")), "Detailseite zeigt Setup und Fundamentaldaten"); }
+  ok(p.d.querySelectorAll("#cryptoScanTable tbody tr").length >= 30, "Krypto-Screener zeigt mindestens 30 Coins");
+  p.click("#momBaseBtn");
+  ok(/Base|Treffer|Titel/.test(p.t("momCount")), "Enge-Base-Preset läuft");
   const missing = await boot(null);
   ok(!!missing.$("#mlStats") && /USIC 2024/.test(missing.t("mlStats")) && !!missing.$("#qqPrimary") && /Daten nicht erreichbar|nicht erreichbar|Platzhalter|Keine data.json/.test(missing.t("mlBoard") + missing.d.body.textContent), "Karten ohne data.json");
   missing.w.close();

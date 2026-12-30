@@ -17,6 +17,14 @@ icons, run `npm run build:shell`. `npm ci` points Git at `.githooks`, so a
 commit rewrites that hash and stops if the files still need staging. The
 deploy step runs the same smoke check before it packages the site.
 
+The universe is the S&P 500, the Nasdaq 100 and the DAX. Relative strength
+is ranked separately for the US and for Europe. A ticker opens a detail
+card with EMA9, a tight base, drying volume, anchored VWAP and Yahoo
+fundamentals. The crypto screener lists the 40 largest coins. Token unlock
+dates have no free source; circulating supply against total supply is only
+a dilution hint. The episodic backtest subtracts 0.1R per trade and cannot
+include delisted names, so it stays limited to today's index members.
+
 The screener tab **Episodic Pivot** lists gaps of at least 10% from the
 snapshot, with the buy stop at the gap day's high and the sell stop at its
 low. A second card on the Qullamaggie section opens the same tab. The
@@ -49,10 +57,10 @@ If no contract matches, the quote is marked `continuous`. When that miss falls i
 
 - **A normal push to `main`** packages the current site and checked-in data
   without calling the market APIs.
-- **A scheduled `update-data` run** covers the extended market week in both
-  winter and summer time, from Sunday 21:00 New York through Friday 20:00.
-  The session script still skips closed hours, including the evening before
-  a full NYSE holiday. A **manual** `update-data` run refreshes
+- **A scheduled `update-data` run** happens on weekdays before the US open
+  (12:00 and 13:00 UTC) and after the cash close (20:30 and 21:30 UTC), so
+  winter and summer time are both covered. The stock filters use daily closes.
+  The session script still skips weekends and NYSE holidays. A **manual** `update-data` run refreshes
   by default; uncheck **Refresh market data before deploying** to simply
   publish the current `main`. The optional `FINNHUB_KEY` and `TWELVE_DATA_KEY`
   secrets are available only to the data generator step. `GEMINI_API_KEY` is
@@ -77,8 +85,8 @@ If no contract matches, the quote is marked `continuous`. When that miss falls i
   can therefore be ahead of the live site after a later deployment failure.
 - After deployment, the workflow retries the public `data.json` request
   until the bytes match the artifact or the retry limit is reached. The
-  independent `verify-pages` schedule still checks age (30 hours during
-  the extended market week, 80 hours otherwise), reports partial data,
+  independent `verify-pages` schedule still checks age (72 hours during
+  the extended market week, 96 hours otherwise), reports partial data,
   and warns when futures quotes missed a candle or used a fallback.
   To run the age check locally: `npm run verify:pages`.
 
