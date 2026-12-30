@@ -111,20 +111,20 @@ function dataSource(pack, tags) {
 
 function tickerParts(records, pack) {
   const parts = [];
-  const tags = ["02 Regime"];
+  const tags = ["04 Regime"];
   for (const rec of records) {
     const who = rec.name ? rec.ticker + " (" + rec.name + ")" : rec.ticker;
     parts.push(text(who + "."));
     if (rec.atrExt == null || rec.dist == null) {
       parts.push(text(rec.ticker + " hat im Screener keine ATR-Extension und keinen EMA-Abstand. Eine Einstiegszone nach den Regeln dieser Seite nenne ich deshalb nicht."));
     } else {
-      tags.push("06 Screener");
+      tags.push("08 Screener");
       const theme = rec.theme ? ", Thema " + rec.theme : "";
       parts.push(text("Screener: Schluss " + num(rec.close, 2) + ", RS " + num(rec.rs, 0) + ", ATR-Extension " + num(rec.atrExt, 1) + ", Abstand zur EMA20 " + num(rec.dist, 1) + " %" + theme + "."));
       parts.push(text(zoneSentence(rec)));
     }
     if (rec.quality || rec.structure.length) {
-      tags.push("05 Opportunities");
+      tags.push("07 Opportunities");
       const bits = [];
       if (rec.quality) bits.push("Qualität " + rec.quality);
       if (rec.structure.length) bits.push("Struktur " + rec.structure.join(", "));
@@ -140,7 +140,7 @@ function ruleParts(pack) {
   return [
     text("Eine Kaufzone ist hier keine Empfehlung. Einstiegsnah heißt auf dieser Seite: ATR-Extension höchstens 5 und Abstand zur EMA20 innerhalb von 3 %. Über 8 bei der ATR-Extension gilt als gedehnt."),
     text(regimeLine(pack)),
-    dataSource(pack, ["06 Screener"]),
+    dataSource(pack, ["08 Screener"]),
   ];
 }
 
@@ -149,7 +149,7 @@ function nearParts(index) {
   const line = rows.length
     ? "Einstiegsnah nach den Regeln dieser Seite: " + rows.map((rec) => rec.ticker).join(", ") + "."
     : "Im aktuellen Screener ist kein Titel zugleich einstiegsnah (ATR-Extension höchstens 5 und Abstand zur EMA20 innerhalb von 3 %).";
-  return [text(line), text(regimeLine(index.pack)), dataSource(index.pack, ["02 Regime", "06 Screener"])];
+  return [text(line), text(regimeLine(index.pack)), dataSource(index.pack, ["04 Regime", "08 Screener"])];
 }
 
 function themeParts(index, question) {
@@ -157,12 +157,12 @@ function themeParts(index, question) {
   const low = question.toLowerCase();
   const matched = narratives.filter((item) => item.name && low.includes(String(item.name).toLowerCase()));
   const list = matched.length ? matched : narratives;
-  if (!list.length) return [text("Im Datenstand stehen keine Narrative."), dataSource(index.pack, ["04 Narratives"])];
+  if (!list.length) return [text("Im Datenstand stehen keine Narrative."), dataSource(index.pack, ["06 Narratives"])];
   const lines = list.slice(0, 8).map((item) => {
     const leaders = (item.leaders || []).slice(0, 3).join(", ");
     return item.name + ": " + (STATUS[item.status] || item.status || "—") + ", Stärke " + num(item.strength, 0) + ", " + num(item.members, 0) + " Namen" + (leaders ? ", vorne " + leaders : "") + ".";
   });
-  return [text(lines.join(" ")), dataSource(index.pack, ["04 Narratives"])];
+  return [text(lines.join(" ")), dataSource(index.pack, ["06 Narratives"])];
 }
 
 function healthParts(pack) {
@@ -170,7 +170,7 @@ function healthParts(pack) {
   const mods = (health.modifiers || []).join(", ");
   return [
     text("Index Health steht auf " + num(health.score, 0) + " (" + (health.state || "—") + ")" + (mods ? ", Hinweis " + mods : "") + "."),
-    dataSource(pack, ["03 Index Health"]),
+    dataSource(pack, ["05 Index Health"]),
   ];
 }
 
@@ -193,11 +193,11 @@ function localParts(index, question) {
   const list = has(words, "welche", "liste", "zeig", "screener");
   if (entry && has(words, "was ist", "was bedeutet", "regel")) return ruleParts(index.pack);
   if (has(words, "index health", "indexhealth", "marktgesundheit")) return healthParts(index.pack);
-  if (has(words, "regime", "marktlage", "risk on", "risk off")) return [text(regimeLine(index.pack)), dataSource(index.pack, ["02 Regime"])];
+  if (has(words, "regime", "marktlage", "risk on", "risk off")) return [text(regimeLine(index.pack)), dataSource(index.pack, ["04 Regime"])];
   if (has(words, "narrativ", "narrative", "themen", "thema") || (index.pack.narratives || []).some((item) => item.name && low.includes(String(item.name).toLowerCase()))) return themeParts(index, question);
   if (entry && list) return nearParts(index);
   if (entry) {
-    return [text("Dazu habe ich im Datenstand keinen passenden Titel. Eine Einstiegszone gibt es hier nur für Namen aus dem Screener, und nur nach den Regeln dieser Seite."), dataSource(index.pack, ["06 Screener"])];
+    return [text("Dazu habe ich im Datenstand keinen passenden Titel. Eine Einstiegszone gibt es hier nur für Namen aus dem Screener, und nur nach den Regeln dieser Seite."), dataSource(index.pack, ["08 Screener"])];
   }
   return null;
 }

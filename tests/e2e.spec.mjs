@@ -28,7 +28,7 @@ test("Die Sektionsleiste folgt dem Bereich im Blick", async ({ page }) => {
     window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - nav - 8);
   }, id);
   await expect.poll(current).toBe("#overview");
-  for (const [id, num] of [["health", "03"], ["screener", "06"], ["calculator", "07"], ["journal", "12"]]) {
+  for (const [id, num] of [["health", "05"], ["screener", "08"], ["calculator", "09"], ["journal", "14"]]) {
     await go(id);
     await expect.poll(current).toBe("#" + id);
     await expect(page.locator("#jumpLive")).toContainText(num);
@@ -273,13 +273,13 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
   };
   const offline = await ask("Hat " + ticker + " eine Kaufzone?");
   await expect(offline.data).toContainText("einstiegsnah");
-  await expect(offline.data).toContainText("02 Regime");
-  await expect(offline.data).toContainText("06 Screener");
+  await expect(offline.data).toContainText("04 Regime");
+  await expect(offline.data).toContainText("08 Screener");
   await expect(offline.web).toContainText("Gemini-Key");
   expect(modelCalls).toBe(0);
   await page.evaluate(() => localStorage.setItem("pulse_gemini", "AIzaTestKey0123456789abcd"));
   const online = await ask("Hat " + ticker + " eine Kaufzone?");
-  await expect(online.data).toContainText("06 Screener");
+  await expect(online.data).toContainText("08 Screener");
   await expect(online.web).toContainText("Im Web gibt es dazu einen Hinweis.");
   await expect(online.web).toContainText("<img src=x onerror=alert(1)>");
   await expect(online.web).toContainText("Quelle: Internet");
@@ -290,7 +290,7 @@ test("Der Chat trennt Datenstand und Internet", async ({ page }) => {
   expect(modelCalls).toBe(1);
   const coin = await ask("Hat Bitcoin eine Kaufzone?");
   await expect(coin.data).toContainText("keinen passenden Titel");
-  await expect(coin.data).toContainText("Quelle: Datenstand 06 Screener");
+  await expect(coin.data).toContainText("Quelle: Datenstand 08 Screener");
   const fit = await page.evaluate(() => {
     const panel = document.querySelector("#chatPanel").getBoundingClientRect();
     const button = document.querySelector("#chatOpen").getBoundingClientRect();

@@ -66,6 +66,8 @@ export function validate(d) {
     else for (const key of ["fallback", "roll"]) if (flags[key] != null && (!Array.isArray(flags[key]) || flags[key].some((symbol) => typeof symbol !== "string"))) e.push(`meta.quoteSymbols.${key}`);
   }
   if (d.crypto != null && (!is(d.crypto, "object") || !Array.isArray(d.crypto.coins))) e.push("crypto.coins: erwartet array");
+  if (d.crypto && d.crypto.desk != null && (!is(d.crypto.desk, "object") || !Array.isArray(d.crypto.desk.assets))) e.push("crypto.desk.assets: erwartet array");
+  if (d.macro != null && (!is(d.macro, "object") || !Array.isArray(d.macro.tiles) || typeof d.macro.summary !== "string")) e.push("macro: erwartet tiles und summary");
   if (d.universe != null && !Array.isArray(d.universe)) e.push("universe: erwartet array");
   if (Array.isArray(d.universe)) d.universe.forEach((row, i) => {
     if (!row || typeof row.ticker !== "string") { e.push(`universe[${i}]: erwartet Titel mit ticker`); return; }

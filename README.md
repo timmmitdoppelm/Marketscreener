@@ -20,7 +20,7 @@ deploy step runs the same smoke check before it packages the site.
 The universe is the S&P 500, the Nasdaq 100 and the DAX. Relative strength
 is ranked separately for the US and for Europe. A ticker opens a detail
 card with EMA9, a tight base, drying volume, anchored VWAP and Yahoo
-fundamentals. The crypto screener lists the 40 largest coins. Token unlock
+fundamentals. The Marktlage tab sits second and reads money supply, yields, the Fed funds future and the ECB from the snapshot. The Krypto tab shows dominance, market cap without Bitcoin, Fear and Greed, and Bitcoin, Ether plus ten altcoins with a seven-day market-cap change as a flow hint. The crypto screener lists the 40 largest coins. Playbook texts live on playbook-martin.html, playbook-qulla.html and playbook-gcr.html. Token unlock
 dates have no free source; circulating supply against total supply is only
 a dilution hint. The episodic backtest subtracts 0.1R per trade and cannot
 include delisted names, so it stays limited to today's index members.

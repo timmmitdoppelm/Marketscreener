@@ -1,5 +1,5 @@
-const V = "pulse-623ff236", DATA_WAIT_MS = 3500;
-const SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js?v=" + V, "chat.js?v=" + V];
+const V = "pulse-86fbbc2a", DATA_WAIT_MS = 3500;
+const SHELL = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "app.js?v=" + V, "chat.js?v=" + V, "playbooks.css", "playbooks.js", "playbook-martin.html", "playbook-qulla.html", "playbook-gcr.html"];
 function retired(name) {
   return name !== V && (/^pulse-[0-9a-f]{8}$/.test(name) || /^pulse-v\d+$/.test(name));
 }

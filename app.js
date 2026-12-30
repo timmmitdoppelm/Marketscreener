@@ -1,5 +1,5 @@
 // Pulse Dashboard – App-Logik (ausgelagert für strikte CSP)
-(function(){var g=function(i){return parseFloat(document.getElementById(i).value)||0},o=document.getElementById("rkOut"),implied=document.getElementById("rkImplied"),f=function(v){return v.toFixed(2).replace(".",",")+" %"},one=function(v){return v.toFixed(1).replace(".",",")+" %"};function u(){o.textContent="Geplant: "+f(g("rkPos")*g("rkStop")/100)+" des Kontos · bei Gap: "+f(g("rkPos")*g("rkGap")/100);if(!implied)return;var stop=g("rkStop"),risk=g("rkRisk");if(!(stop>0)){implied.textContent="Aus Risiko und Stop ergibt sich eine Position von —";return}var pos=risk/stop*100,note="Aus Risiko und Stop ergibt sich eine Position von "+one(pos)+" des Kontos";if(pos>35)note+=" · über 35 % (Luk-Short-Cap, C)";else if(pos>30)note+=" · über 30 % overnight (Qullamaggie, P)";implied.textContent=note}["rkPos","rkStop","rkGap","rkRisk"].forEach(function(i){var el=document.getElementById(i);if(el)el.addEventListener("input",u)});u()})();
+(function(){var g=function(i){var el=document.getElementById(i);return el?parseFloat(el.value)||0:0},o=document.getElementById("rkOut"),implied=document.getElementById("rkImplied"),f=function(v){return v.toFixed(2).replace(".",",")+" %"},one=function(v){return v.toFixed(1).replace(".",",")+" %"};function u(){if(!o)return;o.textContent="Geplant: "+f(g("rkPos")*g("rkStop")/100)+" des Kontos · bei Gap: "+f(g("rkPos")*g("rkGap")/100);if(!implied)return;var stop=g("rkStop"),risk=g("rkRisk");if(!(stop>0)){implied.textContent="Aus Risiko und Stop ergibt sich eine Position von —";return}var pos=risk/stop*100,note="Aus Risiko und Stop ergibt sich eine Position von "+one(pos)+" des Kontos";if(pos>35)note+=" · über 35 % (Luk-Short-Cap, C)";else if(pos>30)note+=" · über 30 % overnight (Qullamaggie, P)";implied.textContent=note}["rkPos","rkStop","rkGap","rkRisk"].forEach(function(i){var el=document.getElementById(i);if(el)el.addEventListener("input",u)});u()})();
 
 (function () {
   "use strict";
@@ -1370,6 +1370,98 @@
       <tr><td>Nettomarge / Bruttomarge</td><td>${fmtPct(row && row.profitMargin, 1)} / ${fmtPct(row && row.grossMargin, 1)}</td><td>Verschuldung</td><td>${row && row.debtToEquity != null ? fmtPrice(row.debtToEquity, 1) : "—"}</td></tr>
     </tbody></table></div><p class="hint">Setup-Werte aus den Tagesschlusskursen. Fundamentaldaten von Yahoo, ohne Gewähr. Keine Anlageberatung.</p>`;
     box.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function fmtMacro(value, unit) {
+    if (value == null || !Number.isFinite(+value)) return "—";
+    const n = +value;
+    if (unit === "Landeswährung") return n.toLocaleString("de-DE", { notation: "compact", maximumFractionDigits: 1 });
+    const digits = Math.abs(n) >= 100 ? 1 : 2;
+    return n.toLocaleString("de-DE", { maximumFractionDigits: digits, minimumFractionDigits: unit === "%" || unit === "Pp." ? 2 : 0 }) + (unit ? " " + unit : "");
+  }
+  function drawSeries(id, rows) {
+    paintCanvas($("#" + id), 160, (ctx, w, h) => {
+      const pts = (rows || []).filter((row) => row && Number.isFinite(row.v));
+      if (pts.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Reihe", 12, 28); return; }
+      const ys = pts.map((row) => row.v);
+      const y = yMap([ys], 10, h - 28);
+      const xs = pts.map((_, i) => 8 + i / (pts.length - 1) * (w - 16));
+      strokeSeries(ctx, xs, ys.map((v) => y(v)), "#6ee7b7", 1.5);
+    });
+  }
+  function renderMacro() {
+    const box = $("#macroTiles");
+    if (!box) return;
+    const macro = DATA && DATA.macro;
+    if (!macro || !Array.isArray(macro.tiles) || !macro.tiles.length) {
+      box.innerHTML = `<div class="tile"><div class="tile-label">Marktlage</div><div class="tile-value">—</div><div class="tile-state">Kein Stand</div></div>`;
+      return;
+    }
+    if ($("#macroSummary")) $("#macroSummary").textContent = macro.summary || "";
+    box.innerHTML = macro.tiles.map((tile) => {
+      const change = tile.change == null ? "—" : ((tile.change > 0 ? "+" : "") + String(tile.change).replace(".", ",") + (tile.changeLabel ? " · " + tile.changeLabel : ""));
+      return `<div class="tile"><div class="tile-label">${esc(tile.label)}</div><div class="tile-value">${esc(fmtMacro(tile.value, tile.unit))}</div><div class="tile-state">${esc(change)}</div><div class="tile-state">${esc(tile.hint || "")}</div></div>`;
+    }).join("");
+    if ($("#macroNotes")) $("#macroNotes").innerHTML = (macro.notes || []).map((note) => `<li><span>${esc(note)}</span></li>`).join("") || `<li class="muted">Keine Einordnung.</li>`;
+    if ($("#macroMissing")) $("#macroMissing").textContent = macro.missing && macro.missing.length ? "Nicht geladen: " + macro.missing.join(", ") + "." : "";
+    const series = macro.series || {};
+    drawSeries("macroM2", series.m2);
+    drawSeries("macroTnx", series.tnx);
+    drawSeries("macroCurve", series.curve);
+    drawSeries("macroDxy", series.dxy);
+  }
+  function fmtCap(value) {
+    if (value == null || !Number.isFinite(+value)) return "—";
+    const n = +value;
+    if (Math.abs(n) >= 1e12) return (n / 1e12).toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " Bio. $";
+    if (Math.abs(n) >= 1e9) return (n / 1e9).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mrd. $";
+    return n.toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " $";
+  }
+  function renderCryptoDesk() {
+    const tiles = $("#cryptoTiles");
+    const assets = $("#cryptoAssets");
+    if (!tiles || !assets) return;
+    const desk = DATA && DATA.crypto && DATA.crypto.desk;
+    if (!desk) {
+      tiles.innerHTML = `<div class="tile"><div class="tile-label">Krypto</div><div class="tile-value">—</div><div class="tile-state">Kein Stand</div></div>`;
+      assets.innerHTML = "";
+      return;
+    }
+    const fear = desk.fear || {};
+    tiles.innerHTML = [
+      ["BTC-Dominanz", desk.dominanceBtc == null ? "—" : fmtPrice(desk.dominanceBtc, 2) + " %", "CoinGecko"],
+      ["ETH-Dominanz", desk.dominanceEth == null ? "—" : fmtPrice(desk.dominanceEth, 2) + " %", "CoinGecko"],
+      ["Marktkapitalisierung", fmtCap(desk.totalCap), desk.capChange24 == null ? "24h —" : "24h " + fmtPct(desk.capChange24, 1)],
+      ["Ohne Bitcoin", fmtCap(desk.capExBtc), "ohne BTC und ETH " + fmtCap(desk.capExBtcEth)],
+      ["Fear and Greed", fear.value == null ? "—" : String(fear.value), (fear.label || "—") + " · Kryptomarkt"],
+      ["Volumen 24h", desk.volChange24 == null ? "—" : fmtPct(desk.volChange24, 1), "Änderung"],
+    ].map(([label, value, state]) => `<div class="tile"><div class="tile-label">${esc(label)}</div><div class="tile-value">${esc(value)}</div><div class="tile-state">${esc(state)}</div></div>`).join("");
+    if ($("#cryptoDeskHint")) $("#cryptoDeskHint").textContent = desk.note || "";
+    const stables = desk.stables || {};
+    if ($("#cryptoStable")) $("#cryptoStable").textContent = `${fmtCap(stables.cap)} · 7 Tage ${stables.change7 == null ? "—" : fmtPct(stables.change7, 1)}. ${stables.note || ""}`;
+    const charts = desk.charts || {};
+    drawSeries("cryptoDomChart", charts.dominance);
+    drawSeries("cryptoExChart", charts.capExBtc);
+    drawSeries("cryptoFearChart", charts.fear || fear.series);
+    assets.innerHTML = (desk.assets || []).map((asset) => {
+      const funding = asset.funding == null ? "—" : (asset.funding * 100).toFixed(3).replace(".", ",") + " %";
+      return `<article class="crypto-asset"><h3>${esc(asset.symbol)} <span class="muted">${esc(asset.name)}</span></h3>
+        <p>${fmtPrice(asset.price, asset.price >= 100 ? 2 : 4)} · 1T ${fmtPct(asset.perf1, 1)} · 7T ${fmtPct(asset.perf7, 1)} · 30T ${fmtPct(asset.perf30, 1)}</p>
+        <p>Fear and Greed ${asset.fear == null ? "—" : asset.fear} · ${esc(asset.fearLabel || "—")} · gilt für den Kryptomarkt</p>
+        <p>${esc(asset.flow || "unklar")} ${asset.flowPct == null ? "" : fmtPct(asset.flowPct, 1)} · Volumen 7T ${asset.volChange7 == null ? "—" : fmtPct(asset.volChange7, 1)} · Funding ${funding}</p>
+        <canvas class="macro-chart" data-coin-chart="${esc(asset.symbol)}" role="img" aria-label="Kurs ${esc(asset.symbol)}"></canvas></article>`;
+    }).join("");
+    (desk.assets || []).forEach((asset) => {
+      const canvas = assets.querySelector(`[data-coin-chart="${asset.symbol}"]`);
+      if (!canvas) return;
+      paintCanvas(canvas, 120, (ctx, w, h) => {
+        const pts = (asset.chart || []).filter((row) => row && Number.isFinite(row.v));
+        if (pts.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Kein Chart", 12, 24); return; }
+        const ys = pts.map((row) => row.v);
+        const y = yMap([ys], 8, h - 20);
+        const xs = pts.map((_, i) => 6 + i / (pts.length - 1) * (w - 12));
+        strokeSeries(ctx, xs, ys.map((v) => y(v)), "#60a5fa", 1.5);
+      });
+    });
   }
   function renderCryptoScan() {
     const body = $("#cryptoScanTable tbody");
@@ -2745,7 +2837,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       if (Array.isArray(META.holidays) && META.holidays.length && META.holidays.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) activeHol = META.holidays;
       UNIVERSE = Array.isArray(j.universe) ? j.universe : [];
       if (!DEMO) {
-        DATA = { ...FALLBACK, meta: j.meta, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], universe: UNIVERSE, martin: j.martin || null, episodic: j.episodic || null, momentumMap: j.momentumMap || null, crypto: j.crypto || null };
+        DATA = { ...FALLBACK, meta: j.meta, changes: j.changes, history: Array.isArray(j.history) ? j.history : [], regime: j.regime, health: j.health, narratives: j.narratives, opportunities: j.opportunities, screener: j.screener, scan: Array.isArray(j.scan) ? j.scan : [], universe: UNIVERSE, martin: j.martin || null, episodic: j.episodic || null, momentumMap: j.momentumMap || null, crypto: j.crypto || null, macro: j.macro || null };
         STATIC_Q = j.quotes; MARTIN = j.martin || null; EARN = j.earnings || null;
       }
       return true;
@@ -2760,7 +2852,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       if (status) status.textContent = "Daten nicht erreichbar";
       return;
     }
-    ["overview", "regime", "health", "narratives", "opportunities", "screener"].forEach((id) => {
+    ["overview", "makro", "krypto", "regime", "health", "narratives", "opportunities", "screener"].forEach((id) => {
       const h = $("#" + id + " .section-header"); if (!h) return;
       let b = h.querySelector(".snapshot-badge");
       if (!b) {
@@ -2770,7 +2862,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       b.className = "badge snapshot-badge " + (DEMO || SNAPSHOT_OFFLINE || META.partial || (Date.now() - Date.parse(META.generated)) / 36e5 > staleHoursLimit() ? "offline" : "live");
       b.textContent = DEMO ? "DEMO-DATEN" : "Stand " + berlinStamp(META.generated);
     });
-    [renderExecutive, renderRegime, renderHealth, renderNarratives, renderOpportunities, renderScreener, renderEpisodic, renderAnalyses, renderMartin, renderEarnRadar, renderCryptoScan, renderAlarms].forEach((fn) => {
+    [renderExecutive, renderMacro, renderCryptoDesk, renderRegime, renderHealth, renderNarratives, renderOpportunities, renderScreener, renderEpisodic, renderAnalyses, renderMartin, renderEarnRadar, renderCryptoScan, renderAlarms].forEach((fn) => {
       try { fn(); } catch (err) { console.error(fn.name, err); }
     });
   }
@@ -2904,7 +2996,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-623ff236";
+        const SHELL_V = "pulse-86fbbc2a";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";
@@ -2980,11 +3072,11 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       });
     }
     drawPlaybookCharts();
-    { let t; const redraw = () => { clearTimeout(t); t = setTimeout(() => { drawChart(); drawHist(); drawOverviewCharts(); drawPlaybookCharts(); }, 150); };
+    { let t; const redraw = () => { clearTimeout(t); t = setTimeout(() => { drawChart(); drawHist(); drawOverviewCharts(); drawPlaybookCharts(); renderMacro(); renderCryptoDesk(); }, 150); };
       window.addEventListener("resize", redraw);
       if (window.ResizeObserver) {
         const watch = new ResizeObserver(redraw);
-        ["qqqChart", "breadthChart", "impulseChart", "mcclellanChart", "regimeHist", "mlUsicChart", "mlStopChart", "qqMilestoneChart", "qqExpectancyChart"].forEach((id) => {
+        ["qqqChart", "breadthChart", "impulseChart", "mcclellanChart", "regimeHist", "mlUsicChart", "mlStopChart", "qqMilestoneChart", "qqExpectancyChart", "macroM2", "macroTnx", "macroCurve", "macroDxy", "cryptoDomChart", "cryptoExChart", "cryptoFearChart"].forEach((id) => {
           const el = document.getElementById(id);
           if (el && el.parentElement) watch.observe(el.parentElement);
         });

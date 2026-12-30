@@ -5,6 +5,7 @@ import { validate } from "./schema.mjs";
 const publicFiles = [
   "index.html", "app.js", "chat.js", "data.json", "manifest.webmanifest", "sw.js",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png",
+  "playbook-martin.html", "playbook-qulla.html", "playbook-gcr.html", "playbooks.css", "playbooks.js",
 ];
 
 try {

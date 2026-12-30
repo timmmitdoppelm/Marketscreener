@@ -1,0 +1,29 @@
+:root {
+  --bg: #0a0a0b; --bg-card: #121214; --bg-hover: #1a1a1e;
+  --border: #222228; --text: #e8e8ed; --text-muted: #8b8b9a; --text-dim: #8a8a99;
+  --accent: #6ee7b7; --blue: #60a5fa; --radius: 10px;
+  --font: system-ui, sans-serif; --mono: ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 16px 64px; background: var(--bg); color: var(--text); font-family: var(--font); line-height: 1.5; }
+a { color: var(--accent); }
+h1 { font-size: 24px; margin: 8px 0 12px; }
+.back { margin: 0 0 8px; }
+.card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+.card h3 { font-size: 12px; font-weight: 600; color: var(--text-muted); margin: 0 0 14px; text-transform: uppercase; letter-spacing: .04em; }
+.card h4 { font-size: 11px; font-weight: 600; color: var(--text-muted); margin: 18px 0 10px; text-transform: uppercase; }
+.hint { font-size: 12px; color: var(--text-dim); margin-top: 8px; }
+.muted { color: var(--text-muted); }
+.change-list { list-style: none; display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; }
+.change-list li { display: flex; gap: 8px; align-items: flex-start; }
+.tag, .structure-tag { font-size: 11px; font-weight: 600; padding: 2px 5px; border-radius: 3px; background: var(--bg-hover); color: var(--text-muted); }
+.play-why { border-left: 3px solid var(--blue); background: rgba(96, 165, 250, .12); padding: 10px 12px; border-radius: 8px; margin: 10px 0 0; font-size: 13px; line-height: 1.55; }
+.play-table, .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.play-table th, .play-table td, .data-table th, .data-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+.play-chart { width: 100%; display: block; margin-top: 10px; }
+.table-wrap { overflow-x: auto; }
+.calc-row { display: grid; gap: 10px; margin-top: 10px; }
+.calc-row.two-col { grid-template-columns: 1fr 1fr; }
+label { font-size: 12px; color: var(--text-muted); }
+input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-family: var(--mono); font-size: 14px; padding: 9px 12px; }
+@media (max-width: 560px) { .calc-row.two-col { grid-template-columns: 1fr; } body { padding: 16px 12px 48px; } }

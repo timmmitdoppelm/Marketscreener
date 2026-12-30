@@ -13,6 +13,7 @@ import { loadConstituents } from "./constituents.mjs";
 import { setupFields } from "./setups.mjs";
 import { loadFundamentals } from "./fundamentals.mjs";
 import { loadCryptoScan } from "./crypto-scan.mjs";
+import { loadMacro } from "./macro.mjs";
 import { buildMomentumMap } from "./momentum-map.mjs";
 import { FUTURES, appendSessionClose, cashSessionClose, closeOnDate, dropsOpenCashBar, futureQuoteReturns, monthlySymbols, quarterlySymbols, rollInWindow, selectContract } from "./quote-returns.mjs";
 import { buildTape } from "./tape.mjs";
@@ -446,6 +447,7 @@ const U = [
 ];
 const fundamentals = await loadFundamentals(stockSeries.map((row) => row.t), { mock: MOCK || customUniverse, pull, pool });
 const crypto = await loadCryptoScan({ mock: MOCK || customUniverse, pull, pool }) || prev.crypto || null;
+const macro = await loadMacro({ mock: MOCK || customUniverse, pull }) || prev.macro || null;
 
 const Q = stats(qqq.rows), closes = qqq.rows.map((r) => r.c);
 
@@ -837,7 +839,7 @@ const tape = keepSection("tape", () => {
 
 const out = ({
   meta: { generated: new Date().toISOString(), demo: MOCK, method: METHOD, holidays: nyseHolidays(), source: MOCK ? "MOCK" : (srcTwelve && srcYahoo ? "Yahoo + Twelve Data" : srcTwelve ? "Twelve Data" : "Yahoo Finance (inoffiziell)"), universe: U.length, universeSource: listed.source, universeUs: U.filter((row) => row.market !== "EU").length, universeEu: U.filter((row) => row.market === "EU").length, partial: fails > 0, failed: fails, quoteExtra, quoteMiss, quoteFallback, quoteRoll, quoteSymbols: { fallback: [...fallbackSymbols], roll: [...rollSymbols] }, sectionFallback, sectionKept, providers: { yahoo: srcYahoo, twelve: srcTwelve } },
-  changes, history, earnings, quotes, crypto,
+  changes, history, earnings, quotes, crypto, macro,
   // Eine Liste: ETFs nur mit Kurs, Aktien zusätzlich mit den Setup-Feldern. scan entfällt.
   universe: [...U, ...E].filter((u, i, a) => a.findIndex((x) => x.t === u.t) === i).map((u) => {
     const base = { ticker: u.t, name: u.name, price: r2(u.close, 2), d1: r2(u.r1, 2), w1: r2(u.r5, 2) };

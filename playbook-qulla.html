@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Qullamaggie Playbook</title>
+<meta name="referrer" content="no-referrer" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'" />
+<link rel="stylesheet" href="playbooks.css" />
+</head>
+<body>
+<p class="back"><a href="./">Zurück zum Dashboard</a></p>
+<h1>Qullamaggie Playbook</h1>
+<p class="hint">Ausgelagerter Playbook-Text. Keine Anlageberatung.</p>
+
+    <div class="card" style="margin-bottom:16px"><h3>Faktencheck &amp; Quellenstatus</h3><p class="hint"><b>Stufenmodell:</b> P = eigener Blog (8.1.2021, samt seinen Antworten), A = Buch „Market Wizards: The Next Generation“ (2026, Zusammenfassung), B = Interview/Streams (Selbstaussage), C = Drittquelle, E = Eigenrechnung. Winrate, Risiko und Positionsgröße sind Selbstangaben. Nichts davon ist von dieser Seite unabhängig geprüft; Kontomeilensteine und Wettbewerbsstände stammen aus Buch- bzw. Veranstalterangaben. Die Seite zeigt Interpretationen, keine amtlichen Regeln. Keine Finanzberatung.</p></div>
+    <div class="card" style="margin-bottom:16px">
+      <h3>Kernprinzip</h3>
+      <p style="font-size:14px;line-height:1.6;color:var(--text-muted)">
+        Nur die <strong style="color:var(--text)">stärksten 1–2 % der Aktien</strong> (1/3/6 Monate Performance).
+        Drei Setups: <strong style="color:var(--text)">Breakout</strong> nach enger Base, <strong style="color:var(--text)">Episodic Pivot</strong> (Gap auf News),
+        <strong style="color:var(--text)">Parabolic Short</strong> nach vertikaler Extension.
+        Entry über Opening-Range-High, Stop am Tagestief ≤ 1× ADR, Partial nach 3–5 Tagen, Trail am 10-/20-EMA.
+        Typische Winrate ~25–30 % — Edge über asymmetrische Gewinner und enges Risiko.
+      </p>
+    </div>
+
+    <div class="exec-tiles" style="margin-bottom:16px">
+      <div class="tile">
+        <div class="tile-label">Risiko / Trade</div>
+        <div class="tile-value" style="font-size:22px">0,25–1 %</div>
+        <div class="tile-state">oft 0,5 % oder weniger (A) · Blog 0,25–1 % (P)</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Position-Gewicht</div>
+        <div class="tile-value" style="font-size:22px">10–20 %</div>
+        <div class="tile-state">max. 30 % overnight pro Name (P)</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Stop-Regel</div>
+        <div class="tile-value" style="font-size:20px">LOD ≤ 1× ADR</div>
+        <div class="tile-state">sonst Trade skippen</div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Trail / Exit</div>
+        <div class="tile-value" style="font-size:18px">10 / 20 EMA</div>
+        <div class="tile-state">Partial 3–5 Tage · Close unter MA</div>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Breakout (Hauptsetup)</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Prior Move 30–100 %+ in 1–3 Monaten</span></li>
+          <li><span class="tag">2</span><span>Base 2 Wochen–2 Monate: eng, höhere Tiefs, Volumen trocknet aus</span></li>
+          <li><span class="tag">3</span><span>Kurs „surft“ steigende 10- &amp; 20-EMA (oft nahe 50-SMA)</span></li>
+          <li><span class="tag">4</span><span>Entry: Break Opening-Range-High (1/5/60 min) oder Daily-Breakout</span></li>
+          <li><span class="tag">5</span><span>Stop: Tagestief, nicht breiter als ADR/ATR</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Episodic Pivot (EP)</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Gap ≥ ~10 % auf echtem Katalysator (Earnings, Guidance, FDA…)</span></li>
+          <li><span class="tag">2</span><span>Sehr hohes Volumen (oft Vielfaches des Durchschnitts)</span></li>
+          <li><span class="tag">3</span><span>Ideal: zuvor 3–6 Monate seitwärts / vernachlässigt</span></li>
+          <li><span class="tag">4</span><span>Starke Sales/EPS-Wachstum + großer Beat bevorzugt</span></li>
+          <li><span class="tag">5</span><span>Stop = Tagestief. Eine ADR-Obergrenze nennt der Blog nur für Breakouts (nie breiter als ATR/ADR). 1–1,5× ADR bei EPs ist hier eine Näherung (C).</span></li>
+        </ul>
+        <p class="hint" style="margin:10px 0 0">Die messbare Fassung steht im Screener unter Episodic Pivot: Gap, Volumen, ADR, Buy- und Sell-Stop, plus der Backtest auf den Tagesreihen dieses Universums.</p>
+      </div>
+      <div class="card">
+        <h3>Parabolic Short</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Vertikale Extension: Large Caps +50–100 %, Small Caps +300–1.000 %, mindestens 3–5 Tage in Folge (P)</span></li>
+          <li><span class="tag">2</span><span>Mehrere Up-Days in Folge, weit über den MAs. Auch Parabolic Long nach −50–60 % (P)</span></li>
+          <li><span class="tag">3</span><span>Entry erst bei Bruch: OR-Low / erste rote 5‑min / Failed Bounce VWAP</span></li>
+          <li><span class="tag">4</span><span>Stop: Tagshoch oder VWAP-Reclaim</span></li>
+          <li><span class="tag">5</span><span>Zielzone oft 10-/20-EMA (R:R häufig 5–10×)</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Scan &amp; Filter</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Top 1–2 % nach 1M / 3M / 6M Performance</span></li>
+          <li><span class="tag">2</span><span>ADR oft ≥ ~4–5 % (Bewegung muss den Trade „tragen“)</span></li>
+          <li><span class="tag">3</span><span>Liquidität: typ. ≥ ~$2–3M durchschnittlicher Dollar-Volume</span></li>
+          <li><span class="tag">4</span><span>10 EMA &gt; 20 EMA &gt; 50 SMA (Sekundärquellen-Regel). Kullamägi selbst: Aktie „surft“ die 10-/20-Tage-Linie, „manchmal“ die 50-Tage-Linie; die 200-Tage-Linie sei „nicht so wichtig“ (P). Eine harte 50-MA-Regel nennt er nicht.</span></li>
+          <li><span class="tag">5</span><span>Marktfilter: in schwachen Phasen weniger / keine Trades</span></li>
+        </ul>
+        <p class="hint" style="margin:10px 0 0">ADR, Dollar-Umsatz, der EMA-Stapel und die 1-/3-/6-Monats-Rendite stehen in der Strength-Liste. Der Button setzt dieselben Schwellen im Momentum-Tab: ADR ab 4 %, Umsatz ab 3 Mio. $, EMA10 über EMA20 über SMA50, RS ab 80. ADR 4 % ist eine Näherung; Kullamägi nennt im Blog nur „hohe ADR“, Sekundärquellen 4–5 %. RS 80 ist das obere Fünftel des jeweiligen Marktes, USA und Europa getrennt. Ein Move-Kennzeichen heißt: 1M oder 3M mindestens +30 %.</p>
+      </div>
+    </div>
+
+    <div class="tables-grid" style="margin-bottom:16px">
+      <div class="card">
+        <h3>Gewinn- &amp; Risikomanagement</h3>
+        <ul class="change-list" style="margin:0">
+          <li><span class="tag">1</span><span>Teilverkauf und Stop auf Einstand: beide Formulierungen stehen in der Karte „Exit, Positionszahl, Skalierung“.</span></li>
+          <li><span class="tag">2</span><span>Rest trailen: erster Close unter 10- oder 20-EMA</span></li>
+          <li><span class="tag">3</span><span>Stop getroffen = sofort raus, nicht verhandeln</span></li>
+          <li><span class="tag">4</span><span>Positionsgröße = Risiko-$ ÷ Stopdistanz</span></li>
+          <li><span class="tag">5</span><span>Winrate ~25–30 % reicht, wenn Gewinner groß sind</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" id="qqPrimary" style="margin-bottom:16px"><h3>Rahmen aus der Primärquelle</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>Nie mehr als 30 % des Kontos über Nacht in einer Aktie/einem ETF; intraday mehr möglich (kein Gaprisiko) <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">2</span><span>Meist 10–20 % je Position; Risiko meist 0,25–1 %, selten mehr; bei kleinen Konten früher 0,5–1,5 % <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">3</span><span>Breakout: Scan der stärksten 1–2 % über 1/3/6 Monate; Konsolidierung meist 2 Wochen bis 2 Monate; Stop = Tagestief, nie breiter als ATR/ADR (ADR 5 % = max. 5 %) <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">4</span><span>Einstieg: Opening-Range-High (1/5/60 Min.) oder Daily-Breakout; nicht antizipieren; Marktorders („Limit-Orders sind für Leute, die einen guten Breakout verpassen wollen“, sinngemäß) <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">5</span><span>Exit Blog: 1/3–1/2 nach 3–5 Tagen, Stop auf Einstand; Rest bis zum ersten Schlusskurs unter 10-Tage (Anfänger/schnelle Aktien) oder 20-Tage <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">6</span><span>EP: Gap ≥ 10 %, sehr großes Volumen (oft das Durchschnittsvolumen in den ersten 15–30 Minuten), bei Earnings starke Wachstumszahlen und deutlicher Beat; Aktie idealerweise 3–6 Monate nicht gelaufen. Lernzeit laut Blog 4–8 Berichtssaisons (1–2 Jahre) <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">7</span><span>Parabolic: Large Caps +50–100 %, Small Caps +300–1.000 %, mindestens 3–5 Tage in Folge; Short am Opening-Range-Low, erster roter 5-Min-Kerze oder Scheitern am VWAP; Stop Tageshoch/VWAP-Reclaim; Ziel 10-/20-Tage-Linie; Chance 5–10:1; auch Parabolic Long nach −50–60 % <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">8</span><span>Chance Breakout/EP: 5–20× das Risiko, teils 30–50× <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">9</span><span>Weitere Antworten: 200-Tage-Linie „nicht so wichtig“, Free Float „kaum relevant“, keine Optionen, in Flauten „weniger oder keine Trades“, Margin „muss man verdienen“, Scans wöchentlich <span class="structure-tag">P</span></span></li>
+      </ul>
+      <p class="hint">P: qullamaggie.com, „My 3 timeless setups…“, 8.1.2021, aktualisiert 28.4.2021, samt seinen Antworten. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="qqMarket" style="margin-bottom:16px"><h3>Marktphase &amp; Auswahl</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>Beste Zeit für Breakouts: kurz nach einer Marktkorrektur (5–15 %) in einen Auf- oder Seitwärtsmarkt. In fallenden Märkten Cash, weniger Trades, kleinere Größe <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2</span><span>Tagesbewegung des Index ist egal, der Gesamttrend nicht. Einzel- und Gruppenaktien haben Vorrang vor dem Index <span class="structure-tag">B</span> <span class="structure-tag">P</span></span></li>
+        <li><span class="tag">3</span><span>Relative Stärke: Aktien, die in der Korrektur halten („Tennisball unter Wasser“), sind die Kandidaten <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">4</span><span>Linearität: Anstieg +30–100 %, geordneter Rücksetzer (oft ca. ein Drittel), Abpraller an 10-/20-Tage-Linie, höhere Tiefs, engere Spanne <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">5</span><span>Scan im Interview zusätzlich 12 und 18 Monate; Dollar-Volumen als Dünnheits-Check <span class="structure-tag">B</span> <span class="structure-tag">P</span></span></li>
+      </ul>
+      <p class="hint">B: Chat With Traders 2021, Notizen Kyna Kosling 2025, TraderLion. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="qqExit" style="margin-bottom:16px"><h3>Exit, Positionszahl, Skalierung</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">1</span><span>Teilverkauf: Blog 1/3–1/2 nach 3–5 Tagen (P); Interview ca. 20–25 % in den ersten Schub, „variiert stark“ (B). Beide anzeigen, nicht vereinheitlichen <span class="structure-tag">P</span> <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">2</span><span>Intraday-Unterschreitung der 10-/20-Tage-Linie ignorieren, 10–15 Minuten vor Schluss entscheiden; absoluter Stop bleibt <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">3</span><span>Nicht über Earnings halten ohne großes Gewinnpolster <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">4</span><span>Nach Stop wieder einsteigen, wenn das Hoch erneut fällt; Nachkauf nur als neues Setup nach ein bis zwei Monaten <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">5</span><span>15–20 Positionen ideal, 20–30 in langer Hausse; bei ca. 30 Positionen folgte laut ihm jedes Mal eine Marktkorrektur („privater Indikator“) <span class="structure-tag">B</span></span></li>
+        <li><span class="tag">6</span><span>Prozentuales Risiko bleibt konstant, Dollar-Risiko wächst mit dem Konto (nicht dauernd entnehmen) <span class="structure-tag">B</span></span></li>
+      </ul>
+      <p class="hint">Blog 8.1.2021 (P) und Interview (B). Keine der beiden Teilverkauf-Angaben wird gestrichen. Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="qqExpectancy" style="margin-bottom:16px"><h3>Statistik &amp; Erwartungswert</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">B</span><span>Trefferquote: 2019 ca. 25 %, 2020 ca. 35 %, sonst 25–30 %; Großteil des Geldes aus 10–20 % der Trades <span class="structure-tag">B</span></span></li>
+      </ul>
+      <div class="table-wrap" style="margin-top:12px"><table class="play-table"><thead><tr><th>Ø Gewinner</th><th>E bei 27 % und Verlust −1R</th></tr></thead><tbody>
+        <tr><td>2,0R</td><td>−0,19R</td></tr>
+        <tr><td>2,7R</td><td>0,00R</td></tr>
+        <tr><td>3,0R</td><td>+0,08R</td></tr>
+        <tr><td>4,0R</td><td>+0,35R</td></tr>
+        <tr><td>6,0R</td><td>+0,89R</td></tr>
+        <tr><td>10,0R</td><td>+1,97R</td></tr>
+      </tbody></table></div>
+      <p class="hint">Break-even-R je Trefferquote (E): 22,2 % → 3,5R; 27 % → 2,7R; 35 % → 1,9R. Formel E = p·W − (1−p)·L.</p>
+      <div class="play-why">Unter ca. 2,7R im Schnitt ist die Methode bei 27 % ein langsamer Verlust. Verluste müssen einheitlich klein sein, Gewinner müssen über die gleitende Linie laufen.</div>
+      <canvas id="qqExpectancyChart" class="play-chart" role="img" aria-label="Erwartungswert über den durchschnittlichen Gewinner für Trefferquoten 22,2, 27 und 35 Prozent"></canvas>
+      <div class="calc-row two-col" style="margin-top:12px">
+        <div><label for="exWin">Trefferquote (%)</label><input type="number" id="exWin" value="27" step="0.1" min="0" max="100" /></div>
+        <div><label for="exAvgR">Ø Gewinner (R)</label><input type="number" id="exAvgR" value="3" step="0.1" min="0" /></div>
+      </div>
+      <div class="calc-row two-col">
+        <div><label for="exLoss">Ø Verlust (R)</label><input type="number" id="exLoss" value="1" step="0.1" min="0" /></div>
+        <div><label for="exN">Verluste in Folge (n)</label><input type="number" id="exN" value="10" step="1" min="1" /></div>
+      </div>
+      <p style="font-family:var(--mono);font-size:14px;margin-top:8px" id="exOut"></p>
+      <p class="hint">Selbstangaben zur Trefferquote (B). Die Tabelle und der Rechner sind Eigenrechnung (E). Keine Finanzberatung.</p>
+    </div>
+    <div class="card" id="qqLessons" style="margin-bottom:16px"><h3>2021/22 und Lehren</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">A</span><span>Kontomeilensteine: ca. 5 Tsd. $ (2011), ca. 3,5 Mio. $ (Jan. 2020), ca. 36 Mio. $ (Dez. 2020), ca. 105 Mio. $ (Nov. 2021), ca. 45 Mio. $ (Mitte 2022) <span class="structure-tag">A</span></span></li>
+        <li><span class="tag">A</span><span>2022: Marktfilter (10-Tage über 20-Tage-Schnitt des Index) ignoriert, ca. 60 Mio. $ abgegeben (≈ −57 %, E), etwa die Hälfte Rücklauf offener Gewinne, der Rest viele kleine Verluste <span class="structure-tag">A</span> <span class="structure-tag">E</span></span></li>
+        <li><span class="tag">B</span><span>Eigene Selbstkritik: Übertrading und Übergehen der Sell-Regeln bleiben seine Schwächen <span class="structure-tag">B</span></span></li>
+      </ul>
+      <div class="play-why">Das System war nicht kaputt, es wurde im falschen Marktregime gehandelt. Nach sehr guten Läufen: kleiner werden, Margin abbauen.</div>
+      <canvas id="qqMilestoneChart" class="play-chart" role="img" aria-label="Kontostand, laut Market Wizards: The Next Generation"></canvas>
+      <p class="hint">Kontostand, laut Market Wizards: The Next Generation (A). Die −57 % sind Eigenrechnung aus 60 von etwa 105 Mio. $ (E). Keine Finanzberatung.</p>
+    </div>
+    
+
+    <div class="card">
+      <h3>Abgrenzung &amp; Hinweise</h3>
+      <ul class="change-list" style="margin:0">
+        <li><span class="tag">!</span><span>Öffentliche Regeln aus Blog/Streams/Interviews – keine private Orderbuch-Statistik</span></li>
+        <li><span class="tag">!</span><span>Winrate niedrig; Edge hängt an wenigen großen Gewinnern und Disziplin am Stop</span></li>
+        <li><span class="tag">!</span><span>In Bärenmärkten / schwachen Phasen deutlich weniger Trades</span></li>
+        <li><span class="tag">!</span><span>Nicht identisch mit Martin Luk – andere Setups, ähnliche Risiko-Idee (enger Stop)</span></li>
+      </ul>
+      <p class="hint" style="margin-top:12px">
+        Rekonstruktion aus öffentlich beschriebenen Regeln (u. a. Setups Breakout / EP / Parabolic, ADR-Stop, Opening Range).
+        Keine Finanzberatung. Eigenes Risiko.
+      </p>
+    </div>
+    
+<script src="playbooks.js"></script>
+</body>
+</html>

@@ -6,7 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const TEXT = ["index.html", "app.js", "chat.js", "manifest.webmanifest"];
+const TEXT = ["index.html", "app.js", "chat.js", "manifest.webmanifest", "playbooks.css", "playbooks.js", "playbook-martin.html", "playbook-qulla.html", "playbook-gcr.html"];
 const BIN = ["icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 
 function normalize(name, text) {

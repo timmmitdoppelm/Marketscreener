@@ -1,3 +1,9 @@
+## 2026-12-30 – Marktlage, Krypto-Desk und ausgelagerte Playbooks
+
+- Der Tab Marktlage steht direkt nach dem Überblick. Er zeigt Geldmenge, Staatsanleihen, den Fed-Funds-Future, den EZB-Einlagensatz und weitere Marktgrößen aus dem Datenstand.
+- Der Tab Krypto zeigt Bitcoin-Dominanz, die Marktkapitalisierung ohne Bitcoin, Ether und die Top-10-Altcoins. Fear and Greed gilt für den Kryptomarkt. Zufluss und Abfluss sind die Änderung der Marktkapitalisierung über sieben Tage.
+- Die langen Playbook-Texte liegen auf eigenen Seiten. Checklisten, Boards und Charts bleiben auf der Hauptseite.
+
 ## 2026-12-30 – Universum, Setups und ruhigeres Regime
 
 - Das Universum ist S&P 500, Nasdaq 100 und DAX. RS wird in den USA und in Europa getrennt gerankt. Laggards stehen in den Opportunities, und „seit dem Tief“ misst die letzten 20 Sitzungen.

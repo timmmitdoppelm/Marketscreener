@@ -114,7 +114,7 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   }
   expect(await fits(page)).toBe(true);
 
-  for (const id of ["regime", "health", "narratives", "opportunities", "screener", "calculator", "tools", "martin", "qulla", "gcr", "journal"]) {
+  for (const id of ["makro", "krypto", "regime", "health", "narratives", "opportunities", "screener", "calculator", "tools", "martin", "qulla", "gcr", "journal"]) {
     await page.locator(`#jumpNav a[href="#${id}"]`).click();
     await expect.poll(() => page.evaluate(() => document.querySelector("#jumpNav a[aria-current='true']")?.getAttribute("href"))).toBe("#" + id);
     const visible = await page.locator(`#jumpNav a[href="#${id}"]`).evaluate((el) => {
@@ -158,7 +158,10 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   expect(await page.locator("#opportunitiesTable tbody tr").count()).toBeLessThanOrEqual(oppAll);
   await page.locator("#oppFilters [data-filter='laggards']").click();
   await expect(page.locator("#opportunitiesTable")).toContainText("Laggard");
+  await expect(page.locator("#macroTiles .tile").first()).toBeVisible();
+  await expect(page.locator("#cryptoAssets .crypto-asset")).toHaveCount(12);
   await expect(page.locator("#cryptoScanTable tbody tr")).toHaveCount(40);
+  await expect(page.locator("details.play-long")).toHaveCount(0);
   await expect(page.locator("#regimeMixHint")).toContainText("3 gleichen Tagen");
   await page.locator("#screenerTable [data-detail]").first().click();
   await expect(page.locator("#tickerDetail")).toBeVisible();
