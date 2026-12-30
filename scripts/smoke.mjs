@@ -276,8 +276,11 @@ if (!d.opportunities.some((row) => row.quality === "Laggard")) fail("Laggards fe
 if (!d.crypto || !Array.isArray(d.crypto.coins) || d.crypto.coins.length < 30) fail("Krypto-Screener fehlt");
 if (!d.crypto.desk || !Array.isArray(d.crypto.desk.assets) || d.crypto.desk.assets.length < 12 || d.crypto.desk.capExBtc == null) fail("Krypto-Desk fehlt");
 if (!d.crypto.desk.brief || typeof d.crypto.desk.brief.summary !== "string" || !d.crypto.desk.brief.summary.includes("Keine Anlageberatung") || !Array.isArray(d.crypto.desk.brief.news) || d.crypto.desk.brief.breadth.length < 4) fail("Krypto-Lage fehlt");
+if (!d.crypto.desk.brief.onchain || !d.crypto.desk.brief.summary.includes("MVRV") || !Array.isArray(d.crypto.desk.brief.onchain.gaps) || d.crypto.desk.brief.onchain.gaps.length < 3) fail("Krypto-On-Chain fehlt");
 {
-  const { parseFlowCsv, buildBriefText } = await import("./crypto-brief.mjs");
+  const { parseFlowCsv, buildBriefText, weeklyMacd } = await import("./crypto-brief.mjs");
+  const weeks = weeklyMacd(Array.from({ length: 280 }, (_, i) => ({ d: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), v: 40000 + i * 15 })));
+  if (!weeks || weeks.macd == null || weeks.signal == null) fail("Wochen-MACD fehlt");
   const parsed = parseFlowCsv("date,IBIT_usd,net_usd\n2026-12-18,18600000,12600000\n2026-12-29,-14100000,-12700000\n");
   if (parsed.length !== 2 || parsed[0].d !== "2026-12-18" || parsed[0].v !== 12.6 || parsed[1].v !== -12.7) fail("ETF-Zeile falsch gelesen: " + JSON.stringify(parsed));
   const text = buildBriefText({ breadth: [{ symbol: "BTC", perf7: -1.2 }], flows: { btc: { week: -902.4 }, eth: { week: 47.7 } }, liquidations: [{ symbol: "BTC", longUsd: 1, shortUsd: 2 }], openInterest: [{ symbol: "BTC", change7: -3 }], fear: { value: 12, label: "Extreme Fear" } });

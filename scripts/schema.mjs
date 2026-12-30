@@ -70,6 +70,7 @@ export function validate(d) {
   if (d.crypto && d.crypto.desk && d.crypto.desk.brief != null) {
     const brief = d.crypto.desk.brief;
     if (!is(brief, "object") || typeof brief.summary !== "string" || !Array.isArray(brief.news) || !Array.isArray(brief.breadth)) e.push("crypto.desk.brief: erwartet summary, news und breadth");
+    if (is(brief, "object") && brief.onchain != null && (!is(brief.onchain, "object") || typeof brief.onchain.note !== "string" || !Array.isArray(brief.onchain.gaps))) e.push("crypto.desk.brief.onchain: erwartet note und gaps");
   }
   if (d.macro != null && (!is(d.macro, "object") || !Array.isArray(d.macro.tiles) || typeof d.macro.summary !== "string")) e.push("macro: erwartet tiles und summary");
   if (d.universe != null && !Array.isArray(d.universe)) e.push("universe: erwartet array");

@@ -1,3 +1,8 @@
+## 2026-12-30 – Krypto-On-Chain
+
+- Der Krypto-Tab zeigt MVRV, den daraus abgeleiteten realisierten Preis, den Börsenbestand, den Börsen-Nettofluss, das Angebot im Gewinn und Verlust, realisierte Verluste, die Stablecoin-Supply-Ratio, Bitfinex-Longs und den Wochen-MACD.
+- Wallet-Kohorten, Langfristhalter, Stablecoin-Bestände auf Börsen und die Liquidationskarte haben keine freie Tagesquelle und stehen als Lücke. Keine Anlageberatung.
+
 ## 2026-12-30 – Krypto-Tageslage
 
 - Der Krypto-Tab beginnt mit einer Tageslage: Breite von Bitcoin, Ether, Solana, Chainlink, Aave und XRP, Flüsse der US-Spot-ETFs, OKX-Liquidationen, offenes Interesse, Makro-Kacheln und Schlagzeilen mit Quelle.

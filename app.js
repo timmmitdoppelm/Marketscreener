@@ -1482,10 +1482,45 @@
     }).join("");
     if ($("#cryptoBriefHint")) $("#cryptoBriefHint").textContent = [brief.note || "", brief.missing && brief.missing.length ? "Nicht geladen: " + brief.missing.join(", ") + "." : ""].filter(Boolean).join(" ");
     const news = $("#cryptoNews");
+    renderCryptoOnchain(brief.onchain);
     if (news) news.innerHTML = (brief.news || []).map((item) => {
       const when = item.published ? new Date(item.published).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "ohne Zeit";
       return `<article><h4><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a></h4><p>${esc(item.source || "")} · ${esc(when)} Berlin</p><p>${esc(item.summary || "")}</p></article>`;
     }).join("") || `<p class="hint">Keine Schlagzeilen im Datenstand.</p>`;
+  }
+  function renderCryptoOnchain(chain) {
+    const summary = $("#cryptoOnchainSummary");
+    if (!summary) return;
+    if (!chain) {
+      summary.textContent = "Die On-Chain-Lage fehlt in diesem Datenstand.";
+      return;
+    }
+    const btc = (value) => value == null || !Number.isFinite(+value) ? "—" : Math.round(+value).toLocaleString("de-DE") + " BTC";
+    const tiles = [
+      ["MVRV", chain.mvrv && chain.mvrv.value != null ? chain.mvrv.value.toLocaleString("de-DE", { maximumFractionDigits: 3 }) : "—", chain.asOf ? "Stand " + chain.asOf : "Coin Metrics"],
+      ["Realisierter Preis", chain.realizedPrice == null ? "—" : Math.round(chain.realizedPrice).toLocaleString("de-DE") + "\u00a0$", "Kurs geteilt durch MVRV"],
+      ["Börsenbestand", btc(chain.exchangeReserve && chain.exchangeReserve.value), chain.exchangeReserve && chain.exchangeReserve.change7 != null ? "7 Tage " + fmtPct(chain.exchangeReserve.change7, 1) : "Coin Metrics"],
+      ["Börsen-Nettofluss", chain.exchangeNet && chain.exchangeNet.last != null ? ((chain.exchangeNet.last > 0 ? "+" : "") + Math.round(chain.exchangeNet.last).toLocaleString("de-DE") + " BTC") : "—", "Zufluss minus Abfluss"],
+      ["Angebot im Gewinn", chain.supplyProfitShare == null ? "—" : chain.supplyProfitShare.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " %", chain.supplyProfit && chain.supplyProfit.asOf ? "Stand " + chain.supplyProfit.asOf : "bitcoin-data"],
+      ["Realisierte Verluste", chain.realizedLoss && chain.realizedLoss.value != null ? ((chain.realizedLoss.value > 0 ? "+" : "") + (chain.realizedLoss.value / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + "\u00a0Mio.\u00a0$") : "—", chain.realizedLoss && chain.realizedLoss.asOf ? "Stand " + chain.realizedLoss.asOf : "bitcoin-data"],
+      ["Stablecoin-Supply-Ratio", chain.ssr && chain.ssr.value != null ? chain.ssr.value.toLocaleString("de-DE", { maximumFractionDigits: 2 }) : "—", "BTC-Marktkapitalisierung / USDT+USDC"],
+      ["Bitfinex-Longs", btc(chain.bitfinexLong && chain.bitfinexLong.value), chain.bitfinexLong && chain.bitfinexLong.change7 != null ? "7 Tage " + fmtPct(chain.bitfinexLong.change7, 1) : "Margin-Position"],
+      ["Wochen-MACD", chain.weekly ? (chain.weekly.above ? "über Signal" : "unter Signal") : "—", chain.weekly ? (chain.weekly.rising ? "Histogramm steigt" : "Histogramm fällt") + " · Woche bis " + chain.weekly.week : "12 / 26 / 9"],
+    ];
+    $("#cryptoOnchainTiles").innerHTML = tiles.map(([label, value, state]) => `<div class="tile"><div class="tile-label">${esc(label)}</div><div class="tile-value">${esc(value)}</div><div class="tile-state">${esc(state)}</div></div>`).join("");
+    summary.textContent = [
+      chain.mvrv && chain.mvrv.value != null ? "MVRV " + chain.mvrv.value.toLocaleString("de-DE", { maximumFractionDigits: 3 }) : "",
+      chain.flash ? "Der letzte Börsentag kann noch revidiert werden." : "",
+      "Keine Anlageberatung.",
+    ].filter(Boolean).join(" ");
+    drawSeries("cryptoReserveChart", chain.exchangeReserve && chain.exchangeReserve.series);
+    paintBars("cryptoNetflowChart", chain.exchangeNet && chain.exchangeNet.series);
+    drawSeries("cryptoMvrvChart", chain.mvrv && chain.mvrv.series);
+    drawSeries("cryptoProfitChart", chain.supplyProfit && chain.supplyProfit.series);
+    drawSeries("cryptoSsrChart", chain.ssr && chain.ssr.series);
+    paintBars("cryptoMacdChart", chain.weekly && chain.weekly.series);
+    if ($("#cryptoOnchainHint")) $("#cryptoOnchainHint").textContent = chain.note || "";
+    if ($("#cryptoOnchainGaps")) $("#cryptoOnchainGaps").textContent = chain.gaps && chain.gaps.length ? "Ohne freie Tagesquelle: " + chain.gaps.join(", ") + "." : "";
   }
   function renderCryptoDesk() {
     const tiles = $("#cryptoTiles");
@@ -3068,7 +3103,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-55ff5f33";
+        const SHELL_V = "pulse-0bba2b84";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";

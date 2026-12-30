@@ -528,6 +528,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <p class="hint" id="cryptoBriefHint"></p>
       <div class="crypto-news" id="cryptoNews"></div>
     </div>
+    <div class="card crypto-brief">
+      <h3>On-Chain</h3>
+      <p id="cryptoOnchainSummary">Die On-Chain-Lage erscheint mit dem Datenstand.</p>
+      <div class="exec-tiles" id="cryptoOnchainTiles" style="margin-top:12px"></div>
+      <div class="macro-charts">
+        <div><h3>Börsenbestand, BTC</h3><canvas id="cryptoReserveChart" class="macro-chart" role="img" aria-label="Bitcoin-Bestand auf Börsen"></canvas></div>
+        <div><h3>Börsen-Nettofluss, BTC</h3><canvas id="cryptoNetflowChart" class="macro-chart" role="img" aria-label="Nettofluss von Bitcoin auf Börsen"></canvas></div>
+        <div><h3>MVRV</h3><canvas id="cryptoMvrvChart" class="macro-chart" role="img" aria-label="MVRV von Bitcoin"></canvas></div>
+        <div><h3>Angebot im Gewinn, BTC</h3><canvas id="cryptoProfitChart" class="macro-chart" role="img" aria-label="Bitcoin-Angebot im Gewinn"></canvas></div>
+        <div><h3>Stablecoin-Supply-Ratio</h3><canvas id="cryptoSsrChart" class="macro-chart" role="img" aria-label="Stablecoin-Supply-Ratio"></canvas></div>
+        <div><h3>Wochen-MACD, Histogramm</h3><canvas id="cryptoMacdChart" class="macro-chart" role="img" aria-label="Histogramm des Bitcoin-Wochen-MACD"></canvas></div>
+      </div>
+      <p class="hint" id="cryptoOnchainHint"></p>
+      <p class="hint" id="cryptoOnchainGaps"></p>
+    </div>
     <div class="exec-tiles" id="cryptoTiles"></div>
     <p class="hint" id="cryptoDeskHint">Fear and Greed, Charts und die Zufluss-Näherung erscheinen mit dem Datenstand.</p>
     <div class="macro-charts">
@@ -1197,7 +1212,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     </form>
     <p class="hint">Zuerst der Datenstand, danach das Internet. Die Quelle steht unter jedem Teil. Keine Anlageberatung.</p>
   </section>
-<script src="app.js?v=pulse-55ff5f33"></script>
+<script src="app.js?v=pulse-0bba2b84"></script>
 </div><!-- /appShell -->
 </body>
 </html>

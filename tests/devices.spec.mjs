@@ -160,6 +160,8 @@ test("Alle Bereiche lassen sich bedienen", async ({ page }, testInfo) => {
   await expect(page.locator("#opportunitiesTable")).toContainText("Laggard");
   await expect(page.locator("#macroTiles .tile").first()).toBeVisible();
   await expect(page.locator("#cryptoBriefSummary")).toContainText("Keine Anlageberatung");
+  await expect(page.locator("#cryptoOnchainSummary")).toContainText("MVRV");
+  await expect(page.locator("#cryptoOnchainTiles .tile").first()).toBeVisible();
   await expect(page.locator("#cryptoNews article").first()).toBeVisible();
   await expect(page.locator("#cryptoAssets .crypto-asset")).toHaveCount(12);
   await expect(page.locator("#cryptoScanTable tbody tr")).toHaveCount(40);
