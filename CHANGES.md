@@ -1,3 +1,7 @@
+## 2026-12-30 – Achsen und Quellen an den Graphen
+
+- Die eigenen Graphen haben eine x- und y-Skala mit Raster und Zahlen. Unter jedem Bild steht die Quelle klein.
+
 ## 2026-12-30 – Krypto-On-Chain
 
 - Der Krypto-Tab zeigt MVRV, den daraus abgeleiteten realisierten Preis, den Börsenbestand, den Börsen-Nettofluss, das Angebot im Gewinn und Verlust, realisierte Verluste, die Stablecoin-Supply-Ratio, Bitfinex-Longs und den Wochen-MACD.

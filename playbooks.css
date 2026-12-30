@@ -21,6 +21,7 @@ h1 { font-size: 24px; margin: 8px 0 12px; }
 .play-table, .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .play-table th, .play-table td, .data-table th, .data-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
 .play-chart { width: 100%; display: block; margin-top: 10px; }
+.chart-source { font-size: 11px; line-height: 1.4; color: var(--text-dim, #8a8a99); margin: 4px 0 0; }
 .table-wrap { overflow-x: auto; }
 .calc-row { display: grid; gap: 10px; margin-top: 10px; }
 .calc-row.two-col { grid-template-columns: 1fr 1fr; }

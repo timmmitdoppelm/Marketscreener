@@ -205,7 +205,8 @@ async function boot(data, savedCalculator, nowIso, url = "http://localhost/") {
   ok(rows[1].cells[3].textContent === "0" && rows[2].cells[3].textContent === "—", "Historie: 0 ist nicht fehlend");
   ok(/34 Datumspunkte.*Index Health 3\/34/.test(p.t("regimeHistHint")), "Historie: Diagramm zählt auch Lücken transparent");
   const healthPath = p.chart.filter(([color, op]) => color === "#e5c07b" && /^(moveTo|lineTo|arc)$/.test(op));
-  ok(healthPath.map(([, op]) => op).join() === "moveTo,moveTo,lineTo,arc" && healthPath[1][3] === 66, "Historie: Health-Linie bricht bei Lücken und zeichnet tatsächliches 0");
+  ok(healthPath.map(([, op]) => op).join() === "moveTo,moveTo,lineTo,arc" && healthPath[1][3] === 98, "Historie: Health-Linie bricht bei Lücken und zeichnet tatsächliches 0");
+  ok(p.d.querySelectorAll(".chart-source").length >= 16 && /Quelle: Coin Metrics/.test(p.d.body.textContent), "Graphen nennen ihre Quelle");
   const martinDom = new JSDOM(fs.readFileSync(path.join(root, "playbook-martin.html"), "utf8").replace('<script src="playbooks.js"></script>', () => "<script>" + fs.readFileSync(path.join(root, "playbooks.js"), "utf8") + "</script>"), { runScripts: "dangerously", url: "http://localhost/playbook-martin.html", beforeParse(w) { w.sessionStorage.setItem("pulse_gate_ok", "1"); } });
   const setMartin = (id, v) => { const e = martinDom.window.document.getElementById(id); e.value = v; e.dispatchEvent(new martinDom.window.Event("input", { bubbles: true })); };
   setMartin("rkStop", "1.5");

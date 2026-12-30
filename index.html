@@ -7,7 +7,7 @@
 <meta name="description" content="Selbst-hostbares Trading-Dashboard (keine Finanzberatung)" />
 <meta name="color-scheme" content="dark" /><meta name="theme-color" content="#0a0a0b" />
 <meta name="referrer" content="no-referrer" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-3DXRbNrPXICn6hjnDtVhzAy1ZrhY6UAtmD+qD7QXVgE='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-E5GmZBN8bEdALGdeXPj1pnsEzPEgznIxfkf9E/If1qo='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.coingecko.com https://api.alternative.me https://finnhub.io https://query1.finance.yahoo.com https://generativelanguage.googleapis.com; frame-src https://*.tradingview.com https://s.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests" />
 <link rel="manifest" href="manifest.webmanifest" /><link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M4 17h6l3-9 5 16 3-7h7' fill='none' stroke='%236ee7b7' stroke-width='2.5'/%3E%3C/svg%3E" />
 <style>
@@ -192,10 +192,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .play-out { margin: 0 0 16px; }
 .play-out a { color: var(--accent); }
 .macro-charts, .crypto-assets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
-.macro-chart { width: 100%; height: 160px; display: block; }
+.macro-chart { width: 100%; height: 180px; display: block; }
+.chart-source { font-size: 11px; line-height: 1.4; color: var(--text-dim); margin: 4px 0 0; }
+.crypto-brief .chart-source { font-size: 11px; }
 .crypto-asset { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
 .crypto-asset h3 { font-size: 14px; margin-bottom: 8px; color: var(--text); text-transform: none; letter-spacing: 0; }
-.crypto-asset canvas { width: 100%; height: 120px; display: block; margin-top: 8px; }
+.crypto-asset canvas { width: 100%; height: 160px; display: block; margin-top: 8px; }
 .crypto-brief { margin: 0 0 16px; }
 .crypto-brief p { font-size: 14px; line-height: 1.55; }
 .crypto-brief .tile-value { font-size: 18px; line-height: 1.2; overflow-wrap: normal; }
@@ -448,16 +450,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         </div>
         <div class="ov-legend" aria-hidden="true"><span><i style="background:#fbbf24"></i>EMA10 <b id="ovLegEma10"></b></span><span><i style="background:#fb923c"></i>EMA20 <b id="ovLegEma20"></b></span><span><i style="background:#f87171"></i>SMA50 <b id="ovLegSma50"></b></span><span><i style="background:#a1a1aa"></i>SMA200 <b id="ovLegSma200"></b></span></div>
         <canvas id="qqqChart" height="280" role="img" aria-label="QQQ Tageskerzen mit Volumen, EMA10, EMA20, SMA50 und SMA200"></canvas>
+        <p class="chart-source">Quelle: Yahoo Finance</p>
         <p class="ov-caption" id="ovQqqCaption"></p>
       </div>
       <div class="ov-side">
         <div class="card">
           <h3>Market Breadth</h3>
           <canvas id="breadthChart" height="150" role="img" aria-label="Anteil des Universums über SMA50"></canvas>
+          <p class="chart-source">Quelle: eigene Rechnung aus dem Universum</p>
         </div>
         <div class="card">
           <h3>McClellan Oscillator <span class="muted">· Universum</span></h3>
           <canvas id="impulseChart" height="130" role="img" aria-label="Universum-McClellan aus den Titeln dieser Seite"></canvas>
+          <p class="chart-source">Quelle: eigene Rechnung aus dem Universum</p>
           <p class="ov-caption" id="ovMcoNote">Universum-McClellan, nicht der NYSE-McClellan.</p>
         </div>
       </div>
@@ -502,10 +507,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <p class="hint" id="macroSummary">Die Marktlage erscheint mit dem Datenstand.</p>
     <div class="exec-tiles" id="macroTiles"></div>
     <div class="macro-charts">
-      <div class="card"><h3>USA M2</h3><canvas id="macroM2" class="macro-chart" role="img" aria-label="US-Geldmenge M2"></canvas></div>
-      <div class="card"><h3>USA 10 Jahre</h3><canvas id="macroTnx" class="macro-chart" role="img" aria-label="Rendite 10-jähriger US-Anleihen"></canvas></div>
-      <div class="card"><h3>Kurve 10 Jahre minus 13 Wochen</h3><canvas id="macroCurve" class="macro-chart" role="img" aria-label="Zinskurve"></canvas></div>
-      <div class="card"><h3>Dollar-Index</h3><canvas id="macroDxy" class="macro-chart" role="img" aria-label="Dollar-Index"></canvas></div>
+      <div class="card"><h3>USA M2</h3><canvas id="macroM2" class="macro-chart" role="img" aria-label="US-Geldmenge M2"></canvas><p class="chart-source">Quelle: Federal Reserve H.6</p></div>
+      <div class="card"><h3>USA 10 Jahre</h3><canvas id="macroTnx" class="macro-chart" role="img" aria-label="Rendite 10-jähriger US-Anleihen"></canvas><p class="chart-source">Quelle: Yahoo Finance</p></div>
+      <div class="card"><h3>Kurve 10 Jahre minus 13 Wochen</h3><canvas id="macroCurve" class="macro-chart" role="img" aria-label="Zinskurve"></canvas><p class="chart-source">Quelle: Yahoo Finance</p></div>
+      <div class="card"><h3>Dollar-Index</h3><canvas id="macroDxy" class="macro-chart" role="img" aria-label="Dollar-Index"></canvas><p class="chart-source">Quelle: Yahoo Finance</p></div>
     </div>
     <ul class="change-list" id="macroNotes"><li class="muted">Hinweise folgen mit dem Datenstand.</li></ul>
     <p class="hint" id="macroMissing"></p>
@@ -519,10 +524,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <p id="cryptoBriefSummary">Die Einordnung erscheint mit dem Datenstand.</p>
       <div class="exec-tiles" id="cryptoBriefTiles" style="margin-top:12px"></div>
       <div class="macro-charts">
-        <div><h3>Bitcoin-ETF, Mio. $</h3><canvas id="cryptoEtfChart" class="macro-chart" role="img" aria-label="Tägliche Flüsse der US-Spot-Bitcoin-ETFs"></canvas></div>
-        <div><h3>Ether-ETF, Mio. $</h3><canvas id="cryptoEthEtfChart" class="macro-chart" role="img" aria-label="Tägliche Flüsse der US-Spot-Ether-ETFs"></canvas></div>
-        <div><h3>Breite über 7 Tage</h3><canvas id="cryptoBreadthChart" class="macro-chart" role="img" aria-label="Sieben-Tage-Änderung von Bitcoin, Ether und weiteren Werten"></canvas></div>
-        <div><h3>Bitcoin Open Interest</h3><canvas id="cryptoOiChart" class="macro-chart" role="img" aria-label="Offenes Interesse im Bitcoin-Swap"></canvas></div>
+        <div><h3>Bitcoin-ETF, Mio. $</h3><canvas id="cryptoEtfChart" class="macro-chart" role="img" aria-label="Tägliche Flüsse der US-Spot-Bitcoin-ETFs"></canvas><p class="chart-source">Quelle: f1ow</p></div>
+        <div><h3>Ether-ETF, Mio. $</h3><canvas id="cryptoEthEtfChart" class="macro-chart" role="img" aria-label="Tägliche Flüsse der US-Spot-Ether-ETFs"></canvas><p class="chart-source">Quelle: f1ow</p></div>
+        <div><h3>Breite über 7 Tage</h3><canvas id="cryptoBreadthChart" class="macro-chart" role="img" aria-label="Sieben-Tage-Änderung von Bitcoin, Ether und weiteren Werten"></canvas><p class="chart-source">Quelle: CoinGecko</p></div>
+        <div><h3>Bitcoin Open Interest</h3><canvas id="cryptoOiChart" class="macro-chart" role="img" aria-label="Offenes Interesse im Bitcoin-Swap"></canvas><p class="chart-source">Quelle: OKX</p></div>
       </div>
       <div class="exec-tiles" id="cryptoMacroTiles"></div>
       <p class="hint" id="cryptoBriefHint"></p>
@@ -533,12 +538,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <p id="cryptoOnchainSummary">Die On-Chain-Lage erscheint mit dem Datenstand.</p>
       <div class="exec-tiles" id="cryptoOnchainTiles" style="margin-top:12px"></div>
       <div class="macro-charts">
-        <div><h3>Börsenbestand, BTC</h3><canvas id="cryptoReserveChart" class="macro-chart" role="img" aria-label="Bitcoin-Bestand auf Börsen"></canvas></div>
-        <div><h3>Börsen-Nettofluss, BTC</h3><canvas id="cryptoNetflowChart" class="macro-chart" role="img" aria-label="Nettofluss von Bitcoin auf Börsen"></canvas></div>
-        <div><h3>MVRV</h3><canvas id="cryptoMvrvChart" class="macro-chart" role="img" aria-label="MVRV von Bitcoin"></canvas></div>
-        <div><h3>Angebot im Gewinn, BTC</h3><canvas id="cryptoProfitChart" class="macro-chart" role="img" aria-label="Bitcoin-Angebot im Gewinn"></canvas></div>
-        <div><h3>Stablecoin-Supply-Ratio</h3><canvas id="cryptoSsrChart" class="macro-chart" role="img" aria-label="Stablecoin-Supply-Ratio"></canvas></div>
-        <div><h3>Wochen-MACD, Histogramm</h3><canvas id="cryptoMacdChart" class="macro-chart" role="img" aria-label="Histogramm des Bitcoin-Wochen-MACD"></canvas></div>
+        <div><h3>Börsenbestand, BTC</h3><canvas id="cryptoReserveChart" class="macro-chart" role="img" aria-label="Bitcoin-Bestand auf Börsen"></canvas><p class="chart-source">Quelle: Coin Metrics</p></div>
+        <div><h3>Börsen-Nettofluss, BTC</h3><canvas id="cryptoNetflowChart" class="macro-chart" role="img" aria-label="Nettofluss von Bitcoin auf Börsen"></canvas><p class="chart-source">Quelle: Coin Metrics</p></div>
+        <div><h3>MVRV</h3><canvas id="cryptoMvrvChart" class="macro-chart" role="img" aria-label="MVRV von Bitcoin"></canvas><p class="chart-source">Quelle: Coin Metrics</p></div>
+        <div><h3>Angebot im Gewinn, BTC</h3><canvas id="cryptoProfitChart" class="macro-chart" role="img" aria-label="Bitcoin-Angebot im Gewinn"></canvas><p class="chart-source">Quelle: bitcoin-data.com</p></div>
+        <div><h3>Stablecoin-Supply-Ratio</h3><canvas id="cryptoSsrChart" class="macro-chart" role="img" aria-label="Stablecoin-Supply-Ratio"></canvas><p class="chart-source">Quelle: Coin Metrics und DefiLlama</p></div>
+        <div><h3>Wochen-MACD, Histogramm</h3><canvas id="cryptoMacdChart" class="macro-chart" role="img" aria-label="Histogramm des Bitcoin-Wochen-MACD"></canvas><p class="chart-source">Quelle: Coin Metrics, eigene Rechnung</p></div>
       </div>
       <p class="hint" id="cryptoOnchainHint"></p>
       <p class="hint" id="cryptoOnchainGaps"></p>
@@ -546,9 +551,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     <div class="exec-tiles" id="cryptoTiles"></div>
     <p class="hint" id="cryptoDeskHint">Fear and Greed, Charts und die Zufluss-Näherung erscheinen mit dem Datenstand.</p>
     <div class="macro-charts">
-      <div class="card"><h3>Bitcoin-Dominanz, Näherung</h3><canvas id="cryptoDomChart" class="macro-chart" role="img" aria-label="Bitcoin-Dominanz"></canvas></div>
-      <div class="card"><h3>Marktkapitalisierung ohne Bitcoin</h3><canvas id="cryptoExChart" class="macro-chart" role="img" aria-label="Marktkapitalisierung ohne Bitcoin"></canvas></div>
-      <div class="card"><h3>Fear and Greed</h3><canvas id="cryptoFearChart" class="macro-chart" role="img" aria-label="Fear and Greed"></canvas></div>
+      <div class="card"><h3>Bitcoin-Dominanz, Näherung</h3><canvas id="cryptoDomChart" class="macro-chart" role="img" aria-label="Bitcoin-Dominanz"></canvas><p class="chart-source">Quelle: CoinGecko, Näherung</p></div>
+      <div class="card"><h3>Marktkapitalisierung ohne Bitcoin</h3><canvas id="cryptoExChart" class="macro-chart" role="img" aria-label="Marktkapitalisierung ohne Bitcoin"></canvas><p class="chart-source">Quelle: CoinGecko</p></div>
+      <div class="card"><h3>Fear and Greed</h3><canvas id="cryptoFearChart" class="macro-chart" role="img" aria-label="Fear and Greed"></canvas><p class="chart-source">Quelle: alternative.me</p></div>
       <div class="card"><h3>Stablecoin-Bilanz</h3><p id="cryptoStable" class="hint">USDT und USDC folgen mit dem Datenstand.</p></div>
     </div>
     <div id="cryptoAssets" class="crypto-assets"></div>
@@ -569,7 +574,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <div class="regime-state" id="regimeState">—</div>
         <div class="regime-delta" id="regimeDelta"></div>
       </div>
-      <div class="card"><h3>Komponenten</h3><div class="component-bars" id="regimeComponents"></div><p class="hint" id="regimeMixHint"></p><canvas id="regimeHist" height="70" style="width:100%;margin-top:10px" role="img" aria-label="Verlauf Regime-Score und Index Health" aria-describedby="regimeHistHint"></canvas><p class="hint" id="regimeHistHint"></p></div>
+      <div class="card"><h3>Komponenten</h3><div class="component-bars" id="regimeComponents"></div><p class="hint" id="regimeMixHint"></p><canvas id="regimeHist" height="120" style="width:100%;margin-top:10px" role="img" aria-label="Verlauf Regime-Score und Index Health" aria-describedby="regimeHistHint"></canvas><p class="chart-source">Quelle: eigener Verlauf aus dem Datenstand</p><p class="hint" id="regimeHistHint"></p></div>
       <div class="card"><h3>Taktisches Vorgehen</h3>
         <div class="tactical-list" id="tacticalList">
           <div class="tactical-item" data-level="strong-offensive"><strong>Strong Offensive</strong><span>Erhöhtes Risiko, Addons, mehrere neue Positionen</span></div>
@@ -603,7 +608,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
         <div class="ma-grid" id="maGrid"></div>
       </div>
       <div class="card"><h3>% der Titel über wichtigen Durchschnitten</h3><div class="breadth-bars" id="breadthBars"></div></div>
-      <div class="card chart-card"><h3>QQQ Schlusskurse (letzte 120 Handelstage)</h3><canvas id="mcclellanChart" height="160" role="img" aria-label="Kursverlauf QQQ"></canvas></div>
+      <div class="card chart-card"><h3>QQQ Schlusskurse (letzte 120 Handelstage)</h3><canvas id="mcclellanChart" height="180" role="img" aria-label="Kursverlauf QQQ"></canvas><p class="chart-source">Quelle: Yahoo Finance</p></div>
     </div>
   </section>
 
@@ -1177,7 +1182,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <div><div class="result-label">Offenes Risiko (Heat)</div><div class="result-value sm" id="jnHeat">—</div></div>
           <div><div class="result-label">Summe</div><div class="result-value sm" id="jnTotal">—</div></div>
         </div>
-        <canvas id="jnChart" height="110" role="img" aria-label="Equity-Kurve in R" style="width:100%;margin-top:12px"></canvas>
+        <canvas id="jnChart" height="150" role="img" aria-label="Equity-Kurve in R" style="width:100%;margin-top:12px"></canvas>
+        <p class="chart-source">Quelle: eigene Trades</p>
         <p class="hint neg" id="jnEarn" role="status"></p>
         <p class="hint neg" id="jnTheme" role="status"></p>
         <div class="controls" style="margin-top:10px"><button class="btn btn-link" id="jnToExp">In Expectancy-Rechner übernehmen</button><button class="btn btn-link" id="jnCsv">CSV exportieren</button><button class="btn btn-link" id="jnCsvImp">CSV importieren</button><input type="file" id="jnCsvFile" accept=".csv,text/csv" hidden /></div>
@@ -1212,7 +1218,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     </form>
     <p class="hint">Zuerst der Datenstand, danach das Internet. Die Quelle steht unter jedem Teil. Keine Anlageberatung.</p>
   </section>
-<script src="app.js?v=pulse-0bba2b84"></script>
+<script src="app.js?v=pulse-d04413c4"></script>
 </div><!-- /appShell -->
 </body>
 </html>

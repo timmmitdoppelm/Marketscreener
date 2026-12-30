@@ -717,6 +717,94 @@
     ctx.lineWidth = width;
     ctx.stroke();
   }
+  function axisStamp(day) {
+    const text = String(day || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text.slice(8) + "." + text.slice(5, 7) + "." : text;
+  }
+  function fmtAxis(value) {
+    if (!Number.isFinite(value)) return "";
+    const abs = Math.abs(value);
+    if (abs >= 1e12) return (value / 1e12).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Bio";
+    if (abs >= 1e9) return (value / 1e9).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mrd";
+    if (abs >= 1e6) return (value / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio";
+    if (abs >= 1000) return value.toLocaleString("de-DE", { maximumFractionDigits: 0 });
+    if (abs >= 10) return value.toLocaleString("de-DE", { maximumFractionDigits: 1 });
+    return value.toLocaleString("de-DE", { maximumFractionDigits: 2 });
+  }
+  function axisTicks(min, max, count = 4) {
+    if (!(max > min)) { min -= 1; max += 1; }
+    const raw = (max - min) / Math.max(2, count);
+    const pow = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    const norm = raw / pow;
+    const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * pow;
+    const ticks = [];
+    for (let value = Math.ceil((min - step * 1e-6) / step) * step; value <= max + step * 1e-6; value += step) ticks.push(+value.toFixed(8));
+    if (ticks.length >= 3) return ticks;
+    return [min, (min + max) / 2, max].map((value) => +value.toFixed(4));
+  }
+  function paddedRange(values, includeZero) {
+    let min = Math.min(...values), max = Math.max(...values);
+    if (includeZero) { min = Math.min(min, 0); max = Math.max(max, 0); }
+    if (min === max) { min -= 1; max += 1; }
+    const pad = (max - min) * 0.08;
+    return { min: min - pad, max: max + pad };
+  }
+  function gutterFor(ctx, min, max, yFormat) {
+    ctx.save();
+    ctx.font = "10px sans-serif";
+    let width = 24;
+    axisTicks(min, max).forEach((tick) => {
+      const label = (yFormat || fmtAxis)(tick);
+      const measured = typeof ctx.measureText === "function" ? ctx.measureText(label) : null;
+      width = Math.max(width, measured && Number.isFinite(measured.width) ? measured.width : label.length * 6);
+    });
+    ctx.restore();
+    return Math.ceil(width + 12);
+  }
+  function plotBox(w, h, left = 52) {
+    const box = { left, right: w - 8, top: 8, bottom: h - 22, w, h };
+    box.iw = Math.max(10, box.right - box.left);
+    box.ih = Math.max(10, box.bottom - box.top);
+    return box;
+  }
+  function drawAxes(ctx, box, min, max, xTicks, yFormat) {
+    const yOf = (value) => box.top + (1 - (value - min) / (max - min || 1)) * box.ih;
+    ctx.save();
+    ctx.lineWidth = 1;
+    ctx.font = "10px sans-serif";
+    ctx.strokeStyle = "#2a2a32";
+    ctx.fillStyle = "#8a8a99";
+    axisTicks(min, max).forEach((tick) => {
+      const y = yOf(tick);
+      ctx.beginPath(); ctx.moveTo(box.left, y); ctx.lineTo(box.right, y); ctx.stroke();
+      ctx.textAlign = "right";
+      ctx.fillText((yFormat || fmtAxis)(tick), box.left - 4, Math.min(box.bottom, Math.max(box.top + 8, y + 3)));
+    });
+    (xTicks || []).forEach((tick, i, all) => {
+      const x = box.left + tick.t * box.iw;
+      ctx.beginPath(); ctx.moveTo(x, box.top); ctx.lineTo(x, box.bottom); ctx.stroke();
+      ctx.textAlign = i === 0 ? "left" : i === all.length - 1 ? "right" : "center";
+      ctx.fillText(tick.label, x, box.h - 6);
+    });
+    ctx.strokeStyle = "#3a3a44";
+    ctx.beginPath(); ctx.moveTo(box.left, box.top); ctx.lineTo(box.left, box.bottom); ctx.lineTo(box.right, box.bottom); ctx.stroke();
+    ctx.restore();
+    return yOf;
+  }
+  function timeTicks(rows, width) {
+    const n = rows.length;
+    if (n < 2) return [];
+    const count = width < 320 ? 3 : 4;
+    const seen = new Set();
+    const ticks = [];
+    for (let i = 0; i < count; i++) {
+      const at = Math.round(i * (n - 1) / (count - 1));
+      if (seen.has(at)) continue;
+      seen.add(at);
+      ticks.push({ t: at / (n - 1), label: axisStamp(rows[at].d || rows[at]) });
+    }
+    return ticks;
+  }
   function yMap(groups, top, height) {
     const nums = groups.flat().filter((v) => Number.isFinite(v));
     if (!nums.length) return null;
@@ -748,14 +836,15 @@
       if (c.filter((v) => Number.isFinite(v)).length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch keine QQQ-Kurse.", 12, 28); return; }
       const o = pack.o.slice(start), hi = pack.h.slice(start), lo = pack.l.slice(start), vol = pack.v.slice(start);
       const ve10 = e10.slice(start), ve20 = e20.slice(start), vs50 = s50.slice(start), vs200 = s200.slice(start);
-      const left = 8, right = 58, top = 10, bottom = 8, volH = 34;
+      const priceVals = [...c, ...hi, ...lo, ...ve10, ...ve20, ...vs50, ...vs200].filter((v) => Number.isFinite(v));
+      if (priceVals.length < 2) return;
+      const range = paddedRange(priceVals);
+      const left = gutterFor(ctx, range.min, range.max), right = 10, top = 10, bottom = 22, volH = 34;
       const iw = Math.max(10, w - left - right), priceH = Math.max(20, h - top - bottom - volH - 6);
-      const map = yMap([c, hi, lo, ve10, ve20, vs50, vs200], top, priceH);
-      if (!map) return;
+      const box = { left, right: left + iw, top, bottom: top + priceH, w, h, iw, ih: priceH };
+      const map = drawAxes(ctx, box, range.min, range.max, timeTicks(viewDates.map((d) => ({ d })), w));
       const xs = c.map((_, i) => left + (c.length === 1 ? iw / 2 : i / (c.length - 1) * iw));
       const bw = Math.max(1, Math.min(7, iw / Math.max(1, c.length) * 0.62));
-      ctx.strokeStyle = "#222228"; ctx.lineWidth = 1;
-      for (let g = 0; g < 4; g++) { const y = top + priceH * g / 3; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + iw, y); ctx.stroke(); }
       let maxV = 1;
       vol.forEach((v) => { if (Number.isFinite(v) && v > maxV) maxV = v; });
       const volTop = top + priceH + 6;
@@ -780,11 +869,6 @@
       strokeSeries(ctx, xs, ys(vs50), "#f87171", 1.3);
       strokeSeries(ctx, xs, ys(ve20), "#fb923c", 1.3);
       strokeSeries(ctx, xs, ys(ve10), "#fbbf24", 1.3);
-      if (lastClose != null) {
-        ctx.fillStyle = "#e8e8ed"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
-        const ly = Math.max(top + 11, Math.min(top + priceH - 2, map(lastClose) + 4));
-        ctx.fillText(fmtPrice(lastClose), left + iw + 6, ly);
-      }
     });
     const tape = DATA.health && DATA.health.tape;
     const rawDates = tape && Array.isArray(tape.dates) ? tape.dates : (DATA.history || []).filter((h) => Number.isFinite(h.breadth)).map((h) => h.date);
@@ -795,18 +879,12 @@
     paintCanvas($("#breadthChart"), 150, (ctx, w, h) => {
       const nums = breadthSeries.filter((v) => Number.isFinite(v));
       if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Breitenverlauf.", 12, 28); return; }
-      const left = 32, right = 8, top = 8, bottom = 18;
-      const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
-      const map = (v) => top + (1 - Math.max(0, Math.min(100, v)) / 100) * ih;
+      const box = plotBox(w, h, gutterFor(ctx, 0, 100, (value) => String(Math.round(value))));
+      const map = drawAxes(ctx, box, 0, 100, timeTicks(breadthDates.map((d) => ({ d })), w), (value) => String(Math.round(value)));
+      const left = box.left, iw = box.iw;
       const n = breadthSeries.length;
       const xs = breadthSeries.map((_, i) => left + (n === 1 ? iw / 2 : i / (n - 1) * iw));
-      const ys = breadthSeries.map((v) => Number.isFinite(v) ? map(v) : null);
-      ctx.strokeStyle = "#2a2a32"; ctx.lineWidth = 1;
-      [0, 50, 100].forEach((level) => {
-        ctx.setLineDash(level === 50 ? [3, 3] : []);
-        ctx.beginPath(); ctx.moveTo(left, map(level)); ctx.lineTo(left + iw, map(level)); ctx.stroke();
-      });
-      ctx.setLineDash([]);
+      const ys = breadthSeries.map((v) => Number.isFinite(v) ? map(Math.max(0, Math.min(100, v))) : null);
       ctx.fillStyle = "rgba(232,232,237,.12)";
       let run = [];
       const flush = () => {
@@ -822,42 +900,25 @@
       ys.forEach((y, i) => { if (y == null) flush(); else run.push([xs[i], y]); });
       flush();
       strokeSeries(ctx, xs, ys, "#e8e8ed", 1.4);
-      ctx.fillStyle = "#8a8a99"; ctx.font = "11px sans-serif"; ctx.textAlign = "right";
-      [100, 50, 0].forEach((level) => ctx.fillText(String(level), left - 6, map(level) + 4));
-      const stamp = (day) => /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? day.slice(8) + "." + day.slice(5, 7) + "." : "";
-      const a = stamp(breadthDates[0]), b = stamp(breadthDates.at(-1));
-      ctx.textAlign = "left";
-      if (a && (!b || ctx.measureText(a).width + ctx.measureText(b).width + 16 < iw)) ctx.fillText(a, left, h - 4);
-      if (b) { ctx.textAlign = "right"; ctx.fillText(b, left + iw, h - 4); }
     });
     const mco = tape && Array.isArray(tape.mco) ? tape.mco : impulseOf(((DATA.history || []).map((row) => row.breadth)).filter((v) => Number.isFinite(v)));
     const mcoDates = tape && Array.isArray(tape.dates) && tape.dates.length === mco.length ? tape.dates : [];
     paintCanvas($("#impulseChart"), 130, (ctx, w, h) => {
       const nums = mco.filter((v) => Number.isFinite(v));
       if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch kein Universum-McClellan.", 12, 28); return; }
-      const left = 8, right = 8, top = 8, bottom = mcoDates.length ? 18 : 8;
-      const iw = Math.max(10, w - left - right), ih = Math.max(10, h - top - bottom);
       let max = 1;
       nums.forEach((v) => { const a = Math.abs(v); if (a > max) max = a; });
-      const y0 = top + ih / 2;
-      const slot = iw / mco.length;
+      const box = plotBox(w, h, gutterFor(ctx, -max, max));
+      const yOf = drawAxes(ctx, box, -max, max, timeTicks((mcoDates.length ? mcoDates : mco.map(() => "")).map((d) => ({ d })), w));
+      const slot = box.iw / mco.length;
       const bw = Math.max(0.6, Math.min(6, slot * 0.72));
-      ctx.strokeStyle = "#2a2a32";
-      ctx.beginPath(); ctx.moveTo(left, y0); ctx.lineTo(left + iw, y0); ctx.stroke();
+      const zero = yOf(0);
       mco.forEach((v, i) => {
         if (!Number.isFinite(v)) return;
-        const bh = Math.min(ih / 2, Math.abs(v) / max * (ih / 2));
+        const y = yOf(v);
         ctx.fillStyle = v >= 0 ? "#6ee7b7" : "#f87171";
-        ctx.fillRect(left + i * slot, v >= 0 ? y0 - bh : y0, bw, Math.max(1, bh));
+        ctx.fillRect(box.left + i * slot, Math.min(y, zero), bw, Math.max(1, Math.abs(zero - y)));
       });
-      if (mcoDates.length) {
-        const stamp = (day) => /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? day.slice(8) + "." + day.slice(5, 7) + "." : "";
-        ctx.fillStyle = "#8a8a99"; ctx.font = "11px sans-serif";
-        const a = stamp(mcoDates[0]), b = stamp(mcoDates.at(-1));
-        ctx.textAlign = "left";
-        if (a && ctx.measureText(a).width + ctx.measureText(b).width + 16 < iw) ctx.fillText(a, left, h - 4);
-        if (b) { ctx.textAlign = "right"; ctx.fillText(b, left + iw, h - 4); }
-      }
     });
   }
   function renderOverviewBoard() {
@@ -1045,45 +1106,43 @@
   }
 
   function drawChart() {
-    const c = $("#mcclellanChart"); if (!c) return;
-    const s = (DATA.health && DATA.health.series) || [], ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, w = c.getBoundingClientRect().width, h = 160;
-    if (!(w >= 24) || !ctx) return;
-    c.style.height = h + "px";
-    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
-    const nums = s.filter((v) => Number.isFinite(v));
-    if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Verlaufsdaten (data.json fehlt)", 12, 24); return; }
-    let mn = nums[0], mx = nums[0];
-    nums.forEach((v) => { if (v < mn) mn = v; if (v > mx) mx = v; });
-    ctx.strokeStyle = "#6ee7b7"; ctx.lineWidth = 1.5; ctx.beginPath();
-    let moved = false;
-    s.forEach((v, i) => {
-      if (!Number.isFinite(v)) { moved = false; return; }
-      const x = i / (s.length - 1) * w, y = h - 8 - (v - mn) / (mx - mn || 1) * (h - 16);
-      if (moved) ctx.lineTo(x, y); else { ctx.moveTo(x, y); moved = true; }
+    const s = (DATA.health && DATA.health.series) || [];
+    const dates = DATA.health && DATA.health.chart && Array.isArray(DATA.health.chart.dates) ? DATA.health.chart.dates.slice(-s.length) : [];
+    paintCanvas($("#mcclellanChart"), 180, (ctx, w, h) => {
+      const nums = s.filter((v) => Number.isFinite(v));
+      if (nums.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Verlaufsdaten (data.json fehlt)", 12, 24); return; }
+      const range = paddedRange(nums);
+      const box = plotBox(w, h, gutterFor(ctx, range.min, range.max));
+      const rows = s.map((v, i) => ({ d: dates[i] || "", v }));
+      const yOf = drawAxes(ctx, box, range.min, range.max, timeTicks(rows, w));
+      const xs = s.map((_, i) => box.left + (s.length === 1 ? box.iw / 2 : i / (s.length - 1) * box.iw));
+      strokeSeries(ctx, xs, s.map((v) => Number.isFinite(v) ? yOf(v) : null), "#6ee7b7", 1.5);
     });
-    ctx.stroke();
   }
 
   function drawHist() {
-    const c = $("#regimeHist"); if (!c) return; const hs = DATA.history || [], ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, w = c.getBoundingClientRect().width, ht = 70;
-    c.width = w * dpr; c.height = ht * dpr; ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, ht);
+    const hs = DATA.history || [];
     const count = (key) => hs.filter((x) => Number.isFinite(x[key])).length;
-    $("#regimeHistHint").textContent = hs.length
+    if ($("#regimeHistHint")) $("#regimeHistHint").textContent = hs.length
       ? `Diagramm: ${hs.length} Datumspunkte · Regime ${count("regime")}/${hs.length} (grün) · Index Health ${count("health")}/${hs.length} (gelb). Lücken bedeuten fehlende Werte, nicht 0.`
       : "Noch keine Verlaufsdaten.";
-    [["regime", "#6ee7b7"], ["health", "#e5c07b"]].forEach(([key, color]) => {
-      ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
-      const isolated = [];
-      hs.forEach((point, i) => {
-        if (!Number.isFinite(point[key])) return;
-        const x = hs.length === 1 ? 12 : 4 + i / (hs.length - 1) * Math.max(0, w - 8);
-        const y = ht - 4 - point[key] / 100 * (ht - 8);
-        const follows = Number.isFinite(hs[i - 1]?.[key]);
-        if (follows) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-        if (!follows && !Number.isFinite(hs[i + 1]?.[key])) isolated.push([x, y]);
+    paintCanvas($("#regimeHist"), 120, (ctx, w, h) => {
+      const box = plotBox(w, h, gutterFor(ctx, 0, 100, (value) => String(Math.round(value))));
+      const yOf = drawAxes(ctx, box, 0, 100, timeTicks(hs.map((point) => ({ d: point.date })), w), (value) => String(Math.round(value)));
+      [["regime", "#6ee7b7"], ["health", "#e5c07b"]].forEach(([key, color]) => {
+        ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+        const isolated = [];
+        hs.forEach((point, i) => {
+          if (!Number.isFinite(point[key])) return;
+          const x = hs.length === 1 ? box.left + box.iw / 2 : box.left + i / (hs.length - 1) * box.iw;
+          const y = yOf(point[key]);
+          const follows = Number.isFinite(hs[i - 1]?.[key]);
+          if (follows) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          if (!follows && !Number.isFinite(hs[i + 1]?.[key])) isolated.push([x, y]);
+        });
+        ctx.stroke();
+        for (const [x, y] of isolated) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill(); }
       });
-      ctx.stroke();
-      for (const [x, y] of isolated) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill(); }
     });
   }
   function panel(id, title, L) {
@@ -1378,14 +1437,15 @@
     const digits = Math.abs(n) >= 100 ? 1 : 2;
     return n.toLocaleString("de-DE", { maximumFractionDigits: digits, minimumFractionDigits: unit === "%" || unit === "Pp." ? 2 : 0 }) + (unit ? " " + unit : "");
   }
-  function drawSeries(id, rows) {
-    paintCanvas($("#" + id), 160, (ctx, w, h) => {
+  function drawSeries(id, rows, yFormat) {
+    paintCanvas($("#" + id), 180, (ctx, w, h) => {
       const pts = (rows || []).filter((row) => row && Number.isFinite(row.v));
       if (pts.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Reihe", 12, 28); return; }
-      const ys = pts.map((row) => row.v);
-      const y = yMap([ys], 10, h - 28);
-      const xs = pts.map((_, i) => 8 + i / (pts.length - 1) * (w - 16));
-      strokeSeries(ctx, xs, ys.map((v) => y(v)), "#6ee7b7", 1.5);
+      const range = paddedRange(pts.map((row) => row.v));
+      const box = plotBox(w, h, gutterFor(ctx, range.min, range.max, yFormat));
+      const yOf = drawAxes(ctx, box, range.min, range.max, timeTicks(pts, w), yFormat);
+      const xs = pts.map((_, i) => box.left + i / (pts.length - 1) * box.iw);
+      strokeSeries(ctx, xs, pts.map((row) => yOf(row.v)), "#6ee7b7", 1.5);
     });
   }
   function renderMacro() {
@@ -1417,16 +1477,18 @@
     return n.toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " $";
   }
   function paintBars(id, rows) {
-    paintCanvas($("#" + id), 160, (ctx, w, h) => {
+    paintCanvas($("#" + id), 180, (ctx, w, h) => {
       const pts = (rows || []).filter((row) => row && Number.isFinite(row.v));
       if (!pts.length) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Reihe", 12, 28); return; }
-      const max = Math.max(...pts.map((row) => Math.abs(row.v)), 1);
-      const mid = h / 2;
-      const slot = (w - 16) / pts.length;
+      const range = paddedRange(pts.map((row) => row.v), true);
+      const box = plotBox(w, h, gutterFor(ctx, range.min, range.max));
+      const yOf = drawAxes(ctx, box, range.min, range.max, timeTicks(pts, w));
+      const slot = box.iw / pts.length;
+      const zero = yOf(0);
       pts.forEach((row, i) => {
-        const bh = Math.max(1, Math.abs(row.v) / max * (h / 2 - 16));
+        const y = yOf(row.v);
         ctx.fillStyle = row.v >= 0 ? "#6ee7b7" : "#f87171";
-        ctx.fillRect(8 + i * slot + 1, row.v >= 0 ? mid - bh : mid, Math.max(2, slot - 2), bh);
+        ctx.fillRect(box.left + i * slot + 1, Math.min(y, zero), Math.max(2, slot - 2), Math.max(1, Math.abs(zero - y)));
       });
     });
   }
@@ -1456,21 +1518,19 @@
     ].map(([label, value, state]) => `<div class="tile"><div class="tile-label">${esc(label)}</div><div class="tile-value">${esc(value)}</div><div class="tile-state">${esc(state)}</div></div>`).join("");
     paintBars("cryptoEtfChart", brief.flows && brief.flows.btc && brief.flows.btc.series);
     paintBars("cryptoEthEtfChart", brief.flows && brief.flows.eth && brief.flows.eth.series);
-    paintCanvas($("#cryptoBreadthChart"), 160, (ctx, w, h) => {
+    paintCanvas($("#cryptoBreadthChart"), 180, (ctx, w, h) => {
       const pts = (brief.breadth || []).filter((row) => row && Number.isFinite(row.perf7));
       if (!pts.length) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Reihe", 12, 28); return; }
-      const max = Math.max(...pts.map((row) => Math.abs(row.perf7)), 1);
-      const mid = (h - 18) / 2;
-      const slot = (w - 16) / pts.length;
-      ctx.font = "11px sans-serif";
-      ctx.textAlign = "center";
+      const range = paddedRange(pts.map((row) => row.perf7), true);
+      const pct = (value) => fmtAxis(value) + " %";
+      const box = plotBox(w, h, gutterFor(ctx, range.min, range.max, pct));
+      const yOf = drawAxes(ctx, box, range.min, range.max, pts.map((row, i) => ({ t: (i + 0.5) / pts.length, label: row.symbol })), pct);
+      const slot = box.iw / pts.length;
+      const zero = yOf(0);
       pts.forEach((row, i) => {
-        const bh = Math.max(1, Math.abs(row.perf7) / max * (mid - 14));
-        const x = 8 + i * slot;
+        const y = yOf(row.perf7);
         ctx.fillStyle = row.perf7 >= 0 ? "#6ee7b7" : "#f87171";
-        ctx.fillRect(x + 2, row.perf7 >= 0 ? mid - bh : mid, Math.max(2, slot - 4), bh);
-        ctx.fillStyle = "#8a8a99";
-        ctx.fillText(row.symbol, x + slot / 2, h - 4);
+        ctx.fillRect(box.left + i * slot + 2, Math.min(y, zero), Math.max(2, slot - 4), Math.max(1, Math.abs(zero - y)));
       });
     });
     drawSeries("cryptoOiChart", oi.series);
@@ -1555,18 +1615,19 @@
         <p>${fmtPrice(asset.price, asset.price >= 100 ? 2 : 4)} · 1T ${fmtPct(asset.perf1, 1)} · 7T ${fmtPct(asset.perf7, 1)} · 30T ${fmtPct(asset.perf30, 1)}</p>
         <p>Fear and Greed ${asset.fear == null ? "—" : asset.fear} · ${esc(asset.fearLabel || "—")} · gilt für den Kryptomarkt</p>
         <p>${esc(asset.flow || "unklar")} ${asset.flowPct == null ? "" : fmtPct(asset.flowPct, 1)} · Volumen 7T ${asset.volChange7 == null ? "—" : fmtPct(asset.volChange7, 1)} · Funding ${funding}</p>
-        <canvas class="macro-chart" data-coin-chart="${esc(asset.symbol)}" role="img" aria-label="Kurs ${esc(asset.symbol)}"></canvas></article>`;
+        <canvas class="macro-chart" data-coin-chart="${esc(asset.symbol)}" role="img" aria-label="Kurs ${esc(asset.symbol)}"></canvas><p class="chart-source">Quelle: CoinGecko</p></article>`;
     }).join("");
     (desk.assets || []).forEach((asset) => {
       const canvas = assets.querySelector(`[data-coin-chart="${asset.symbol}"]`);
       if (!canvas) return;
-      paintCanvas(canvas, 120, (ctx, w, h) => {
+      paintCanvas(canvas, 160, (ctx, w, h) => {
         const pts = (asset.chart || []).filter((row) => row && Number.isFinite(row.v));
         if (pts.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Kein Chart", 12, 24); return; }
-        const ys = pts.map((row) => row.v);
-        const y = yMap([ys], 8, h - 20);
-        const xs = pts.map((_, i) => 6 + i / (pts.length - 1) * (w - 12));
-        strokeSeries(ctx, xs, ys.map((v) => y(v)), "#60a5fa", 1.5);
+        const range = paddedRange(pts.map((row) => row.v));
+        const box = plotBox(w, h, gutterFor(ctx, range.min, range.max));
+        const yOf = drawAxes(ctx, box, range.min, range.max, timeTicks(pts, w));
+        const xs = pts.map((_, i) => box.left + i / (pts.length - 1) * box.iw);
+        strokeSeries(ctx, xs, pts.map((row) => yOf(row.v)), "#60a5fa", 1.5);
       });
     });
   }
@@ -2583,13 +2644,17 @@
       $("#jnEarn").textContent = w.length ? "Earnings bei offenen Trades: " + w.map((x) => `${x.t} (${x.e.days === 0 ? "heute" : "in " + x.e.days + " T."})`).join(", ") : ""; }
     $("#jnToExp").dataset.v = JSON.stringify({ wr: wr * 100, aw, al });
       $("#jnTable tbody").innerHTML = all.length ? all.map((t) => { const r = jR(t); const id = safeId(t.id); return `<tr><td>${esc(t.date)}</td><td><strong>${esc(t.ticker)}</strong></td><td>${t.dir === 1 ? "L" : "S"}</td><td class="muted">${esc(t.setup)}</td><td>${fmtPrice(t.entry)}</td><td>${fmtPrice(t.stop)}</td><td>${Number.isFinite(t.exit) ? fmtPrice(t.exit) : '<button class="btn" data-act="close" data-id="' + id + '" style="padding:2px 8px">schließen</button>'}</td><td>${esc(t.exitDate || "—")}</td><td class="${r == null ? "muted" : pctClass(r)}">${r == null ? "offen" : rTxt(r)}</td><td class="muted">${esc(t.note)}</td><td><button class="btn" data-act="edit" data-id="${id}" style="padding:2px 8px" aria-label="Trade bearbeiten">✎</button> <button class="btn" data-act="del" data-id="${id}" style="padding:2px 8px" aria-label="Trade löschen">✕</button></td></tr>`; }).join("") : '<tr><td colspan="11" class="muted">Noch keine Trades.</td></tr>';
-    const c = $("#jnChart"), ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1, wd = c.getBoundingClientRect().width, h = 110;
-    c.width = wd * dpr; c.height = h * dpr; ctx.scale(dpr, dpr); ctx.clearRect(0, 0, wd, h);
     const ch = [...all].reverse().map(jR).filter((r) => r != null); let cum = 0; const eq = [0, ...ch.map((r) => (cum += r))];
-    if (eq.length < 2) return;
-    const mn = Math.min(...eq), mx = Math.max(...eq), y = (v) => h - 8 - (v - mn) / (mx - mn || 1) * (h - 16);
-    ctx.strokeStyle = "#2a2a32"; ctx.beginPath(); ctx.moveTo(0, y(0)); ctx.lineTo(wd, y(0)); ctx.stroke();
-    ctx.strokeStyle = "#6ee7b7"; ctx.lineWidth = 1.5; ctx.beginPath(); eq.forEach((v, i) => (i ? ctx.lineTo(i / (eq.length - 1) * wd, y(v)) : ctx.moveTo(0, y(v)))); ctx.stroke();
+    paintCanvas($("#jnChart"), 150, (ctx, w, h) => {
+      if (eq.length < 2) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Noch keine geschlossenen Trades.", 12, 28); return; }
+      const range = paddedRange(eq, true);
+      const rLabel = (value) => fmtAxis(value) + " R";
+      const box = plotBox(w, h, gutterFor(ctx, range.min, range.max, rLabel));
+      const ticks = [0, Math.round((eq.length - 1) / 2), eq.length - 1].filter((at, i, allAt) => allAt.indexOf(at) === i).map((at) => ({ t: at / (eq.length - 1), label: String(at) }));
+      const yOf = drawAxes(ctx, box, range.min, range.max, ticks, rLabel);
+      const xs = eq.map((_, i) => box.left + i / (eq.length - 1) * box.iw);
+      strokeSeries(ctx, xs, eq.map((v) => yOf(v)), "#6ee7b7", 1.5);
+    });
   }
   const SETUPS = ["Breakout", "Episodic Pivot", "Parabolic Short", "Pullback", "Contrarian", "Sonstiges"];
   function sanitizeTrade(o) {
@@ -3103,7 +3168,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-0bba2b84";
+        const SHELL_V = "pulse-d04413c4";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";

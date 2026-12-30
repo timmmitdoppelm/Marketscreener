@@ -22,54 +22,87 @@ function paint(canvas, height, draw) {
   draw(ctx, width, height);
 }
 
+function frame(ctx, w, h, left, min, max, xTicks, yText) {
+  ctx.font = "10px sans-serif";
+  for (let i = 0; i <= 4; i++) {
+    const label = yText(min + (max - min) * i / 4);
+    const measured = typeof ctx.measureText === "function" ? ctx.measureText(label) : null;
+    left = Math.max(left, Math.ceil((measured && Number.isFinite(measured.width) ? measured.width : label.length * 6) + 12));
+  }
+  const right = w - 10, top = 12, bottom = h - 28;
+  const yOf = (value) => top + (1 - (value - min) / (max - min || 1)) * (bottom - top);
+  ctx.strokeStyle = "#2a2a32"; ctx.fillStyle = "#8a8a99"; ctx.lineWidth = 1; ctx.font = "10px sans-serif";
+  for (let i = 0; i <= 4; i++) {
+    const value = min + (max - min) * i / 4;
+    const y = yOf(value);
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+    ctx.textAlign = "right"; ctx.fillText(yText(value), left - 4, y + 3);
+  }
+  let lastLabel = -Infinity;
+  xTicks.forEach((tick, i) => {
+    const x = left + tick.t * (right - left);
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+    const measured = typeof ctx.measureText === "function" ? ctx.measureText(tick.label) : null;
+    const width = measured && Number.isFinite(measured.width) ? measured.width : tick.label.length * 6;
+    const align = i === 0 ? "left" : i === xTicks.length - 1 ? "right" : "center";
+    const start = align === "left" ? x : align === "right" ? x - width : x - width / 2;
+    if (start < lastLabel + 6) return;
+    ctx.textAlign = align;
+    ctx.fillText(tick.label, x, h - 8);
+    lastLabel = start + width;
+  });
+  return { yOf, left, right, top, bottom };
+}
+
 function drawCharts() {
-  const accent = "#6ee7b7", blue = "#60a5fa", gold = "#e5c07b", muted = "#8a8a99", grid = "#2a2a32";
-  paint(document.getElementById("mlUsicChart"), 200, (ctx, w, h) => {
+  const accent = "#6ee7b7", blue = "#60a5fa", gold = "#e5c07b", muted = "#8a8a99";
+  paint(document.getElementById("mlUsicChart"), 220, (ctx, w, h) => {
     const bars = [...LUK_USIC_2025.map((r) => ({ ...r, color: accent })), ...LUK_USIC_2026.map((r) => ({ ...r, color: blue }))];
-    const max = Math.max(...bars.map((b) => b.v));
-    const left = 36, bottom = 36, top = 12, gap = 6;
-    const bw = (w - left - 8 - gap * bars.length) / bars.length;
-    ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left, h - bottom); ctx.lineTo(w - 4, h - bottom); ctx.stroke();
+    const max = Math.max(...bars.map((b) => b.v)) * 1.08;
+    const left = 42, gap = 6;
+    const plot = frame(ctx, w, h, left, 0, max, bars.map((b, i) => ({ t: (i + 0.5) / bars.length, label: b.m })), (value) => Math.round(value).toLocaleString("de-DE"));
+    const bw = (plot.right - left - gap * bars.length) / bars.length;
     bars.forEach((b, i) => {
       const x = left + gap + i * (bw + gap);
-      const bh = (b.v / max) * (h - bottom - top);
-      ctx.fillStyle = b.color; ctx.fillRect(x, h - bottom - bh, bw, bh);
-      ctx.fillStyle = muted; ctx.font = "11px sans-serif"; ctx.textAlign = "center";
-      ctx.fillText(b.m, x + bw / 2, h - bottom + 14);
+      const y = plot.yOf(b.v);
+      ctx.fillStyle = b.color; ctx.fillRect(x, y, bw, Math.max(1, plot.bottom - y));
     });
   });
-  paint(document.getElementById("mlStopChart"), 200, (ctx, w, h) => {
+  paint(document.getElementById("mlStopChart"), 220, (ctx, w, h) => {
     const gains = [{ g: 25, color: muted }, { g: 50, color: accent }, { g: 75, color: gold }];
-    const left = 32, bottom = 28, top = 12, right = 8;
-    const xOf = (s) => left + (s - 0.75) / (8 - 0.75) * (w - left - right);
-    const yOf = (r) => top + (1 - r / (75 / 0.75)) * (h - bottom - top);
-    ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left, h - bottom); ctx.lineTo(w - right, h - bottom); ctx.stroke();
+    const left = 36, maxR = 75 / 0.75;
+    const plot = frame(ctx, w, h, left, 0, maxR, [1, 2, 4, 6, 8].map((s) => ({ t: (s - 0.75) / (8 - 0.75), label: String(s) })), (value) => value.toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " R");
+    const xOf = (s) => left + (s - 0.75) / (8 - 0.75) * (plot.right - left);
     gains.forEach(({ g, color }) => {
       ctx.strokeStyle = color; ctx.beginPath();
-      for (let s = 0.75, i = 0; s <= 8.01; s += 0.25, i++) { const x = xOf(s), y = yOf(g / s); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+      for (let s = 0.75, i = 0; s <= 8.01; s += 0.25, i++) { const x = xOf(s), y = plot.yOf(g / s); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
       ctx.stroke();
     });
   });
-  paint(document.getElementById("qqMilestoneChart"), 200, (ctx, w, h) => {
-    const left = 52, bottom = 28, top = 12, right = 36;
+  paint(document.getElementById("qqMilestoneChart"), 220, (ctx, w, h) => {
+    const left = 58;
     const logs = QQ_MILESTONES.map((p) => Math.log10(p.v));
     const min = Math.min(...logs), max = Math.max(...logs);
-    const xOf = (i) => left + i / (QQ_MILESTONES.length - 1) * (w - left - right);
-    const yOf = (v) => top + (1 - (Math.log10(v) - min) / (max - min)) * (h - bottom - top);
+    const plot = frame(ctx, w, h, left, min, max, QQ_MILESTONES.map((p, i) => ({ t: i / (QQ_MILESTONES.length - 1), label: p.t })), (value) => {
+      const amount = Math.pow(10, value);
+      return amount >= 1e6 ? (amount / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " Mio" : Math.round(amount / 1e3).toLocaleString("de-DE") + " Tsd";
+    });
+    const xOf = (i) => left + i / (QQ_MILESTONES.length - 1) * (plot.right - left);
     ctx.strokeStyle = accent; ctx.beginPath();
-    QQ_MILESTONES.forEach((p, i) => { const x = xOf(i), y = yOf(p.v); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    QQ_MILESTONES.forEach((p, i) => { const x = xOf(i), y = plot.yOf(Math.log10(p.v)); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
     ctx.stroke();
+    ctx.fillStyle = accent;
+    QQ_MILESTONES.forEach((p, i) => { ctx.beginPath(); ctx.arc(xOf(i), plot.yOf(Math.log10(p.v)), 3, 0, Math.PI * 2); ctx.fill(); });
   });
-  paint(document.getElementById("qqExpectancyChart"), 200, (ctx, w, h) => {
+  paint(document.getElementById("qqExpectancyChart"), 220, (ctx, w, h) => {
     const rates = [{ p: 0.222, color: muted }, { p: 0.27, color: accent }, { p: 0.35, color: gold }];
-    const left = 32, bottom = 28, top = 12, right = 8;
+    const left = 40;
     const minE = 0.222 * 1 - 0.778, maxE = 0.35 * 8 - 0.65;
-    const xOf = (r) => left + (r - 1) / 7 * (w - left - right);
-    const yOf = (e) => top + (1 - (e - minE) / (maxE - minE)) * (h - bottom - top);
-    ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(left, yOf(0)); ctx.lineTo(w - right, yOf(0)); ctx.stroke();
+    const plot = frame(ctx, w, h, left, minE, maxE, [1, 2, 4, 6, 8].map((r) => ({ t: (r - 1) / 7, label: String(r) })), (value) => value.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " R");
+    const xOf = (r) => left + (r - 1) / 7 * (plot.right - left);
     rates.forEach(({ p, color }) => {
       ctx.strokeStyle = color; ctx.beginPath();
-      for (let r = 1; r <= 8.01; r += 0.25) { const x = xOf(r), y = yOf(p * r - (1 - p)); if (r === 1) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+      for (let r = 1; r <= 8.01; r += 0.25) { const x = xOf(r), y = plot.yOf(p * r - (1 - p)); if (r === 1) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
       ctx.stroke();
     });
   });
