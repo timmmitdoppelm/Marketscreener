@@ -1416,6 +1416,77 @@
     if (Math.abs(n) >= 1e9) return (n / 1e9).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mrd. $";
     return n.toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " $";
   }
+  function paintBars(id, rows) {
+    paintCanvas($("#" + id), 160, (ctx, w, h) => {
+      const pts = (rows || []).filter((row) => row && Number.isFinite(row.v));
+      if (!pts.length) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Reihe", 12, 28); return; }
+      const max = Math.max(...pts.map((row) => Math.abs(row.v)), 1);
+      const mid = h / 2;
+      const slot = (w - 16) / pts.length;
+      pts.forEach((row, i) => {
+        const bh = Math.max(1, Math.abs(row.v) / max * (h / 2 - 16));
+        ctx.fillStyle = row.v >= 0 ? "#6ee7b7" : "#f87171";
+        ctx.fillRect(8 + i * slot + 1, row.v >= 0 ? mid - bh : mid, Math.max(2, slot - 2), bh);
+      });
+    });
+  }
+  function renderCryptoBrief(desk) {
+    const brief = desk && desk.brief;
+    const summary = $("#cryptoBriefSummary");
+    if (!summary) return;
+    if (!brief) {
+      summary.textContent = "Die Tageslage fehlt in diesem Datenstand.";
+      return;
+    }
+    summary.textContent = brief.summary || "";
+    const flowTile = (label, pack) => {
+      const week = pack && pack.week;
+      const last = pack && pack.last;
+      return [label, week == null ? "—" : ((week > 0 ? "+" : "") + week.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + "\u00a0Mio.\u00a0$"), last ? "letzter Tag " + last.d + " · " + ((last.v > 0 ? "+" : "") + last.v.toLocaleString("de-DE", { maximumFractionDigits: 1 })) + " Mio. $" : "keine Sitzung"];
+    };
+    const liq = (brief.liquidations || []).find((row) => row.symbol === "BTC") || {};
+    const oi = (brief.openInterest || []).find((row) => row.symbol === "BTC") || {};
+    $("#cryptoBriefTiles").innerHTML = [
+      flowTile("Bitcoin-ETF 5 Sitzungen", brief.flows && brief.flows.btc),
+      flowTile("Ether-ETF 5 Sitzungen", brief.flows && brief.flows.eth),
+      flowTile("Solana-ETF 5 Sitzungen", brief.flows && brief.flows.sol),
+      ["BTC-Liquidationen", liq.longUsd == null ? "—" : fmtCap(liq.longUsd) + " Long", liq.shortUsd == null ? "OKX" : fmtCap(liq.shortUsd) + " Short · " + (liq.hours || "—") + " h"],
+      ["BTC Open Interest", oi.usd == null ? "—" : fmtCap(oi.usd), oi.change7 == null ? "OKX-Swap" : "7 Tage " + fmtPct(oi.change7, 1)],
+      ["Breite 7 Tage", String((brief.breadth || []).filter((row) => row.perf7 > 0).length) + " / " + String((brief.breadth || []).length), (brief.breadth || []).map((row) => row.symbol).join(", ")],
+    ].map(([label, value, state]) => `<div class="tile"><div class="tile-label">${esc(label)}</div><div class="tile-value">${esc(value)}</div><div class="tile-state">${esc(state)}</div></div>`).join("");
+    paintBars("cryptoEtfChart", brief.flows && brief.flows.btc && brief.flows.btc.series);
+    paintBars("cryptoEthEtfChart", brief.flows && brief.flows.eth && brief.flows.eth.series);
+    paintCanvas($("#cryptoBreadthChart"), 160, (ctx, w, h) => {
+      const pts = (brief.breadth || []).filter((row) => row && Number.isFinite(row.perf7));
+      if (!pts.length) { ctx.fillStyle = "#8a8a99"; ctx.font = "12px sans-serif"; ctx.fillText("Keine Reihe", 12, 28); return; }
+      const max = Math.max(...pts.map((row) => Math.abs(row.perf7)), 1);
+      const mid = (h - 18) / 2;
+      const slot = (w - 16) / pts.length;
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "center";
+      pts.forEach((row, i) => {
+        const bh = Math.max(1, Math.abs(row.perf7) / max * (mid - 14));
+        const x = 8 + i * slot;
+        ctx.fillStyle = row.perf7 >= 0 ? "#6ee7b7" : "#f87171";
+        ctx.fillRect(x + 2, row.perf7 >= 0 ? mid - bh : mid, Math.max(2, slot - 4), bh);
+        ctx.fillStyle = "#8a8a99";
+        ctx.fillText(row.symbol, x + slot / 2, h - 4);
+      });
+    });
+    drawSeries("cryptoOiChart", oi.series);
+    const macro = DATA && DATA.macro && Array.isArray(DATA.macro.tiles) ? DATA.macro.tiles : [];
+    const wanted = ["fed", "ecb", "tnx", "dxy", "spx", "gold", "oil", "vix"];
+    $("#cryptoMacroTiles").innerHTML = wanted.map((id) => macro.find((tile) => tile.id === id)).filter(Boolean).map((tile) => {
+      const change = tile.change == null ? "—" : ((tile.change > 0 ? "+" : "") + String(tile.change).replace(".", ","));
+      return `<div class="tile"><div class="tile-label">${esc(tile.label)}</div><div class="tile-value">${esc(fmtMacro(tile.value, tile.unit))}</div><div class="tile-state">${esc(change)}</div></div>`;
+    }).join("");
+    if ($("#cryptoBriefHint")) $("#cryptoBriefHint").textContent = [brief.note || "", brief.missing && brief.missing.length ? "Nicht geladen: " + brief.missing.join(", ") + "." : ""].filter(Boolean).join(" ");
+    const news = $("#cryptoNews");
+    if (news) news.innerHTML = (brief.news || []).map((item) => {
+      const when = item.published ? new Date(item.published).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "ohne Zeit";
+      return `<article><h4><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a></h4><p>${esc(item.source || "")} · ${esc(when)} Berlin</p><p>${esc(item.summary || "")}</p></article>`;
+    }).join("") || `<p class="hint">Keine Schlagzeilen im Datenstand.</p>`;
+  }
   function renderCryptoDesk() {
     const tiles = $("#cryptoTiles");
     const assets = $("#cryptoAssets");
@@ -1435,6 +1506,7 @@
       ["Fear and Greed", fear.value == null ? "—" : String(fear.value), (fear.label || "—") + " · Kryptomarkt"],
       ["Volumen 24h", desk.volChange24 == null ? "—" : fmtPct(desk.volChange24, 1), "Änderung"],
     ].map(([label, value, state]) => `<div class="tile"><div class="tile-label">${esc(label)}</div><div class="tile-value">${esc(value)}</div><div class="tile-state">${esc(state)}</div></div>`).join("");
+    renderCryptoBrief(desk);
     if ($("#cryptoDeskHint")) $("#cryptoDeskHint").textContent = desk.note || "";
     const stables = desk.stables || {};
     if ($("#cryptoStable")) $("#cryptoStable").textContent = `${fmtCap(stables.cap)} · 7 Tage ${stables.change7 == null ? "—" : fmtPct(stables.change7, 1)}. ${stables.note || ""}`;
@@ -2996,7 +3068,7 @@ let MARTIN = null, mTab = "leader", mSort = null, mTheme = null, mChip = "";
       }
       open.disabled = true;
       try {
-        const SHELL_V = "pulse-86fbbc2a";
+        const SHELL_V = "pulse-55ff5f33";
         const mod = await import(new URL("chat.js?v=" + SHELL_V, location.href).href);
         mod.mountChat(panel, () => ({ regime: DATA.regime, health: DATA.health, narratives: DATA.narratives, opportunities: DATA.opportunities, screener: DATA.screener, universe: UNIVERSE, generated: META.generated }), getGeminiKey);
         panel.dataset.ready = "1";

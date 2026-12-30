@@ -243,6 +243,7 @@ async function boot(data, savedCalculator, nowIso, url = "http://localhost/") {
   ok(p.d.querySelectorAll("#cryptoScanTable tbody tr").length >= 30, "Krypto-Screener zeigt mindestens 30 Coins");
   ok(p.d.querySelectorAll("#macroTiles .tile").length >= 4, "Marktlage zeigt Kacheln");
   ok(p.d.querySelectorAll("#cryptoAssets .crypto-asset").length >= 12, "Krypto-Desk zeigt BTC, ETH und Altcoins");
+  ok(/Keine Anlageberatung/.test(p.t("cryptoBriefSummary")) && p.d.querySelectorAll("#cryptoNews article").length >= 1, "Krypto-Tageslage zeigt Einordnung und Schlagzeilen");
   ok(!p.d.querySelector("details.play-long") && !!p.d.querySelector('a[href="playbook-martin.html"]'), "Playbook-Texte liegen auf eigenen Seiten");
   p.click("#momBaseBtn");
   ok(/Base|Treffer|Titel/.test(p.t("momCount")), "Enge-Base-Preset läuft");

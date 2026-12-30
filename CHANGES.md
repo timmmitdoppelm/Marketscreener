@@ -1,3 +1,8 @@
+## 2026-12-30 – Krypto-Tageslage
+
+- Der Krypto-Tab beginnt mit einer Tageslage: Breite von Bitcoin, Ether, Solana, Chainlink, Aave und XRP, Flüsse der US-Spot-ETFs, OKX-Liquidationen, offenes Interesse, Makro-Kacheln und Schlagzeilen mit Quelle.
+- Die Einordnung wird aus dem Datenstand gebildet. Fondsflüsse, Liquidationen und Kurs sind getrennt beschriftet. Keine Anlageberatung.
+
 ## 2026-12-30 – Marktlage, Krypto-Desk und ausgelagerte Playbooks
 
 - Der Tab Marktlage steht direkt nach dem Überblick. Er zeigt Geldmenge, Staatsanleihen, den Fed-Funds-Future, den EZB-Einlagensatz und weitere Marktgrößen aus dem Datenstand.

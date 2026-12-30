@@ -275,6 +275,14 @@ if (d.meta.universe < 400 || !d.universe.some((row) => row.market === "EU") || !
 if (!d.opportunities.some((row) => row.quality === "Laggard")) fail("Laggards fehlen in den Opportunities");
 if (!d.crypto || !Array.isArray(d.crypto.coins) || d.crypto.coins.length < 30) fail("Krypto-Screener fehlt");
 if (!d.crypto.desk || !Array.isArray(d.crypto.desk.assets) || d.crypto.desk.assets.length < 12 || d.crypto.desk.capExBtc == null) fail("Krypto-Desk fehlt");
+if (!d.crypto.desk.brief || typeof d.crypto.desk.brief.summary !== "string" || !d.crypto.desk.brief.summary.includes("Keine Anlageberatung") || !Array.isArray(d.crypto.desk.brief.news) || d.crypto.desk.brief.breadth.length < 4) fail("Krypto-Lage fehlt");
+{
+  const { parseFlowCsv, buildBriefText } = await import("./crypto-brief.mjs");
+  const parsed = parseFlowCsv("date,IBIT_usd,net_usd\n2026-12-18,18600000,12600000\n2026-12-29,-14100000,-12700000\n");
+  if (parsed.length !== 2 || parsed[0].d !== "2026-12-18" || parsed[0].v !== 12.6 || parsed[1].v !== -12.7) fail("ETF-Zeile falsch gelesen: " + JSON.stringify(parsed));
+  const text = buildBriefText({ breadth: [{ symbol: "BTC", perf7: -1.2 }], flows: { btc: { week: -902.4 }, eth: { week: 47.7 } }, liquidations: [{ symbol: "BTC", longUsd: 1, shortUsd: 2 }], openInterest: [{ symbol: "BTC", change7: -3 }], fear: { value: 12, label: "Extreme Fear" } });
+  if (!text.includes("Bitcoin") || !text.includes("Keine Anlageberatung") || !text.includes("Short-Seite")) fail("Krypto-Lage-Text fehlt: " + text);
+}
 if (!d.macro || !Array.isArray(d.macro.tiles) || d.macro.tiles.length < 4 || !d.macro.summary) fail("Marktlage fehlt");
 if (!["Indextrend", "VIX", "Kredit"].every((name) => (d.regime.components || []).some((c) => c.name === name))) fail("Regime ohne Indextrend, VIX oder Kredit");
 if (d.regime.confirmDays !== 3) fail("Regime ohne Bestätigungstage");

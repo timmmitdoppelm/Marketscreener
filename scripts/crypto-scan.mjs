@@ -1,4 +1,5 @@
 // Krypto-Screener aus CoinGecko und OKX-Funding. Unlock-Termine hat keine freie Quelle geliefert.
+import { loadCryptoBrief, mockBrief } from "./crypto-brief.mjs";
 const r2 = (value, digits = 2) => value == null || !Number.isFinite(+value) ? null : +(+value).toFixed(digits);
 
 function trendOf(row) {
@@ -36,6 +37,7 @@ export function mockCrypto() {
     charts: { dominance: chart(55), capExBtc: chart(900), fear: fear.series },
     assets: [card(coins[0], fear), card(coins[1], fear), ...coins.slice(2, 12).map((coin) => card(coin, fear))],
     note: "MOCK",
+    brief: mockBrief(),
   };
   return { asOf: "mock", dominanceBtc: 55, dominanceEth: 12, totalCap: 2e12, coins, unlocks: null, unlockNote: "MOCK", desk };
 }
@@ -221,6 +223,7 @@ export async function loadCryptoScan({ mock = false, pull, pool } = {}) {
       return item;
     });
     const desk = await loadDesk({ pull, markets, global, coins, dominanceBtc, totalCap });
+    desk.brief = await loadCryptoBrief({ pull, coins, fear: desk.fear });
     return {
       asOf: new Date().toISOString(),
       dominanceBtc,
